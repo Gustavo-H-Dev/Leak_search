@@ -304,7 +304,7 @@ class SerpApiRotaTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(adicionar.call_args.args[:2], (1, "https://example.com/image"))
         corpo = resultado.body.decode()
         self.assertIn("related-123", corpo)
-        self.assertIn("/valida?target_user_id=1", corpo)
+        self.assertIn("/revisao?target_user_id=1", corpo)
         self.assertNotIn("VAZADO!", corpo)
 
     async def test_cliente_nao_pode_escolher_outro_usuario_para_busca(self):

@@ -13,7 +13,7 @@
     e, por fim, as formas genéricas (@ sozinho, nome público e sites).
     A pontuação já separa sozinha o que é oficial do que é vazado — não é
     preciso cadastrar site oficial. Os candidatos pontuados vão para a página
-    <a href="/valida">Valida</a>, onde você revisa manualmente.
+    <a href="/revisao">Revisão</a>, onde você revisa manualmente.
   </p>
 
   {% if current_user.role == "admin" %}
@@ -123,7 +123,7 @@
   <div class="serpapi-sections">
     <h2 class="search-group-title">Busca por texto</h2>
 
-      <p>Os resultados vão para a <a href="/valida?target_user_id={{ target_user_id }}">Valida</a>.</p>
+      <p>Os resultados vão para a <a href="/revisao?target_user_id={{ target_user_id }}">Revisão</a>.</p>
       {% if current_user.role == "admin" %}
       <form class="search-form" method="post" action="/busca-vazamentos/config">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -147,7 +147,7 @@
         <p class="sucesso" role="status">
           Última busca ({{ vazamento_status.provedor or vazamento_status.api }}) concluída em {{ vazamento_status.fim }}:
           {{ vazamento_status.resumo.unicos if vazamento_status.resumo.unicos is defined else vazamento_status.resumo.total }} resultado(s) único(s),
-          <strong>{{ vazamento_status.resumo.novos }} novo(s) na <a href="/valida?target_user_id={{ target_user_id }}">Valida</a></strong>;
+          <strong>{{ vazamento_status.resumo.novos }} novo(s) na <a href="/revisao?target_user_id={{ target_user_id }}">Revisão</a></strong>;
           atualizados: {{ vazamento_status.resumo.atualizados|default(0) }};
           omitidos: {{ vazamento_status.resumo.oficiais }} oficiais e
           {{ vazamento_status.resumo.descartados|default(0) }} abaixo da nota mínima.
@@ -229,13 +229,13 @@
     <p>
       A API retornou <strong>{{ resumo_busca.total }}</strong> resultado(s).
       <strong>{{ resumo_busca.novos }}</strong> foram enviados como candidatos para a página
-      <a href="/valida?target_user_id={{ target_user_id }}">Valida</a>,
-      onde são comparados com as imagens de referência e validados.
+      <a href="/revisao?target_user_id={{ target_user_id }}">Revisão</a>,
+      onde são comparados com as imagens de referência e classificados.
     </p>
     <ul>
       <li>Omitidos por serem sites oficiais ou páginas filhas deles: {{ resumo_busca.oficiais }}</li>
       <li>Omitidos por já terem sido marcados como “não sou eu”: {{ resumo_busca.nao_sou_eu }}</li>
-      <li>Omitidos por serem repetidos ou já estarem na Valida: {{ resumo_busca.repetidos }}</li>
+      <li>Omitidos por serem repetidos ou já estarem na Revisão: {{ resumo_busca.repetidos }}</li>
       {% if resumo_busca.sem_hash %}<li>Candidatos sem imagem comparável (sem hash): {{ resumo_busca.sem_hash }}</li>{% endif %}
     </ul>
   </section>
