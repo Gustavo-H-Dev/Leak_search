@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 import uuid
+from unittest import mock
 
 import psycopg
 from psycopg import sql
@@ -140,6 +141,26 @@ class MigracaoPostgresTest(unittest.TestCase):
         self.assertIsNone(db.obter_criadora(antiga))
         self.assertIsNotNone(db.obter_criadora(segunda))
 
+    def test_iniciar_banco_cria_colunas_de_agendamento_em_busca_execucao(self):
+        db.iniciar_banco()
+        with db.conexao() as conn:
+            colunas = {
+                linha["column_name"]
+                for linha in conn.execute(
+                    "SELECT column_name FROM information_schema.columns"
+                    " WHERE table_schema = current_schema()"
+                    " AND table_name = 'busca_execucao'"
+                ).fetchall()
+            }
+        self.assertLessEqual(
+            {"origem", "agendamento_id", "iniciada_em", "duracao_ms", "motivo_falha"},
+            colunas,
+        )
+        execucao = db.criar_busca_execucao(
+            self.criadora_id, "tinyfish", ["ana"], origem="agendada"
+        )
+        self.assertEqual(db.obter_busca_execucao(execucao)["origem"], "agendada")
+
     def test_edicao_e_exclusao_de_usuario_preservam_outro_admin(self):
         db.iniciar_banco()
         db.criar_admin_se_ausente("admin", "admin@example.com", "hash")
@@ -164,6 +185,50 @@ class MigracaoPostgresTest(unittest.TestCase):
             db.excluir_usuario(outro)
         with self.assertRaisesRegex(ValueError, "pelo menos um administrador"):
             db.atualizar_perfil_usuario(outro, "cliente")
+
+
+class InicializacaoPostgresTest(unittest.TestCase):
+    def test_iniciar_banco_no_postgresql_aplica_migracao_de_busca_execucao(self):
+        chamadas = []
+
+        def registrar(nome):
+            def falso(*args, **kwargs):
+                chamadas.append(nome)
+
+            return falso
+
+        class ConexaoFalsa:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def execute(self, *args, **kwargs):
+                return None
+
+        funcoes = (
+            "_iniciar_banco_postgresql",
+            "_migrar_sites_oficiais",
+            "_migrar_usuarios",
+            "_migrar_criadoras",
+            "_migrar_busca_provedores",
+            "_migrar_busca_execucao",
+            "_migrar_leak_reports",
+            "_migrar_candidatos_revisao",
+            "_migrar_plano_usuario",
+            "_semear_planos",
+            "purgar_auditoria",
+            "_semear_dominios_iniciais",
+        )
+        with mock.patch.object(db, "usando_postgresql", return_value=True):
+            with mock.patch.object(db, "conexao", lambda: ConexaoFalsa()):
+                with mock.patch.multiple(
+                    db, **{nome: registrar(nome) for nome in funcoes}
+                ):
+                    db.iniciar_banco()
+
+        self.assertIn("_migrar_busca_execucao", chamadas)
 
 
 class MigracaoDadosBuscaPessoalTest(unittest.TestCase):

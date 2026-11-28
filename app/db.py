@@ -97,6 +97,7 @@ def iniciar_banco():
         _migrar_usuarios()
         _migrar_criadoras()
         _migrar_busca_provedores()
+        _migrar_busca_execucao()
         _migrar_leak_reports()
         _migrar_candidatos_revisao()
         _migrar_plano_usuario()
