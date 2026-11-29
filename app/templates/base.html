@@ -19,13 +19,14 @@
 {% set status_fila = request.query_params.get("status") %}
 {% set em_remocoes = caminho.startswith("/revisao") and status_fila == "leaked" %}
 {% set itens_usuario = [
+  {"nome": "Meus dados", "href": "/configuracoes/perfis", "icone": "dados", "ativo": caminho.startswith("/configuracoes/perfis") or caminho.startswith("/onboarding")},
   {"nome": "Revisão", "href": "/revisao", "icone": "revisao", "ativo": caminho.startswith("/revisao") and not em_remocoes},
   {"nome": "Remoções", "href": "/remocao", "icone": "remocoes", "ativo": caminho.startswith("/remocao") or em_remocoes},
   {"nome": "Configurações", "href": "/perfil-busca", "icone": "config", "ativo": caminho.startswith("/perfil-busca")}
 ] %}
 {% set itens_conta = [
   {"nome": "Busca na web", "href": "/busca-web", "icone": "busca", "ativo": caminho.startswith("/busca-web")},
-  {"nome": "Minha conta", "href": "/configuracoes/conta", "icone": "usuarios", "ativo": caminho.startswith("/configuracoes")}
+  {"nome": "Minha conta", "href": "/configuracoes/conta", "icone": "usuarios", "ativo": caminho.startswith("/configuracoes/conta")}
 ] %}
 {% set itens_admin = [
   {"nome": "Painel admin", "href": "/admin", "icone": "escudo", "ativo": caminho.startswith("/admin")},
@@ -36,8 +37,6 @@
   {"nome": "Análise", "href": "/analise", "icone": "analise", "ativo": caminho.startswith("/analise")},
   {"nome": "Limites", "href": "/limites", "icone": "limites", "ativo": caminho.startswith("/limites")}
 ] %}
-{% set conta_ativa = itens_conta | selectattr("ativo") | list | length > 0 %}
-{% set admin_ativo = itens_admin | selectattr("ativo") | list | length > 0 %}
 
 {% macro icone(nome) -%}
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
@@ -59,6 +58,8 @@
   <path d="M4 19V11M10 19V5M16 19v-6M22 19H2"/>
   {%- elif nome == "limites" -%}
   <path d="M4 16a8 8 0 0 1 16 0"/><path d="M12 16l4-5"/><circle cx="12" cy="16" r="1"/>
+  {%- elif nome == "dados" -%}
+  <path d="M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1z"/><path d="M8 6H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-2"/><path d="M8 11h8M8 15h8M8 19h4"/>
   {%- elif nome == "escudo" -%}
   <path d="M12 3l7 3v5.5c0 4.3-2.9 7.8-7 9.5-4.1-1.7-7-5.2-7-9.5V6z"/><path d="M9.5 12l1.8 1.8 3.4-3.6"/>
   {%- elif nome == "mais" -%}
@@ -108,11 +109,39 @@
       </div>
     </aside>
 
-    <header class="sticky top-0 z-40 flex items-center justify-between gap-3 border-b border-borda bg-fundo/95 px-4 py-3 backdrop-blur lg:hidden">
+    <header class="sticky top-0 z-40 flex items-center justify-between gap-2 border-b border-borda bg-fundo/95 px-4 py-2.5 backdrop-blur lg:hidden">
       <a class="flex items-center gap-2 font-bold tracking-tight text-texto no-underline" href="/" aria-label="Monitoramento, página inicial">
         <span class="grid h-8 w-8 place-items-center rounded-lg border border-primaria/45 bg-primaria/15 text-[0.65rem] font-bold text-primaria-clara" aria-hidden="true">LS</span>
-        <span class="text-[0.9rem]">Monitoramento</span>
+        <span class="hidden text-[0.9rem] sm:inline">Monitoramento</span>
       </a>
+
+      <div class="flex items-center gap-1">
+        <details class="ds-topo-menu" data-nav-superior-menu>
+          <summary class="ds-btn ds-btn--fantasma ds-btn--pequeno">{{ icone("mais") }}<span>Mais</span></summary>
+          <div class="ds-nav-menu__painel">
+            <p class="ds-nav-menu__titulo">Conta e ferramentas</p>
+            {% for item in itens_conta %}
+              <a class="ds-nav-item" href="{{ item.href }}"{% if item.ativo %} aria-current="page"{% endif %}>{{ icone(item.icone) }}<span>{{ item.nome }}</span></a>
+            {% endfor %}
+            <form method="post" action="/logout" class="ds-nav-menu__sair">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="ds-nav-item w-full">{{ icone("sair") }}<span>Sair</span></button>
+            </form>
+          </div>
+        </details>
+
+        {% if current_user.role == "admin" %}
+        <details class="ds-topo-menu" data-nav-superior-menu>
+          <summary class="ds-btn ds-btn--fantasma ds-btn--pequeno">{{ icone("escudo") }}<span>Admin</span></summary>
+          <div class="ds-nav-menu__painel">
+            <p class="ds-nav-menu__titulo">Administração</p>
+            {% for item in itens_admin %}
+              <a class="ds-nav-item" href="{{ item.href }}"{% if item.ativo %} aria-current="page"{% endif %}>{{ icone(item.icone) }}<span>{{ item.nome }}</span></a>
+            {% endfor %}
+          </div>
+        </details>
+        {% endif %}
+      </div>
     </header>
 {% else %}
   <header class="border-b border-borda bg-fundo/90">
@@ -138,32 +167,6 @@
       {% for item in itens_usuario %}
         <a class="ds-nav-item" data-nav-inferior-item href="{{ item.href }}"{% if item.ativo %} aria-current="page"{% endif %}>{{ icone(item.icone) }}<span>{{ item.nome }}</span></a>
       {% endfor %}
-
-      <details class="ds-nav-menu" data-nav-inferior-item>
-        <summary class="ds-nav-item"{% if conta_ativa %} aria-current="page"{% endif %}>{{ icone("mais") }}<span>Mais</span></summary>
-        <div class="ds-nav-menu__painel">
-          <p class="ds-nav-menu__titulo">Conta e ferramentas</p>
-          {% for item in itens_conta %}
-            <a class="ds-nav-item" href="{{ item.href }}"{% if item.ativo %} aria-current="page"{% endif %}>{{ icone(item.icone) }}<span>{{ item.nome }}</span></a>
-          {% endfor %}
-          <form method="post" action="/logout" class="ds-nav-menu__sair">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <button type="submit" class="ds-nav-item w-full">{{ icone("sair") }}<span>Sair</span></button>
-          </form>
-        </div>
-      </details>
-
-      {% if current_user.role == "admin" %}
-      <details class="ds-nav-menu" data-nav-inferior-item>
-        <summary class="ds-nav-item"{% if admin_ativo %} aria-current="page"{% endif %}>{{ icone("escudo") }}<span>Admin</span></summary>
-        <div class="ds-nav-menu__painel">
-          <p class="ds-nav-menu__titulo">Administração</p>
-          {% for item in itens_admin %}
-            <a class="ds-nav-item" href="{{ item.href }}"{% if item.ativo %} aria-current="page"{% endif %}>{{ icone(item.icone) }}<span>{{ item.nome }}</span></a>
-          {% endfor %}
-        </div>
-      </details>
-      {% endif %}
     </nav>
   </div>
 {% endif %}

@@ -592,3 +592,22 @@ apenas para admin. O **Painel** (`/`) saiu da navegação nos dois tamanhos: é 
 landing page e o logo no topo já leva para lá. O histórico de execuções deixou
 de ser item principal e ficou no menu Admin. A lateral do desktop mostra as
 mesmas listas, com a seção "Administração" só para admin.
+
+### D56 — Barra inferior como fluxo e menus no topo
+
+A barra fixa do celular passou a ser o fluxo de uso, na ordem em que a conta
+percorre as telas: **Meus dados** (`/configuracoes/perfis`, o que foi dito no
+onboarding: perfis, variações, páginas oficiais, agenda e avisos), **Revisão**,
+**Remoções** e **Configurações** (`/perfil-busca`). São quatro alvos fixos, sem
+menus escondidos dentro da barra.
+
+Os menus **Mais** (Busca na web, Minha conta e Sair) e **Admin** (Painel admin,
+Histórico, Usuários, Domínios, Contatos, Análise e Limites) subiram para o
+cabeçalho do celular, à direita do logo, no mesmo `<details>` nativo e sem JS,
+agora abrindo para baixo. "Meus dados" também marca `aria-current` ao abrir
+`/onboarding`, já que ali ficam as mesmas informações. A lateral do desktop
+continua mostrando as listas completas, com a seção "Administração" só para
+admin.
+
+O texto do logo "Monitoramento" fica oculto abaixo de `sm` para os dois botões
+caberem na mesma linha em telas pequenas.

@@ -66,6 +66,10 @@ def _itens_da_barra_inferior(html: str) -> list[str]:
     return re.findall(r"data-nav-inferior-item", _barra_inferior(html))
 
 
+def _barra_superior(html: str) -> str:
+    return html.split("<header", 1)[1].split("</header>", 1)[0]
+
+
 def test_css_e_js_do_design_system_carregam_para_visitante():
     visitante = TestClient(app)
     for caminho, tipo in (
@@ -119,30 +123,43 @@ def test_cadastro_nao_pede_o_instagram_antes_do_onboarding():
     assert "Verificar Instagram" not in pagina.text
 
 
-def test_admin_tem_cinco_itens_na_barra_inferior(ambiente):
+def test_barra_inferior_segue_o_fluxo_do_onboarding(ambiente):
     admin = TestClient(app)
     _entrar(admin, "admin_design")
     pagina = admin.get("/")
     assert pagina.status_code == 200
-    # Revisao, Remocoes e Configuracoes na barra; "Mais" (conta) e "Admin" em menus.
-    assert len(_itens_da_barra_inferior(pagina.text)) == 5
+    # Fluxo do usuario: dados do onboarding, revisao, remocoes e configuracoes.
+    assert len(_itens_da_barra_inferior(pagina.text)) == 4
     assert 'data-nav="inferior"' in pagina.text
-    for destino in (
+    barra = _barra_inferior(pagina.text)
+    destinos = [
+        'href="/configuracoes/perfis"',
         'href="/revisao"',
         'href="/remocao"',
         'href="/perfil-busca"',
+    ]
+    posicoes = [barra.index(destino) for destino in destinos]
+    assert posicoes == sorted(posicoes), posicoes
+    # O painel (landing) saiu da navegacao.
+    assert 'href="/"' not in barra
+    # Conta e administracao ficam no topo do celular, fora da barra inferior.
+    topo = _barra_superior(pagina.text)
+    assert "Mais" in topo and "Admin" in topo
+    for destino in (
         'href="/busca-web"',
         'href="/configuracoes/conta"',
         'href="/execucoes"',
         'href="/admin"',
+        'href="/usuarios"',
+        'href="/limites"',
     ):
-        assert destino in pagina.text, destino
-    # O painel (landing) saiu da navegacao.
-    assert 'href="/"' not in _barra_inferior(pagina.text)
-    # A fila marca o item da barra como pagina atual.
-    fila = admin.get("/revisao")
-    assert fila.status_code == 200
-    assert 'aria-current="page"' in fila.text
+        assert destino in topo, destino
+        assert destino not in barra, destino
+    # As telas do fluxo marcam o item da barra como pagina atual.
+    for caminho in ("/revisao", "/configuracoes/perfis"):
+        tela = admin.get(caminho)
+        assert tela.status_code == 200, caminho
+        assert 'aria-current="page"' in _barra_inferior(tela.text), caminho
 
 
 def test_cliente_nao_ve_historico_de_execucoes(ambiente):
@@ -150,8 +167,13 @@ def test_cliente_nao_ve_historico_de_execucoes(ambiente):
     _entrar(cliente, "cliente_design")
     pagina = cliente.get("/")
     assert pagina.status_code == 200
-    # Sem o menu "Admin": a barra fica com quatro itens (3 telas + "Mais").
+    # Sem o menu "Admin": a barra continua com o mesmo fluxo de quatro itens.
     assert len(_itens_da_barra_inferior(pagina.text)) == 4
+    topo = _barra_superior(pagina.text)
+    assert "Mais" in topo
+    assert 'href="/busca-web"' in topo
+    assert 'href="/configuracoes/conta"' in topo
+    assert "Admin" not in topo
     assert "/execucoes" not in pagina.text
     assert "/usuarios" not in pagina.text
     assert "/limites" not in pagina.text

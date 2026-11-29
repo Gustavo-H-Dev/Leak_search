@@ -663,30 +663,30 @@
     filter: drop-shadow(0 0 6px rgb(240 120 173 / 45%));
   }
 
-  /* Menus da barra inferior ("Mais" e "Admin"): abrem para cima, sem JS. */
-  .ds-nav-inferior .ds-nav-menu {
+  /* Menus do topo no celular ("Mais" e "Admin"): abrem para baixo, sem JS. */
+  .ds-topo-menu {
     position: relative;
-    display: block;
   }
 
-  .ds-nav-inferior .ds-nav-menu > summary {
-    width: 100%;
+  .ds-topo-menu > summary {
     cursor: pointer;
     list-style: none;
+    white-space: nowrap;
   }
 
-  .ds-nav-inferior .ds-nav-menu > summary::-webkit-details-marker {
+  .ds-topo-menu > summary::-webkit-details-marker {
     display: none;
   }
 
-  .ds-nav-inferior .ds-nav-menu[open] > summary {
+  .ds-topo-menu[open] > summary {
     color: var(--color-primaria-clara);
+    background: rgb(240 120 173 / 10%);
   }
 
   .ds-nav-menu__painel {
     position: absolute;
     right: 0;
-    bottom: calc(100% + 0.5rem);
+    top: calc(100% + 0.5rem);
     z-index: 60;
     display: grid;
     gap: 0.125rem;
