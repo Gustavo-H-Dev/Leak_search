@@ -3,6 +3,7 @@ import shutil
 import sqlite3
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from app import db
 
@@ -18,13 +19,6 @@ TABELAS = {
         "criado_em",
     ),
     "hashes": ("id", "conteudo_id", "posicao", "phash"),
-    "sites_oficiais": (
-        "id",
-        "criadora_id",
-        "nome",
-        "url",
-        "criado_em",
-    ),
     "users": (
         "id",
         "username",
@@ -171,7 +165,6 @@ TABELAS_COM_ID = (
     "criadoras",
     "conteudos",
     "hashes",
-    "sites_oficiais",
     "users",
     "user_search_photos",
     "perfil_monitorado",
@@ -221,28 +214,6 @@ def _copiar_banco(caminho_sqlite: Path):
                     coluna["name"]
                     for coluna in origem.execute(f"PRAGMA table_info({tabela})")
                 }
-                if tabela == "sites_oficiais" and "dominio" in colunas_origem:
-                    linhas = origem.execute(
-                        f"SELECT id, nome, dominio, criado_em FROM {tabela}"
-                    )
-                    colunas_copia = ("id", "criadora_id", "nome", "url", "criado_em")
-                    for linha in linhas:
-                        valores = (
-                            linha["id"],
-                            None,
-                            linha["nome"],
-                            f"https://{linha['dominio']}/",
-                            linha["criado_em"],
-                        )
-                        placeholders = ", ".join("?" for _ in colunas_copia)
-                        nomes = ", ".join(colunas_copia)
-                        destino.execute(
-                            f"INSERT INTO {tabela} ({nomes}) VALUES ({placeholders}) "
-                            "ON CONFLICT DO NOTHING",
-                            valores,
-                        )
-                    continue
-
                 colunas_copia = tuple(
                     coluna for coluna in colunas if coluna in colunas_origem
                 )
@@ -256,6 +227,39 @@ def _copiar_banco(caminho_sqlite: Path):
                         "ON CONFLICT DO NOTHING",
                         tuple(linha[coluna] for coluna in colunas_copia),
                     )
+            _copiar_paginas_oficiais_legadas(origem, destino, tabelas_origem)
+
+
+def _copiar_paginas_oficiais_legadas(origem, destino, tabelas_origem):
+    """Leva `sites_oficiais` do SQLite antigo para `pagina_oficial`."""
+    if "sites_oficiais" not in tabelas_origem:
+        return
+    colunas = {
+        coluna["name"] for coluna in origem.execute("PRAGMA table_info(sites_oficiais)")
+    }
+    if not {"criadora_id", "url"} <= colunas:
+        return
+    linhas = origem.execute(
+        """
+        SELECT s.url, c.user_id
+        FROM sites_oficiais s
+        JOIN criadoras c ON c.id = s.criadora_id
+        WHERE c.user_id IS NOT NULL
+        """
+    )
+    for linha in linhas:
+        url = (linha["url"] or "").strip()
+        if not url:
+            continue
+        dominio = (urlsplit(url).hostname or "").lower().removeprefix("www.")
+        destino.execute(
+            """
+            INSERT INTO pagina_oficial (criadora_id, url, dominio, origem)
+            VALUES (?, ?, ?, 'catalogo')
+            ON CONFLICT (criadora_id, url) DO NOTHING
+            """,
+            (linha["user_id"], url, dominio),
+        )
 
 
 def _ajustar_sequencias():

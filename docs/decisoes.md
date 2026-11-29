@@ -659,3 +659,19 @@ Agora o admin informa apenas usuário, e-mail, nome público e senha inicial; o
 chave redireciona para `/onboarding` (o marcador é consumido no mesmo acesso).
 O onboarding continua retomável e “Configurar depois” segue valendo, igual ao
 cadastro público.
+
+### D60 — Páginas oficiais têm uma tabela só
+
+Havia duas listas para a mesma ideia: `sites_oficiais` (catálogo antigo do
+admin, ligado a `criadoras`) e `pagina_oficial` (a lista lida pela pontuação,
+pelo onboarding e pelas configurações da criadora). A tela de edição do admin
+mostrava a primeira e o resto do sistema usava a segunda.
+
+Agora `pagina_oficial` é a única fonte. No boot, `iniciar_banco` copia as
+linhas de `sites_oficiais` que têm conta (`criadoras.user_id`) para
+`pagina_oficial` com `origem = 'catalogo'` e descarta a tabela antiga. O
+catálogo do admin edita a mesma lista da criadora, pelas rotas
+`/paginas-oficiais`; o `nome` do site deixou de existir, porque a página é
+identificada pela URL (o domínio fica guardado para exibição).
+`scripts/migrar_sqlite_para_postgres.py` faz a mesma fusão ao copiar um banco
+SQLite antigo.

@@ -37,11 +37,6 @@ class MigracaoPostgresTest(unittest.TestCase):
         db.iniciar_banco()
         db.criar_criadora("Ana")
         self.criadora_id = db.listar_criadoras()[0]["id"]
-        db.adicionar_site_oficial(
-            self.criadora_id,
-            "Perfil oficial",
-            "https://exemplo.com/perfil/ana",
-        )
         self.conteudo_id = db.adicionar_conteudo(
             self.criadora_id,
             "foto",
@@ -60,6 +55,12 @@ class MigracaoPostgresTest(unittest.TestCase):
                 "UPDATE criadoras SET user_id = ?, email = ?, handle = ? WHERE id = ?",
                 (usuario["id"], "admin@example.com", "admin", self.criadora_id),
             )
+        db.adicionar_pagina_oficial(
+            usuario["id"],
+            "https://exemplo.com/perfil/ana",
+            "exemplo.com",
+            origem="catalogo",
+        )
         db.salvar_token_auth(
             "token-hash",
             usuario["id"],
@@ -99,7 +100,7 @@ class MigracaoPostgresTest(unittest.TestCase):
         self.assertEqual(db.obter_criadora(self.criadora_id)["user_id"], 1)
         self.assertEqual(db.remover_criadoras_sem_conta(), [])
         self.assertEqual(
-            db.listar_sites_oficiais()[0]["url"],
+            db.listar_todas_paginas_oficiais()[0]["url"],
             "https://exemplo.com/perfil/ana",
         )
         self.assertEqual(db.listar_hashes()[0]["phash"], "phash-teste")
@@ -209,7 +210,7 @@ class InicializacaoPostgresTest(unittest.TestCase):
 
         funcoes = (
             "_iniciar_banco_postgresql",
-            "_migrar_sites_oficiais",
+            "_migrar_paginas_oficiais_legadas",
             "_migrar_usuarios",
             "_migrar_criadoras",
             "_migrar_busca_provedores",

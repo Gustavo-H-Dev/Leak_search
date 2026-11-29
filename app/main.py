@@ -1629,67 +1629,86 @@ def excluir_usuario(request: Request, usuario_id: int):
     )
 
 
-@app.post("/sites-oficiais", dependencies=_admin_csrf())
-def novo_site_oficial(
-    criadora_id: int = Form(...),
-    nome: str = Form(...),
-    url: str = Form(...),
-):
-    nome = nome.strip()
-    if not nome or len(nome) > 80:
-        return _voltar_com_erro("O nome do site deve ter entre 1 e 80 caracteres.")
+def _usuario_da_criadora(criadora_id: int):
+    """Conta dona da criadora do catalogo (pagina_oficial usa users.id)."""
+    criadora = db.obter_criadora(criadora_id)
+    if criadora is None or criadora["user_id"] is None:
+        return None
+    return criadora["user_id"]
+
+
+@app.post("/paginas-oficiais", dependencies=_admin_csrf())
+def nova_pagina_oficial(criadora_id: int = Form(...), url: str = Form(...)):
+    usuario_id = _usuario_da_criadora(criadora_id)
+    if usuario_id is None:
+        return _voltar_ao_formulario_edicao(
+            criadora_id, "Vincule uma conta antes de cadastrar páginas oficiais."
+        )
     try:
-        url = sites_oficiais.normalizar_url_pagina(url)
+        criada = perfis_core.salvar_pagina(usuario_id, url, origem="catalogo")
     except ValueError as erro:
-        return _voltar_com_erro(str(erro))
-    try:
-        db.adicionar_site_oficial(criadora_id, nome, url)
-    except db.INTEGRITY_ERRORS:
-        return _voltar_com_erro(
-            "Essa URL já está cadastrada para a criadora selecionada."
+        return _voltar_ao_formulario_edicao(criadora_id, str(erro))
+    if not criada:
+        return _voltar_ao_formulario_edicao(
+            criadora_id, "Essa página já está na lista da criadora."
         )
     return RedirectResponse(
-        "/catalogo?mensagem=" + quote("Página oficial cadastrada."),
+        f"/criadoras/{criadora_id}/editar?mensagem="
+        + quote("Página oficial cadastrada."),
         status_code=303,
     )
 
 
-@app.post("/sites-oficiais/{site_id}/editar", dependencies=_admin_csrf())
-def editar_site_oficial(
-    site_id: int,
+@app.post("/paginas-oficiais/{pagina_id}/editar", dependencies=_admin_csrf())
+def editar_pagina_oficial(
+    pagina_id: int,
     criadora_id: int = Form(...),
-    nome: str = Form(...),
     url: str = Form(...),
 ):
-    nome = nome.strip()
-    if not nome or len(nome) > 80:
-        return _voltar_com_erro("O nome da página deve ter entre 1 e 80 caracteres.")
+    usuario_id = _usuario_da_criadora(criadora_id)
+    if usuario_id is None:
+        return _voltar_ao_formulario_edicao(
+            criadora_id, "Vincule uma conta antes de editar páginas oficiais."
+        )
     try:
-        url = sites_oficiais.normalizar_url_pagina(url)
+        normalizada, dominio = perfis_core.normalizar_pagina(url)
     except ValueError as erro:
-        return _voltar_com_erro(str(erro))
+        return _voltar_ao_formulario_edicao(criadora_id, str(erro))
     try:
-        atualizado = db.atualizar_site_oficial(
-            site_id, criadora_id, nome, url
+        atualizada = db.atualizar_pagina_oficial(
+            pagina_id, usuario_id, normalizada, dominio
         )
     except db.INTEGRITY_ERRORS:
-        return _voltar_com_erro(
-            "Essa URL já está cadastrada para a criadora selecionada."
+        return _voltar_ao_formulario_edicao(
+            criadora_id, "Essa URL já está na lista da criadora."
         )
-    if not atualizado:
-        return _voltar_com_erro("Página oficial não encontrada.")
+    if not atualizada:
+        return _voltar_ao_formulario_edicao(
+            criadora_id, "Página oficial não encontrada."
+        )
     return RedirectResponse(
-        "/catalogo?mensagem=" + quote("Página oficial atualizada."),
+        f"/criadoras/{criadora_id}/editar?mensagem="
+        + quote("Página oficial atualizada."),
         status_code=303,
     )
 
 
-@app.post("/sites-oficiais/{site_id}/excluir", dependencies=_admin_csrf())
-def excluir_site_oficial(site_id: int):
-    if not db.excluir_site_oficial(site_id):
-        return _voltar_com_erro("Página oficial não encontrada.")
+@app.post("/paginas-oficiais/{pagina_id}/excluir", dependencies=_admin_csrf())
+def excluir_pagina_oficial_admin(
+    pagina_id: int, criadora_id: int = Form(...)
+):
+    usuario_id = _usuario_da_criadora(criadora_id)
+    if usuario_id is None:
+        return _voltar_ao_formulario_edicao(
+            criadora_id, "Vincule uma conta antes de remover páginas oficiais."
+        )
+    if not db.excluir_pagina_oficial(pagina_id, usuario_id):
+        return _voltar_ao_formulario_edicao(
+            criadora_id, "Página oficial não encontrada."
+        )
     return RedirectResponse(
-        "/catalogo?mensagem=" + quote("Página oficial removida."),
+        f"/criadoras/{criadora_id}/editar?mensagem="
+        + quote("Página oficial removida."),
         status_code=303,
     )
 
@@ -1750,21 +1769,29 @@ def nova_criadora_formulario(request: Request, erro: str = ""):
     response_class=HTMLResponse,
     dependencies=[Depends(exigir_admin)],
 )
-def editar_criadora_formulario(request: Request, criadora_id: int, erro: str = ""):
+def editar_criadora_formulario(
+    request: Request,
+    criadora_id: int,
+    erro: str = "",
+    mensagem: str = "",
+):
     criadora = db.obter_criadora(criadora_id)
     if criadora is None:
         return RedirectResponse(
             "/usuarios?erro=" + quote("Criadora não encontrada."), status_code=303
         )
     conteudos = db.listar_conteudos_criadora(criadora_id)
-    sites = db.listar_sites_oficiais_criadora(criadora_id)
     criadora = dict(criadora)
     criadora["conteudos"] = conteudos
-    criadora["sites_oficiais"] = sites
+    criadora["paginas_oficiais"] = (
+        db.listar_todas_paginas_oficiais(criadora["user_id"])
+        if criadora["user_id"]
+        else []
+    )
     return templates.TemplateResponse(
         request,
         "criadora_form.html",
-        {"criadora": criadora, "erro": erro},
+        {"criadora": criadora, "erro": erro, "mensagem": mensagem},
     )
 
 
@@ -3323,7 +3350,7 @@ async def buscar_instagram(
         logger.exception("Falha na consulta SerpApi Instagram (%s)", api)
         return _contexto_instagram(request, erro=str(erro), **contexto)
 
-    sites_cadastrados = db.listar_sites_oficiais()
+    sites_cadastrados = db.listar_todas_paginas_oficiais()
     posts = sites_oficiais.marcar_resultados(posts, sites_cadastrados)
     if perfil.get("link"):
         perfil = sites_oficiais.marcar_resultados(

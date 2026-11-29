@@ -138,69 +138,99 @@ class PaginasOficiaisTest(unittest.TestCase):
             caminho_db = Path(diretorio) / "catalogo.db"
             with patch.object(db, "CAMINHO_DB", caminho_db):
                 db.iniciar_banco()
-                criadora_id = db.criar_criadora("Ana")
-                db.criar_criadora("Bia")
-                criadoras = {c["nome"]: c["id"] for c in db.listar_criadoras()}
-                self.assertEqual(criadora_id, criadoras["Ana"])
-                pagina_id = db.adicionar_site_oficial(
-                    criadoras["Ana"], "Perfil", "https://exemplo.com/ana"
+                ana = db.criar_usuario(
+                    "ana", "ana@example.com", "hash", "Ana", "ana"
                 )
-                db.adicionar_conteudo(
-                    criadoras["Ana"], "foto", "ana.png", "ana-original.png", []
+                bia = db.criar_usuario(
+                    "bia", "bia@example.com", "hash", "Bia", "bia"
+                )
+                pagina_id = db.adicionar_pagina_oficial(
+                    ana, "https://exemplo.com/ana", "exemplo.com"
                 )
 
                 self.assertEqual(
-                    db.listar_sites_oficiais()[0]["criadora"],
-                    "Ana",
+                    db.listar_todas_paginas_oficiais()[0]["criadora"], "Ana"
                 )
-                self.assertEqual(db.listar_conteudos()[0]["criadora_id"], criadora_id)
+                self.assertEqual(
+                    db.listar_todas_paginas_oficiais(ana)[0]["criadora_id"], ana
+                )
+                self.assertFalse(
+                    db.atualizar_pagina_oficial(
+                        pagina_id, bia, "https://exemplo.com/bia", "exemplo.com"
+                    )
+                )
+                self.assertFalse(db.excluir_pagina_oficial(pagina_id, bia))
                 self.assertTrue(
-                    db.atualizar_site_oficial(
+                    db.atualizar_pagina_oficial(
                         pagina_id,
-                        criadoras["Bia"],
-                        "Página Bia",
-                        "https://exemplo.com/bia",
+                        ana,
+                        "https://exemplo.com/ana-nova",
+                        "exemplo.com",
                     )
                 )
                 self.assertEqual(
-                    db.listar_sites_oficiais()[0]["criadora"],
-                    "Bia",
+                    db.listar_todas_paginas_oficiais()[0]["url"],
+                    "https://exemplo.com/ana-nova",
                 )
-                self.assertTrue(db.excluir_site_oficial(pagina_id))
-                self.assertFalse(db.excluir_site_oficial(pagina_id))
-                self.assertEqual(db.listar_sites_oficiais(), [])
+                self.assertTrue(db.excluir_pagina_oficial(pagina_id, ana))
+                self.assertFalse(db.excluir_pagina_oficial(pagina_id, ana))
+                self.assertEqual(db.listar_todas_paginas_oficiais(), [])
 
-    def test_migra_dominios_legados_sem_associar_ou_marcar_como_oficiais(self):
+    def test_migra_sites_oficiais_legados_para_pagina_oficial(self):
         with TemporaryDirectory() as diretorio:
             caminho_db = Path(diretorio) / "catalogo.db"
-            with sqlite3.connect(caminho_db) as conn:
-                conn.execute(
-                    """
-                    CREATE TABLE sites_oficiais (
-                        id INTEGER PRIMARY KEY,
-                        nome TEXT NOT NULL,
-                        dominio TEXT NOT NULL UNIQUE,
-                        criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-                    )
-                    """
-                )
-                conn.execute(
-                    "INSERT INTO sites_oficiais (nome, dominio) VALUES (?, ?)",
-                    ("Site antigo", "exemplo.com"),
-                )
-
             with patch.object(db, "CAMINHO_DB", caminho_db):
                 db.iniciar_banco()
-                pagina = db.listar_sites_oficiais()[0]
-
-                self.assertIsNone(pagina["criadora_id"])
-                self.assertEqual(pagina["url"], "https://exemplo.com/")
-                self.assertEqual(
-                    sites_oficiais.marcar_resultados(
-                        [{"url": "https://exemplo.com/"}], [pagina]
-                    )[0]["criadoras_oficiais"],
-                    [],
+                user_id = db.criar_usuario(
+                    "ana", "ana@example.com", "hash", "Ana", "ana"
                 )
+                criadora_id = db.criar_criadora("Ana")
+                with db.conexao() as conn:
+                    conn.execute(
+                        "UPDATE criadoras SET user_id = ? WHERE id = ?",
+                        (user_id, criadora_id),
+                    )
+                    conn.execute(
+                        """
+                        CREATE TABLE sites_oficiais (
+                            id INTEGER PRIMARY KEY,
+                            criadora_id INTEGER REFERENCES criadoras(id),
+                            nome TEXT NOT NULL,
+                            url TEXT NOT NULL,
+                            criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                        )
+                        """
+                    )
+                    conn.execute(
+                        "INSERT INTO sites_oficiais (criadora_id, nome, url)"
+                        " VALUES (?, ?, ?)",
+                        (
+                            criadora_id,
+                            "Perfil",
+                            "https://www.exemplo.com/perfil/ana",
+                        ),
+                    )
+                    conn.execute(
+                        "INSERT INTO sites_oficiais (criadora_id, nome, url)"
+                        " VALUES (?, ?, ?)",
+                        (None, "Sem dono", "https://exemplo.com/sem-dono"),
+                    )
+                db.iniciar_banco()
+
+                paginas = db.listar_todas_paginas_oficiais()
+                self.assertEqual(
+                    [
+                        (pagina["url"], pagina["criadora"], pagina["origem"])
+                        for pagina in paginas
+                    ],
+                    [("https://www.exemplo.com/perfil/ana", "Ana", "catalogo")],
+                )
+                with sqlite3.connect(caminho_db) as conn:
+                    restou = conn.execute(
+                        "SELECT 1 FROM sqlite_master"
+                        " WHERE type = 'table' AND name = 'sites_oficiais'"
+                    ).fetchone()
+                self.assertIsNone(restou)
 
 
 if __name__ == "__main__":

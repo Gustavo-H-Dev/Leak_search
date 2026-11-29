@@ -612,7 +612,6 @@ class AutenticacaoTest(unittest.TestCase):
                     (pasta / arquivo).write_bytes(b"foto")
                     db.adicionar_conteudo(sem_conta, "foto", arquivo, arquivo, ["a" * 16])
                 db.adicionar_conteudo(vinculada, "foto", "compartilhada.png", "foto", ["b" * 16])
-                db.adicionar_site_oficial(sem_conta, "Site", "https://example.com/antiga")
                 _remover_criadoras_antigas()
                 _remover_criadoras_antigas()
                 self.assertIsNone(db.obter_criadora(sem_conta))

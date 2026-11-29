@@ -6,6 +6,7 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import psycopg
 
@@ -93,7 +94,7 @@ def iniciar_banco():
         )
     if usando_postgresql():
         _iniciar_banco_postgresql()
-        _migrar_sites_oficiais()
+        _migrar_paginas_oficiais_legadas()
         _migrar_usuarios()
         _migrar_criadoras()
         _migrar_busca_provedores()
@@ -137,13 +138,6 @@ def iniciar_banco():
                 conteudo_id INTEGER NOT NULL REFERENCES conteudos(id),
                 posicao INTEGER NOT NULL DEFAULT 0,
                 phash TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS sites_oficiais (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                criadora_id INTEGER REFERENCES criadoras(id),
-                nome TEXT NOT NULL,
-                url TEXT NOT NULL,
-                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
             CREATE TABLE IF NOT EXISTS users (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -440,7 +434,7 @@ def iniciar_banco():
         except Exception:
             pass
         _criar_tabelas_dominios(conn)
-    _migrar_sites_oficiais()
+    _migrar_paginas_oficiais_legadas()
     _migrar_usuarios()
     _migrar_criadoras()
     _migrar_busca_provedores()
@@ -481,15 +475,6 @@ def _iniciar_banco_postgresql():
             conteudo_id BIGINT NOT NULL REFERENCES conteudos(id),
             posicao INTEGER NOT NULL DEFAULT 0,
             phash TEXT NOT NULL
-        )
-        """,
-        """
-        CREATE TABLE IF NOT EXISTS sites_oficiais (
-            id BIGSERIAL PRIMARY KEY,
-            criadora_id BIGINT REFERENCES criadoras(id),
-            nome TEXT NOT NULL,
-            url TEXT NOT NULL,
-            criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
         """,
         """
@@ -1470,63 +1455,69 @@ def listar_candidatos_da_execucao(execucao_id):
         ]
 
 
-def _migrar_sites_oficiais():
+def _migrar_paginas_oficiais_legadas():
+    """Funde `sites_oficiais` (legado) em `pagina_oficial` e descarta a tabela.
+
+    A lista de paginas oficiais tem uma fonte so: `pagina_oficial`, lida pela
+    pontuacao, pelo onboarding e pelo admin. As linhas antigas com dono
+    (`criadoras.user_id`) entram com `origem = 'catalogo'`; as que nao tem
+    conta caem junto com as criadoras antigas, como ja acontecia.
+    """
     with conexao() as conn:
         if usando_postgresql():
+            existe = conn.execute(
+                """
+                SELECT 1 FROM information_schema.tables
+                WHERE table_schema = current_schema()
+                  AND table_name = 'sites_oficiais'
+                """
+            ).fetchone()
             colunas = {
                 coluna["column_name"]
                 for coluna in conn.execute(
                     """
-                    SELECT column_name
-                    FROM information_schema.columns
+                    SELECT column_name FROM information_schema.columns
                     WHERE table_schema = current_schema()
                       AND table_name = 'sites_oficiais'
                     """
                 ).fetchall()
-            }
+            } if existe else set()
         else:
+            existe = conn.execute(
+                "SELECT 1 FROM sqlite_master"
+                " WHERE type = 'table' AND name = 'sites_oficiais'"
+            ).fetchone()
             colunas = {
                 coluna["name"]
                 for coluna in conn.execute("PRAGMA table_info(sites_oficiais)")
-            }
-        if "dominio" in colunas:
-            conn.execute(
-                "ALTER TABLE sites_oficiais RENAME TO sites_oficiais_antigos"
-            )
-            tipo_id = "BIGSERIAL" if usando_postgresql() else "INTEGER"
-            tipo_ref = "BIGINT" if usando_postgresql() else "INTEGER"
-            conn.execute(f"""
-                CREATE TABLE sites_oficiais (
-                    id {tipo_id} PRIMARY KEY,
-                    criadora_id {tipo_ref} REFERENCES criadoras(id),
-                    nome TEXT NOT NULL,
-                    url TEXT NOT NULL,
-                    criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-                )
-                """)
-            antigos = conn.execute(
-                "SELECT id, nome, dominio, criado_em FROM sites_oficiais_antigos"
+            } if existe else set()
+        if not existe:
+            return
+        if {"criadora_id", "url"} <= colunas:
+            antigas = conn.execute(
+                """
+                SELECT s.url, c.user_id
+                FROM sites_oficiais s
+                JOIN criadoras c ON c.id = s.criadora_id
+                WHERE c.user_id IS NOT NULL
+                """
             ).fetchall()
-            for site in antigos:
+            for site in antigas:
+                url = (site["url"] or "").strip()
+                if not url:
+                    continue
+                dominio = (urlsplit(url).hostname or "").lower().removeprefix(
+                    "www."
+                )
                 conn.execute(
                     """
-                    INSERT INTO sites_oficiais (id, nome, url, criado_em)
-                    VALUES (?, ?, ?, ?)
+                    INSERT INTO pagina_oficial (criadora_id, url, dominio, origem)
+                    VALUES (?, ?, ?, 'catalogo')
+                    ON CONFLICT (criadora_id, url) DO NOTHING
                     """,
-                    (
-                        site["id"],
-                        site["nome"],
-                        f"https://{site['dominio']}/",
-                        site["criado_em"],
-                    ),
+                    (site["user_id"], url, dominio),
                 )
-            conn.execute("DROP TABLE sites_oficiais_antigos")
-        conn.execute(
-            """
-            CREATE UNIQUE INDEX IF NOT EXISTS sites_oficiais_criadora_url
-            ON sites_oficiais (criadora_id, url)
-            """
-        )
+        conn.execute("DROP TABLE sites_oficiais")
 
 
 def _migrar_usuarios():
@@ -1784,7 +1775,6 @@ def excluir_usuario(user_id):
             )""", (user_id,)
         )
         conn.execute("DELETE FROM conteudos WHERE criadora_id IN (SELECT id FROM criadoras WHERE user_id = ?)", (user_id,))
-        conn.execute("DELETE FROM sites_oficiais WHERE criadora_id IN (SELECT id FROM criadoras WHERE user_id = ?)", (user_id,))
         conn.execute("DELETE FROM criadoras WHERE user_id = ?", (user_id,))
         conn.execute("UPDATE leak_reports SET reported_by = user_id WHERE reported_by = ? AND user_id != ?", (user_id, user_id))
         for snapshot in conn.execute(
@@ -3345,9 +3335,6 @@ def remover_criadoras_sem_conta():
         conn.execute(
             "DELETE FROM conteudos WHERE criadora_id IN (SELECT id FROM criadoras WHERE user_id IS NULL)"
         )
-        conn.execute(
-            "DELETE FROM sites_oficiais WHERE criadora_id IN (SELECT id FROM criadoras WHERE user_id IS NULL)"
-        )
         conn.execute("DELETE FROM criadoras WHERE user_id IS NULL")
         return arquivos
 
@@ -3531,43 +3518,22 @@ def atualizar_criadora_contato(criadora_id, nome, email, handle=None):
         return cur.rowcount > 0
 
 
-def adicionar_site_oficial(criadora_id, nome, url):
+def listar_todas_paginas_oficiais(user_id=None):
+    """Paginas oficiais de todas as contas (ou de uma), com o nome do dono."""
+    consulta = """
+        SELECT p.id, p.criadora_id, p.criadora_id AS user_id,
+               COALESCE(NULLIF(u.public_name, ''), u.username) AS criadora,
+               p.url, p.dominio, p.origem, p.criado_em
+        FROM pagina_oficial p
+        JOIN users u ON u.id = p.criadora_id
+    """
+    parametros = ()
+    if user_id is not None:
+        consulta += " WHERE p.criadora_id = ?"
+        parametros = (user_id,)
+    consulta += " ORDER BY criadora, p.url"
     with conexao() as conn:
-        cur = conn.execute(
-            """
-            INSERT INTO sites_oficiais (criadora_id, nome, url)
-            VALUES (?, ?, ?)
-            RETURNING id
-            """,
-            (criadora_id, nome, url),
-        )
-        return cur.fetchone()["id"]
-
-
-def listar_sites_oficiais():
-    with conexao() as conn:
-        return conn.execute(
-            """
-            SELECT s.id, s.criadora_id, c.nome AS criadora,
-                   s.nome, s.url, s.criado_em
-            FROM sites_oficiais s
-            LEFT JOIN criadoras c ON c.id = s.criadora_id
-            ORDER BY c.nome, s.url
-            """
-        ).fetchall()
-
-
-def listar_sites_oficiais_criadora(criadora_id):
-    with conexao() as conn:
-        return conn.execute(
-            """
-            SELECT id, criadora_id, nome, url, criado_em
-            FROM sites_oficiais
-            WHERE criadora_id = ?
-            ORDER BY url
-            """,
-            (criadora_id,),
-        ).fetchall()
+        return conn.execute(consulta, parametros).fetchall()
 
 
 def obter_criadora(criadora_id):
@@ -3584,22 +3550,15 @@ def obter_criadora(criadora_id):
         ).fetchone()
 
 
-def atualizar_site_oficial(site_id, criadora_id, nome, url):
+def atualizar_pagina_oficial(pagina_id, criadora_id, url, dominio):
     with conexao() as conn:
         cur = conn.execute(
             """
-            UPDATE sites_oficiais
-            SET criadora_id = ?, nome = ?, url = ?
-            WHERE id = ?
+            UPDATE pagina_oficial SET url = ?, dominio = ?
+            WHERE id = ? AND criadora_id = ?
             """,
-            (criadora_id, nome, url, site_id),
+            (url, dominio, pagina_id, criadora_id),
         )
-        return cur.rowcount > 0
-
-
-def excluir_site_oficial(site_id):
-    with conexao() as conn:
-        cur = conn.execute("DELETE FROM sites_oficiais WHERE id = ?", (site_id,))
         return cur.rowcount > 0
 
 
