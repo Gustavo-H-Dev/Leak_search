@@ -60,63 +60,6 @@
     Comparação de imagens: <strong>{{ "ligada" if comparacao_imagem_ativa else "desligada" }}</strong>.
   </p>
 
-  {% if current_user.role == "admin" %}
-  <section class="account-usage" aria-labelledby="account-usage-title">
-    <h2 id="account-usage-title">Uso da conta SerpApi</h2>
-    {% if api_key_configurada %}
-    <form method="post" action="/status-serpapi">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
-      <button type="submit">Atualizar saldo</button>
-    </form>
-    {% endif %}
-    {% if status_conta %}
-      {% if status_conta.searches_per_month is defined and status_conta.this_month_usage is defined %}
-      <p class="account-usage-summary">
-        Neste mês: <strong>{{ "{:,}".format(status_conta.this_month_usage|int) }}</strong>
-        de <strong>{{ "{:,}".format(status_conta.searches_per_month|int) }}</strong> consultas usadas.
-        {% if status_conta.plan_searches_left is defined and status_conta.plan_searches_left is not none %}
-        Restam <strong>{{ "{:,}".format(status_conta.plan_searches_left|int) }}</strong> no plano.
-        {% endif %}
-      </p>
-      <progress class="usage-progress"
-        value="{{ [status_conta.this_month_usage|int, status_conta.searches_per_month|int]|min }}"
-        max="{{ [status_conta.searches_per_month|int, 1]|max }}"
-        aria-label="Consultas usadas neste mês"></progress>
-      {% else %}
-      <p class="account-usage-summary">
-        {% if status_conta.total_searches_left is defined %}
-        Saldo restante: <strong>{{ "{:,}".format(status_conta.total_searches_left|int) }}</strong> consultas.
-        {% else %}
-        A conta não informou o limite mensal de consultas.
-        {% endif %}
-        {% if status_conta.extra_credits is defined %}
-        Créditos extras: <strong>{{ "{:,}".format(status_conta.extra_credits|int) }}</strong>.
-        {% endif %}
-      </p>
-      {% endif %}
-      <dl class="account-usage-details">
-        {% if status_conta.plan_name is defined and status_conta.plan_name %}
-        <div><dt>Plano</dt><dd>{{ status_conta.plan_name }}</dd></div>
-        {% endif %}
-        {% if status_conta.total_searches_left is defined %}
-        <div><dt>Total restante</dt><dd>{{ "{:,}".format(status_conta.total_searches_left|int) }}</dd></div>
-        {% endif %}
-        {% if status_conta.plan_renewal_date is defined and status_conta.plan_renewal_date %}
-        <div><dt>Renovação</dt><dd>{{ status_conta.plan_renewal_date }}</dd></div>
-        {% endif %}
-        {% if status_conta.account_status is defined and status_conta.account_status %}
-        <div><dt>Situação</dt><dd>{{ status_conta.account_status }}</dd></div>
-        {% endif %}
-      </dl>
-      {% if status_conta_em and not status_conta_atualizado %}<p class="account-usage-note">Última consulta em {{ status_conta_em[:19]|replace("T", " ") }} (UTC).</p>{% endif %}
-      <p class="account-usage-note">Consulta de saldo feita pela Account API; ela não consome consultas do seu plano.</p>
-    {% elif not api_key_configurada %}
-      <p class="account-usage-summary">Configure a chave no servidor para consultar o consumo e o saldo.</p>
-    {% endif %}
-  </section>
-  {% endif %}
-
   {% if erro %}<p class="erro" role="alert">{{ erro }}</p>{% endif %}
   {% if mensagem %}<p class="sucesso" role="status">{{ mensagem }}</p>{% endif %}
 

@@ -235,6 +235,9 @@ Só existem os papéis **admin** e **cliente**; não há revisor separado. Todas
 as telas abaixo exigem admin e respondem 403 a uma conta cliente:
 
 - `/admin` — resumo, atalhos, **sinais de abuso** e últimas ações sensíveis.
+- `/limites` — saldo do SerpApi e monitoramento do TinyFish: buscas do dia,
+  registros recentes e a janela de 30/min. Fica no menu **Mais** e não gasta
+  busca nenhuma ao consultar.
 - `/admin/uso` — buscas por criadora e por dia, falhas por tipo e uso do
   limite global de 30/min (pico e última hora). Nenhum preço é inventado.
 - `/admin/planos` — tabela `plano_limite` editável: perfis monitorados, buscas

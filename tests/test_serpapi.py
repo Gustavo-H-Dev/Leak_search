@@ -14,10 +14,10 @@ from app.main import (
     app,
     buscar_instagram,
     buscar_serpapi,
+    limites,
     pagina_busca_na_web,
     perfil_busca,
     salvar_perfil_busca,
-    status_serpapi,
 )
 
 
@@ -303,14 +303,17 @@ class SerpApiRotaTest(unittest.IsolatedAsyncioTestCase):
             "google", q="BlackDragon @user875s", gl="br", hl="pt", safe="off"
         )
 
-    async def test_ultima_busca_e_saldo_persistem_apos_consultar_saldo(self):
+    async def test_limites_le_o_saldo_sem_perder_a_ultima_busca(self):
         resposta = {
             "organic_results": [{"title": "Novo", "link": "https://example.com/novo"}]
         }
         with TemporaryDirectory() as diretorio:
             with (
                 patch.object(db, "CAMINHO_DB", Path(diretorio) / "users.db"),
-                patch.dict(os.environ, {"SERPAPI_API_KEY": "chave-de-teste"}),
+                patch.dict(
+                    os.environ,
+                    {"SERPAPI_API_KEY": "chave-de-teste", "TINYFISH_API_KEY": ""},
+                ),
             ):
                 db.iniciar_banco()
                 user_id = db.criar_usuario("cliente", "c@example.com", "hash")
@@ -327,15 +330,19 @@ class SerpApiRotaTest(unittest.IsolatedAsyncioTestCase):
                     "app.main.serpapi.obter_status_conta",
                     return_value={"plan_name": "Free", "searches_per_month": 100, "this_month_usage": 3},
                 ):
-                    saldo = await status_serpapi(request, target_user_id=0)
-                    pagina = pagina_busca_na_web(request)
+                    pagina_limites = limites(request)
+                    pagina_busca = pagina_busca_na_web(request)
 
-                for corpo in (saldo.body.decode(), pagina.body.decode()):
-                    self.assertIn("foram enviados como candidatos", corpo)
-                    self.assertIn("Free", corpo)
+                corpo_limites = pagina_limites.body.decode()
+                corpo_busca = pagina_busca.body.decode()
+                self.assertIn("Free", corpo_limites)
+                self.assertNotIn("foram enviados como candidatos", corpo_limites)
+                self.assertIn("foram enviados como candidatos", corpo_busca)
+                self.assertNotIn("Uso da conta SerpApi", corpo_busca)
                 self.assertEqual(db.listar_candidatos(user_id)[0]["title"], "Novo")
                 with db.conexao() as conn:
                     total = conn.execute("SELECT COUNT(*) AS n FROM search_snapshots").fetchone()["n"]
+                # ultima busca + saldo consultado na pagina de limites
                 self.assertEqual(total, 2)
 
     async def test_perfil_de_busca_salvo_alimenta_a_busca_por_texto(self):
@@ -391,32 +398,20 @@ class SerpApiRotaTest(unittest.IsolatedAsyncioTestCase):
             "this_month_usage": 50,
         }
         with (
-            patch.dict(os.environ, {"SERPAPI_API_KEY": "chave-de-teste"}),
-            patch(
-                "app.main.db.obter_usuario_por_id",
-                return_value={
-                    "id": 1,
-                    "username": "cliente",
-                    "role": "cliente",
-                    "public_name": "BlackDragon",
-                    "public_handle": "user875s",
-                },
+            patch.dict(
+                os.environ,
+                {"SERPAPI_API_KEY": "chave-de-teste", "TINYFISH_API_KEY": ""},
             ),
-            patch("app.main.db.listar_fotos_busca", return_value=[]),
-            patch("app.main.db.listar_paginas_oficiais", return_value=[]),
-            patch("app.main.db.listar_sites_vazados", return_value=[]),
             patch("app.main.serpapi.obter_status_conta", return_value=conta) as status,
             patch("app.main.serpapi.pesquisar") as pesquisar,
         ):
-            resultado = await status_serpapi(
-                self.criar_request("/status-serpapi"), target_user_id=1
-            )
+            resultado = limites(self.criar_request("/limites"))
 
         self.assertEqual(resultado.status_code, 200)
         status.assert_called_once_with()
         pesquisar.assert_not_called()
 
-    async def test_pagina_consulta_saldo_automaticamente_e_preserva_interface(self):
+    async def test_busca_nao_consulta_saldo_nem_exibe_o_contador(self):
         usuario = {
             "id": 1, "username": "cliente", "role": "cliente",
             "public_name": "Ana", "public_handle": "ana",
@@ -427,18 +422,16 @@ class SerpApiRotaTest(unittest.IsolatedAsyncioTestCase):
             patch("app.main.db.listar_fotos_busca", return_value=[]),
             patch("app.main.db.listar_conteudos", return_value=[]),
             patch("app.main.db.listar_sites_vazados", return_value=[]),
-            patch("app.main.serpapi.obter_status_conta", return_value={
-                "plan_name": "Free", "searches_per_month": 100, "this_month_usage": 3,
-            }) as status,
+            patch("app.main.serpapi.obter_status_conta") as status,
             patch("app.main.serpapi.pesquisar") as pesquisar,
         ):
             request = self.criar_request("/busca-web")
             request.state.user["role"] = "admin"
             corpo = pagina_busca_na_web(request).body.decode()
-        status.assert_called_once_with()
+        status.assert_not_called()
         pesquisar.assert_not_called()
-        self.assertIn("Atualizar saldo", corpo)
-        self.assertIn("Free", corpo)
+        self.assertNotIn("Atualizar saldo", corpo)
+        self.assertNotIn("Uso da conta SerpApi", corpo)
         self.assertIn('value="google"', corpo)
         for endpoint in ("google_images", "google_lens", "related_content"):
             self.assertNotIn(endpoint, corpo)
@@ -447,23 +440,50 @@ class SerpApiRotaTest(unittest.IsolatedAsyncioTestCase):
                       "Termos da busca:", "Chave SerpApi configurada no servidor."):
             self.assertNotIn(texto, corpo)
 
-    async def test_erro_ao_carregar_saldo_e_exibido(self):
-        usuario = {
-            "id": 1, "username": "cliente", "role": "cliente",
-            "public_name": "Ana", "public_handle": "ana",
-        }
+    async def test_erro_ao_carregar_saldo_e_exibido_em_limites(self):
         with (
-            patch.dict(os.environ, {"SERPAPI_API_KEY": "chave-de-teste"}),
-            patch("app.main.db.obter_usuario_por_id", return_value=usuario),
-            patch("app.main.db.listar_fotos_busca", return_value=[]),
-            patch("app.main.db.listar_conteudos", return_value=[]),
-            patch("app.main.db.listar_sites_vazados", return_value=[]),
+            patch.dict(
+                os.environ,
+                {"SERPAPI_API_KEY": "chave-de-teste", "TINYFISH_API_KEY": ""},
+            ),
             patch("app.main.serpapi.obter_status_conta", side_effect=serpapi.ErroSerpApi("erro")),
         ):
-            request = self.criar_request("/busca-web")
-            request.state.user["role"] = "admin"
-            corpo = pagina_busca_na_web(request).body.decode()
+            corpo = limites(self.criar_request("/limites")).body.decode()
         self.assertIn("Não foi possível consultar a conta SerpApi", corpo)
+
+    async def test_limites_mostra_o_uso_do_tinyfish(self):
+        uso = {
+            "total": 7,
+            "pagina": 1,
+            "paginas": 1,
+            "limite_pagina": 50,
+            "registros": [
+                {
+                    "consulta": "ana vazado",
+                    "codigo": 200,
+                    "resultados": 10,
+                    "criado_em": "2026-11-29T08:00:00Z",
+                }
+            ],
+            "concluidas": 1,
+            "falhas": 0,
+        }
+        with (
+            patch.dict(
+                os.environ,
+                {"SERPAPI_API_KEY": "", "TINYFISH_API_KEY": "chave-de-teste"},
+            ),
+            patch("app.main.tinyfish.obter_uso", return_value=uso) as consultar,
+            patch("app.main.db.salvar_snapshot_busca") as salvar,
+        ):
+            corpo = limites(self.criar_request("/limites")).body.decode()
+
+        consultar.assert_called_once()
+        self.assertEqual(consultar.call_args.kwargs["limite"], 50)
+        self.assertIn("ana vazado", corpo)
+        self.assertIn("Buscas hoje (UTC)", corpo)
+        self.assertIn("12.000", corpo)
+        salvar.assert_called_once()
 
     async def test_instagram_profile_envia_apenas_profile_id(self):
         resposta = {

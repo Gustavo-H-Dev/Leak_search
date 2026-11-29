@@ -2511,8 +2511,6 @@ def _contexto_busca_web(request: Request, target_user_id: int = 0, **valores):
         "nota_minima": pontuacao.limiar_revisao(),
         "busca_maxima_consultas": _limite_consultas_busca(),
         "arrobas_descobertos": db.listar_arrobas_descobertos(target_user_id),
-        "status_conta": None,
-        "status_conta_atualizado": False,
         "pesquisa_realizada": False,
         "nomes_apis": {**SERPAPI_ENGINE_NAMES, **INSTAGRAM_ENGINE_NAMES},
         "fonte": "serpapi",
@@ -2574,21 +2572,13 @@ CHAVES_SNAPSHOT_BUSCA = (
     "paginas", "imagens", "perfil", "posts", "username",
     "keyword", "conteudo_selecionado", "resumo_busca",
 )
-# Chamadas que só mudam avisos ou o saldo não devem apagar a última busca.
-CHAVES_SEM_BUSCA = {"erro", "mensagem", "status_conta", "status_conta_atualizado"}
+# Chamadas que só mudam avisos não devem apagar a última busca.
+CHAVES_SEM_BUSCA = {"erro", "mensagem"}
 
 
 def _persistir_ou_restaurar_busca(request: Request, contexto: dict, valores: dict):
     usuario_id = request.state.user["id"]
     alvo_id = contexto["target_user_id"]
-
-    if "status_conta" in valores and valores["status_conta"]:
-        db.salvar_snapshot_busca(usuario_id, "saldo", valores["status_conta"])
-    elif not valores.get("status_conta"):
-        saldo = db.obter_snapshot_busca(usuario_id, "saldo")
-        if saldo:
-            contexto["status_conta"] = saldo["dados"]
-            contexto["status_conta_em"] = saldo["updated_at"]
 
     if valores.get("pesquisa_realizada"):
         dados = {chave: contexto[chave] for chave in CHAVES_SNAPSHOT_BUSCA}
@@ -2631,49 +2621,126 @@ def buscar_serpapi_formulario():
     response_class=HTMLResponse,
 )
 def pagina_busca_na_web(request: Request, target_user_id: int = 0):
-    _usuario_alvo_busca(request, target_user_id)
-    if request.state.user["role"] != "admin" or not os.getenv("SERPAPI_API_KEY", "").strip():
-        return _contexto_serpapi(request, target_user_id=target_user_id)
-    return _consultar_status_serpapi(request, target_user_id)
+    return _contexto_serpapi(request, target_user_id=target_user_id)
 
 
-def _consultar_status_serpapi(request: Request, target_user_id: int):
+LIMITES_REGISTROS_TINYFISH = 50
+
+
+def _cache_limites(usuario_id, tipo):
+    return db.obter_snapshot_busca(usuario_id, f"limite_{tipo}")
+
+
+def _serpapi_limites(usuario_id, atualizar: bool):
+    cache = _cache_limites(usuario_id, "serpapi")
+    if cache and not atualizar:
+        return cache["dados"], cache["updated_at"], ""
     try:
-        status_conta = serpapi.obter_status_conta()
+        dados = serpapi.obter_status_conta()
     except serpapi.SerpApiNaoConfigurada as erro:
-        return _contexto_serpapi(request, target_user_id, erro=str(erro))
+        return None, None, str(erro)
     except serpapi.ErroSerpApi:
         logger.exception("Falha ao consultar o uso da conta SerpApi")
-        return _contexto_serpapi(
-            request,
-            target_user_id,
-            erro=(
-                "Não foi possível consultar a conta SerpApi. "
-                "Confira se a chave está correta e tente novamente."
-            ),
+        if cache:
+            return (
+                cache["dados"],
+                cache["updated_at"],
+                "Não foi possível atualizar o saldo SerpApi agora; "
+                "mostrando o último valor consultado.",
+            )
+        return None, None, (
+            "Não foi possível consultar a conta SerpApi. "
+            "Confira se a chave está correta e tente novamente."
         )
-    return _contexto_serpapi(
+    db.salvar_snapshot_busca(usuario_id, "limite_serpapi", dados)
+    return dados, datetime.now(timezone.utc).isoformat(), ""
+
+
+def _tinyfish_limites(usuario_id, atualizar: bool):
+    cache = _cache_limites(usuario_id, "tinyfish")
+    if cache and not atualizar:
+        return cache["dados"], cache["updated_at"], ""
+    inicio = datetime.now(timezone.utc).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    ).isoformat()
+    try:
+        dados = tinyfish.obter_uso(
+            limite=LIMITES_REGISTROS_TINYFISH, desde=inicio
+        )
+    except tinyfish.TinyFishNaoConfigurada as erro:
+        return None, None, str(erro)
+    except tinyfish.ErroTinyFish as erro:
+        logger.exception("Falha ao consultar o uso do TinyFish")
+        if cache:
+            return (
+                cache["dados"],
+                cache["updated_at"],
+                "Não foi possível atualizar o uso do TinyFish agora; "
+                "mostrando o último valor consultado.",
+            )
+        return None, None, f"Não foi possível consultar o uso do TinyFish: {erro}"
+    db.salvar_snapshot_busca(usuario_id, "limite_tinyfish", dados)
+    return dados, datetime.now(timezone.utc).isoformat(), ""
+
+
+def _contexto_limites(
+    request: Request, atualizar: bool = False, mensagem: str = "", erro: str = ""
+):
+    usuario_id = request.state.user["id"]
+    serpapi_configurada = busca_provedores.configurado("serpapi")
+    tinyfish_configurada = busca_provedores.configurado("tinyfish")
+
+    serpapi_dados, serpapi_em, serpapi_erro = None, None, ""
+    if serpapi_configurada:
+        serpapi_dados, serpapi_em, serpapi_erro = _serpapi_limites(
+            usuario_id, atualizar
+        )
+
+    tinyfish_dados, tinyfish_em, tinyfish_erro = None, None, ""
+    if tinyfish_configurada:
+        tinyfish_dados, tinyfish_em, tinyfish_erro = _tinyfish_limites(
+            usuario_id, atualizar
+        )
+
+    return templates.TemplateResponse(
         request,
-        target_user_id,
-        status_conta=status_conta,
-        status_conta_atualizado=True,
+        "limites.html",
+        {
+            "titulo": "Limites",
+            "mensagem": mensagem,
+            "erro": erro,
+            "serpapi_configurada": serpapi_configurada,
+            "serpapi": serpapi_dados,
+            "serpapi_consultado_em": serpapi_em,
+            "serpapi_erro": serpapi_erro,
+            "tinyfish_configurada": tinyfish_configurada,
+            "tinyfish": tinyfish_dados,
+            "tinyfish_consultado_em": tinyfish_em,
+            "tinyfish_erro": tinyfish_erro,
+            "limitador": limite_taxa.estatisticas(),
+            "limite_minuto": limite_taxa.limite_por_minuto(),
+        },
     )
 
 
+@app.get(
+    "/limites",
+    response_class=HTMLResponse,
+    dependencies=[Depends(exigir_admin)],
+)
+def limites(request: Request):
+    return _contexto_limites(request)
+
+
 @app.post(
-    "/status-serpapi",
+    "/limites/atualizar",
     response_class=HTMLResponse,
     dependencies=_admin_csrf(),
 )
-async def status_serpapi(request: Request, target_user_id: int = Form(0)):
-    if not os.getenv("SERPAPI_API_KEY", "").strip():
-        return _contexto_serpapi(
-            request,
-            target_user_id,
-            erro="Configure SERPAPI_API_KEY para consultar o uso da conta.",
-        )
-    _usuario_alvo_busca(request, target_user_id)
-    return await run_in_threadpool(_consultar_status_serpapi, request, target_user_id)
+def atualizar_limites(request: Request):
+    return _contexto_limites(
+        request, atualizar=True, mensagem="Limites atualizados agora."
+    )
 
 
 @app.post("/buscar-serpapi", response_class=HTMLResponse, dependencies=_csrf())

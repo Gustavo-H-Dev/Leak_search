@@ -70,13 +70,16 @@ def ambiente(tmp_path):
         yield {"admin": admin, "cliente": cliente, "sinal": sinal}
 
 
-def test_telas_admin_nao_abrem_para_cliente_nem_visitante(ambiente):
+def test_telas_admin_nao_abrem_para_cliente_nem_visitante(ambiente, monkeypatch):
+    monkeypatch.delenv("SERPAPI_API_KEY", raising=False)
+    monkeypatch.delenv("TINYFISH_API_KEY", raising=False)
     telas = [
         "/admin",
         "/admin/uso",
         "/admin/planos",
         "/admin/modelos",
         "/admin/auditoria",
+        "/limites",
         "/dominios",
         "/contatos-abuso",
         "/usuarios",

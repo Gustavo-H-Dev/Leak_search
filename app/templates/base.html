@@ -32,7 +32,8 @@
   {"nome": "Usuários", "href": "/usuarios", "icone": "usuarios", "ativo": caminho.startswith("/usuarios"), "admin": true},
   {"nome": "Domínios", "href": "/dominios", "icone": "dominios", "ativo": caminho.startswith("/dominios"), "admin": true},
   {"nome": "Contatos", "href": "/contatos-abuso", "icone": "dominios", "ativo": caminho.startswith("/contatos-abuso"), "admin": true},
-  {"nome": "Análise", "href": "/analise", "icone": "analise", "ativo": caminho.startswith("/analise"), "admin": true}
+  {"nome": "Análise", "href": "/analise", "icone": "analise", "ativo": caminho.startswith("/analise"), "admin": true},
+  {"nome": "Limites", "href": "/limites", "icone": "limites", "ativo": caminho.startswith("/limites"), "admin": true}
 ] %}
 
 {% macro icone(nome) -%}
@@ -55,6 +56,8 @@
   <circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.5 2.6 2.5 15.4 0 18-2.5-2.6-2.5-15.4 0-18z"/>
   {%- elif nome == "analise" -%}
   <path d="M4 19V11M10 19V5M16 19v-6M22 19H2"/>
+  {%- elif nome == "limites" -%}
+  <path d="M4 16a8 8 0 0 1 16 0"/><path d="M12 16l4-5"/><circle cx="12" cy="16" r="1"/>
   {%- elif nome == "sair" -%}
   <path d="M15 17l5-5-5-5"/><path d="M20 12H9"/><path d="M12 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6"/>
   {%- else -%}

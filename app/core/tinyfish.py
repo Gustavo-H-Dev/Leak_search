@@ -8,6 +8,7 @@ import httpx
 from app.core import limite_taxa
 
 API_URL = "https://api.search.tinyfish.ai"
+USAGE_URL = f"{API_URL}/usage"
 TIMEOUT = 30
 LOCATION = "BR"
 LANGUAGE = "pt"
@@ -55,6 +56,67 @@ def _mensagem_de_erro(resposta: httpx.Response) -> str:
         if detalhe or codigo:
             return f"TinyFish: {detalhe or codigo}."
     return f"TinyFish respondeu HTTP {resposta.status_code}."
+
+
+def _inteiro(valor, padrao: int = 0) -> int:
+    try:
+        return int(valor)
+    except (TypeError, ValueError):
+        return padrao
+
+
+def obter_uso(limite: int = 50, desde: str = "") -> dict:
+    """Le os registros de busca da conta (GET /usage); nao consome buscas."""
+    chave = _chave()
+    parametros = {"limit": max(1, min(_inteiro(limite, 50), 1000)), "page": 1}
+    if desde:
+        parametros["start_after"] = desde
+    try:
+        resposta = httpx.get(
+            USAGE_URL,
+            params=parametros,
+            headers={"X-API-Key": chave},
+            timeout=TIMEOUT,
+        )
+    except httpx.RequestError as erro:
+        raise ErroTinyFish("Nao foi possivel consultar o uso do TinyFish.") from erro
+
+    if resposta.status_code >= 400:
+        raise ErroTinyFish(_mensagem_de_erro(resposta))
+
+    try:
+        dados = resposta.json()
+    except ValueError as erro:
+        raise ErroTinyFish("O TinyFish retornou uma resposta invalida.") from erro
+    if not isinstance(dados, dict):
+        raise ErroTinyFish("O TinyFish retornou uma resposta invalida.")
+
+    registros = []
+    itens = dados.get("items")
+    for item in itens if isinstance(itens, list) else []:
+        if not isinstance(item, dict):
+            continue
+        codigo = item.get("status_code")
+        registros.append(
+            {
+                "consulta": str(item.get("query") or ""),
+                "codigo": codigo if isinstance(codigo, int) else None,
+                "resultados": _inteiro(item.get("result_count")),
+                "criado_em": str(item.get("created_at") or ""),
+            }
+        )
+
+    return {
+        "total": _inteiro(dados.get("total")),
+        "pagina": _inteiro(dados.get("page"), 1),
+        "paginas": _inteiro(dados.get("total_pages"), 1),
+        "limite_pagina": _inteiro(dados.get("limit"), limite),
+        "registros": registros,
+        "concluidas": sum(1 for item in registros if item["codigo"] == 200),
+        "falhas": sum(
+            1 for item in registros if (item["codigo"] or 0) >= 400
+        ),
+    }
 
 
 def pesquisar(query: str) -> dict:

@@ -49,6 +49,57 @@ class TinyFishTest(unittest.TestCase):
             {"query": "ana vazado", "location": "BR", "language": "pt"},
         )
 
+    def test_uso_da_conta_le_registros_sem_consumir_busca(self):
+        resposta = _resposta(
+            200,
+            {
+                "items": [
+                    {
+                        "query": "ana",
+                        "status_code": 200,
+                        "result_count": 5,
+                        "created_at": "2026-11-29T08:00:00Z",
+                    },
+                    {
+                        "query": "ana falhou",
+                        "status_code": 503,
+                        "result_count": 0,
+                        "created_at": "2026-11-29T07:00:00Z",
+                    },
+                ],
+                "total": 12,
+                "limit": 50,
+                "page": 1,
+                "total_pages": 1,
+                "has_more": False,
+            },
+        )
+        with (
+            patch.dict(os.environ, {"TINYFISH_API_KEY": "segredo"}),
+            patch("app.core.tinyfish.httpx.get", return_value=resposta) as get,
+        ):
+            uso = tinyfish.obter_uso(desde="2026-11-29T00:00:00+00:00")
+
+        self.assertEqual(uso["total"], 12)
+        self.assertEqual(uso["concluidas"], 1)
+        self.assertEqual(uso["falhas"], 1)
+        self.assertEqual(uso["registros"][0]["consulta"], "ana")
+        self.assertEqual(get.call_args.args[0], tinyfish.USAGE_URL)
+        self.assertEqual(get.call_args.kwargs["headers"], {"X-API-Key": "segredo"})
+        self.assertEqual(
+            get.call_args.kwargs["params"],
+            {"limit": 50, "page": 1, "start_after": "2026-11-29T00:00:00+00:00"},
+        )
+
+    def test_uso_da_conta_sem_chave_nao_faz_requisicao(self):
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch("app.core.tinyfish.httpx.get") as get,
+        ):
+            with self.assertRaises(tinyfish.TinyFishNaoConfigurada):
+                tinyfish.obter_uso()
+        get.assert_not_called()
+
     def test_402_explica_falta_de_creditos(self):
         with (
             patch.dict(os.environ, {"TINYFISH_API_KEY": "segredo"}),
