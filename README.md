@@ -212,6 +212,23 @@ a chave e monitore os custos.
    `COMPARACAO_IMAGEM_ATIVA=false`: nesse modo nenhuma miniatura é baixada,
    processada ou comparada e a SerpAPI também usa a pontuação por regras.
 
+### Cadastro de perfis e confirmação da conta
+
+Em `/onboarding` (passo 1) e em **Meus dados** (`/configuracoes/perfis`) cada
+plataforma preenchida passa por uma confirmação antes de ser salva: o
+formulário consulta o perfil público e abre um modal com foto, nome, @, bio e
+link, perguntando **“Essa é a sua conta?”**. Só depois de responder “Sim” o
+arroba é gravado; “Não” devolve o foco ao campo para corrigir.
+
+A consulta usa a fonte pública de cada plataforma: Instagram pela SerpApi;
+TikTok pelo oEmbed; Bluesky pela API pública do AT Protocol; X, YouTube,
+Snapchat, Telegram, Linktree, Twitch e Kick pelas meta tags Open Graph da
+página do perfil. Facebook, OnlyFans, Privacy, Fansly e Threads não entregam
+dados do perfil sem login ou chave: aí o mesmo modal mostra a plataforma, o @
+e o link digitados e avisa que a conferência é manual. Falha de rede, limite ou
+SerpApi sem chave também cai na confirmação manual, para não travar o
+cadastro. Sem JavaScript o formulário continua enviando direto.
+
 ### Avisos e histórico
 
 Em **Configurações > Perfis** a criadora liga e desliga, separadamente, o

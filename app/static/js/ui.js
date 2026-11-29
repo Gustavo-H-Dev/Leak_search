@@ -29,6 +29,9 @@
     document.body.style.overflow = "";
     if (ultimoFoco && typeof ultimoFoco.focus === "function") ultimoFoco.focus();
     ultimoFoco = null;
+    modal.dispatchEvent(
+      new CustomEvent("ds:modal-fechado", { bubbles: true, detail: { id: modal.id } })
+    );
   }
 
   document.addEventListener("click", function (evento) {
@@ -95,5 +98,17 @@
     );
   });
 
-  window.dsUI = { mostrarToast: mostrarToast };
+  function elemento(alvo) {
+    return typeof alvo === "string" ? document.getElementById(alvo) : alvo;
+  }
+
+  window.dsUI = {
+    mostrarToast: mostrarToast,
+    abrirModal: function (alvo, gatilho) {
+      abrirModal(elemento(alvo), gatilho);
+    },
+    fecharModal: function (alvo) {
+      fecharModal(elemento(alvo));
+    },
+  };
 })();

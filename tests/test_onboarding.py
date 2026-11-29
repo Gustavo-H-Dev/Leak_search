@@ -137,6 +137,53 @@ def test_passo_1_preenche_o_perfil_de_busca_com_o_instagram(criadora):
     assert db.obter_usuario_por_id(criadora.id)["public_handle"] == "outro_arroba"
 
 
+def test_pagina_de_perfis_traz_o_modal_de_confirmacao(criadora):
+    for caminho in ("/onboarding", "/configuracoes/perfis"):
+        pagina = criadora.cliente.get(caminho)
+        assert pagina.status_code == 200
+        assert 'id="modal-confirmar-perfil"' in pagina.text
+        assert "Essa é a sua conta?" in pagina.text
+        assert "/static/js/perfis_confirmacao.js" in pagina.text
+
+
+def test_verificar_perfil_devolve_os_dados_para_o_modal(criadora):
+    token = _csrf(criadora.cliente.get("/onboarding").text)
+    perfil = {
+        "plataforma": "tiktok",
+        "plataforma_nome": "TikTok",
+        "arroba": "marianax",
+        "link": "https://tiktok.com/@marianax",
+        "nome": "Mari",
+        "consulta": True,
+        "aviso": "",
+    }
+    with patch("app.main.perfil_publico.consultar", return_value=perfil):
+        resposta = criadora.cliente.post(
+            "/onboarding/perfis/verificar",
+            data={"csrf_token": token, "plataforma": "tiktok", "arroba": "@Marianax"},
+        )
+
+    assert resposta.status_code == 200
+    assert resposta.json() == {"ok": True, "perfil": perfil}
+
+
+def test_verificar_perfil_exige_csrf_e_arroba_valida(criadora):
+    token = _csrf(criadora.cliente.get("/onboarding").text)
+    sem_csrf = criadora.cliente.post(
+        "/onboarding/perfis/verificar",
+        data={"csrf_token": "outro", "plataforma": "tiktok", "arroba": "marianax"},
+    )
+    assert sem_csrf.status_code == 403
+    assert sem_csrf.json()["ok"] is False
+
+    invalida = criadora.cliente.post(
+        "/onboarding/perfis/verificar",
+        data={"csrf_token": token, "plataforma": "tiktok", "arroba": "a"},
+    )
+    assert invalida.status_code == 400
+    assert "arroba" in invalida.json()["erro"].lower()
+
+
 def test_passo_2_guarda_variacoes_e_desliga_as_nao_marcadas(criadora):
     token = _csrf(criadora.cliente.get("/onboarding").text)
     criadora.cliente.post(

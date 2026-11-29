@@ -44,6 +44,7 @@ from app.core import (
     instagram,
     limite_taxa,
     pdf_simples,
+    perfil_publico,
     perfis_monitorados as perfis_core,
     pontuacao,
     provedores_busca,
@@ -1192,6 +1193,28 @@ def salvar_perfis_monitorados(
     return _redirecionar_com(
         destino, 1, "mensagem", f"{adicionados} perfil(is) salvo(s)."
     )
+
+
+@app.post("/onboarding/perfis/verificar")
+async def verificar_perfil_monitorado(
+    request: Request,
+    plataforma: str = Form(...),
+    arroba: str = Form(...),
+    csrf_token: str = Form(""),
+):
+    """Dados publicos do perfil para a criadora confirmar a conta antes de salvar."""
+    esperado = request.session.get("csrf_token", "")
+    if not isinstance(csrf_token, str) or not secrets.compare_digest(csrf_token, esperado):
+        return JSONResponse(
+            {"ok": False, "erro": "Token CSRF inválido."}, status_code=403
+        )
+    try:
+        perfil = await run_in_threadpool(perfil_publico.consultar, plataforma, arroba)
+    except ValueError as erro:
+        return JSONResponse({"ok": False, "erro": str(erro)}, status_code=400)
+    except perfil_publico.PerfilNaoEncontrado as erro:
+        return JSONResponse({"ok": False, "erro": str(erro)}, status_code=404)
+    return JSONResponse({"ok": True, "perfil": perfil})
 
 
 def _espelhar_instagram_no_perfil_de_busca(criadora_id: int, arroba: str) -> None:

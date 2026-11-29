@@ -627,3 +627,22 @@ Para o histórico anterior não ficar de fora, `reconstruir_dominios_vistos()`
 refaz `dominio_execucao` e a lista a partir de `search_candidates` no boot
 (idempotente, sem tocar em aprovado/rejeitado). Só domínio `aprovado` continua
 somando na pontuação e nas consultas M2.
+
+### D58 — Toda plataforma pede confirmação da conta ao ser salva
+
+A confirmação em modal existia só no cadastro de criadora pelo admin
+(`/usuarios`), e apenas para Instagram. No onboarding e em **Meus dados** o
+arroba era gravado direto, sem chance de perceber um @ errado.
+
+Agora o envio de `/onboarding/perfis` é interceptado: cada linha preenchida
+consulta `POST /onboarding/perfis/verificar` e abre o modal "Essa é a sua
+conta?" com foto, nome, @, bio e link. "Sim" marca a linha e segue para a
+próxima; "Não" limpa e devolve o foco ao campo. O aviso "Conta confirmada"
+some se a plataforma ou o arroba mudar. A gravação em si não mudou.
+
+`app/core/perfil_publico.py` concentra as fontes: SerpApi (Instagram), oEmbed
+(TikTok), API pública do AT Protocol (Bluesky) e Open Graph (X, YouTube,
+Snapchat, Telegram, Linktree, Twitch, Kick). Facebook, OnlyFans, Privacy,
+Fansly e Threads não expõem o perfil sem login/chave, então o modal mostra só
+o que foi digitado e avisa. Qualquer falha de consulta vira confirmação manual
+em vez de bloquear o cadastro; sem JS o formulário envia como antes.
