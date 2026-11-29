@@ -346,6 +346,10 @@ async def login(
         )
     db.limpar_tentativas_login(username, ip)
     _nova_sessao(request, usuario["id"])
+    # Conta criada pelo admin entra no onboarding no primeiro acesso.
+    if (usuario["role"] != "admin"
+            and perfis_core.consumir_onboarding_pendente(usuario["id"])):
+        return RedirectResponse("/onboarding", status_code=303)
     return RedirectResponse(_proximo_caminho(next), status_code=303)
 
 
@@ -1451,16 +1455,13 @@ async def novo_usuario(
     username: str = Form(...),
     email: str = Form(...),
     nome_publico: str = Form(...),
-    arroba: str = Form(...),
-    arroba_confirmado: str = Form(""),
     senha: str = Form(...),
     confirmar_senha: str = Form(...),
 ):
-    # Usar o arroba confirmado via verificação do Instagram, se disponível
-    arroba_final = arroba_confirmado or arroba
+    # O @ e os demais perfis ficam para o onboarding, como no cadastro publico.
     try:
         user_id, username, email = _criar_conta(
-            username, email, nome_publico, arroba_final, senha, confirmar_senha
+            username, email, nome_publico, "", senha, confirmar_senha
         )
     except ValueError as erro:
         return templates.TemplateResponse(
@@ -1472,6 +1473,8 @@ async def novo_usuario(
             {"erro": "Esse nome de usuário ou e-mail já está cadastrado."},
             status_code=400,
         )
+    # No primeiro acesso a conta passa pelo mesmo onboarding do cadastro publico.
+    perfis_core.marcar_onboarding_pendente(user_id)
     if autenticacao.confirmacao_email_obrigatoria():
         try:
             await _enviar_email_token(user_id, email, username, "confirmar_email")
@@ -1484,9 +1487,15 @@ async def novo_usuario(
                 ),
                 status_code=303,
             )
-        mensagem = "Usuário criado. Enviamos um link para confirmar o e-mail."
+        mensagem = (
+            "Usuário criado. Enviamos um link para confirmar o e-mail. "
+            "No primeiro acesso ele passa pelo onboarding."
+        )
     else:
-        mensagem = "Usuário criado. Informe a senha inicial por um meio seguro."
+        mensagem = (
+            "Usuário criado. No primeiro acesso ele passa pelo onboarding. "
+            "Informe a senha inicial por um meio seguro."
+        )
     return RedirectResponse("/usuarios?mensagem=" + quote(mensagem), status_code=303)
 
 

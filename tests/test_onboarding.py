@@ -293,3 +293,65 @@ def test_primeira_busca_sem_provedor_avisa_em_vez_de_quebrar(criadora):
     assert destino.startswith("/onboarding?passo=4")
     assert "erro=" in destino
     assert "SERPAPI_API_KEY" in destino
+
+
+def test_usuario_criado_pelo_admin_passa_pelo_onboarding_no_primeiro_acesso(criadora):
+    with patch.dict(os.environ, {"EMAIL_VERIFICATION_REQUIRED": "false"}):
+        db.criar_admin_se_ausente(
+            "admin_onboarding",
+            "admin@example.com",
+            autenticacao.hash_senha(SENHA),
+        )
+        with TestClient(app) as admin:
+            _entrar(admin, "admin_onboarding")
+            token = _csrf(admin.get("/usuarios/novo").text)
+            criado = admin.post(
+                "/usuarios",
+                data={
+                    "csrf_token": token,
+                    "username": "cliente_novo",
+                    "email": "cliente_novo@example.com",
+                    "nome_publico": "Cliente Novo",
+                    "senha": "senha-inicial-segura",
+                    "confirmar_senha": "senha-inicial-segura",
+                },
+                follow_redirects=False,
+            )
+        assert criado.status_code == 303
+
+        novo_id = db.obter_usuario_por_login("cliente_novo")["id"]
+        assert db.listar_perfis_monitorados(novo_id) == []
+
+        with TestClient(app) as novo:
+            token = _csrf(novo.get("/login").text)
+            primeiro = novo.post(
+                "/login",
+                data={
+                    "csrf_token": token,
+                    "username": "cliente_novo",
+                    "senha": "senha-inicial-segura",
+                    "next": "/",
+                },
+                follow_redirects=False,
+            )
+            assert primeiro.status_code == 303
+            assert primeiro.headers["location"] == "/onboarding"
+
+            pagina = novo.get("/onboarding")
+            assert pagina.status_code == 200
+            assert "Passo 1 de 4" in pagina.text
+
+            # O aviso de primeiro acesso vale uma vez: depois segue o fluxo normal.
+            token = _csrf(novo.get("/").text)
+            segundo = novo.post(
+                "/login",
+                data={
+                    "csrf_token": token,
+                    "username": "cliente_novo",
+                    "senha": "senha-inicial-segura",
+                    "next": "/",
+                },
+                follow_redirects=False,
+            )
+            assert segundo.status_code == 303
+            assert segundo.headers["location"] == "/"

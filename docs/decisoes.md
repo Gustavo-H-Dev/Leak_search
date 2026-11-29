@@ -646,3 +646,16 @@ Snapchat, Telegram, Linktree, Twitch, Kick). Facebook, OnlyFans, Privacy,
 Fansly e Threads não expõem o perfil sem login/chave, então o modal mostra só
 o que foi digitado e avisa. Qualquer falha de consulta vira confirmação manual
 em vez de bloquear o cadastro; sem JS o formulário envia como antes.
+
+### D59 — Conta criada pelo admin entra no onboarding no primeiro acesso
+
+O formulário `/usuarios/novo` continuava pedindo o @ do Instagram (com a
+verificação antiga, só para Instagram) e a conta criada caía direto no painel,
+sem passar pelo onboarding que o cadastro público abre.
+
+Agora o admin informa apenas usuário, e-mail, nome público e senha inicial; o
+@ e os demais perfis são pedidos no onboarding. Ao criar a conta, a chave
+`onboarding_pendente:<id>` é gravada e o primeiro login de um cliente com essa
+chave redireciona para `/onboarding` (o marcador é consumido no mesmo acesso).
+O onboarding continua retomável e “Configurar depois” segue valendo, igual ao
+cadastro público.

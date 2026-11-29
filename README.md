@@ -229,6 +229,11 @@ e o link digitados e avisa que a conferência é manual. Falha de rede, limite o
 SerpApi sem chave também cai na confirmação manual, para não travar o
 cadastro. Sem JavaScript o formulário continua enviando direto.
 
+O cadastro feito pelo admin em `/usuarios` segue o mesmo caminho: pede só
+usuário, e-mail, nome público e senha inicial, sem o @ do Instagram. No
+primeiro acesso a conta é levada ao `/onboarding`, como quem se cadastra, para
+confirmar os perfis e as demais etapas antes de usar o painel.
+
 ### Avisos e histórico
 
 Em **Configurações > Perfis** a criadora liga e desliga, separadamente, o

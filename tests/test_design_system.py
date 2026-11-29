@@ -205,3 +205,30 @@ def test_vitrine_de_componentes_exige_admin(ambiente):
     _entrar(cliente, "cliente_design")
     with patch.object(main, "COMPONENTES_DEV_ATIVO", True):
         assert cliente.get("/dev/componentes").status_code == 403
+
+
+def test_novo_usuario_do_admin_nao_pede_instagram_antes_do_onboarding(ambiente):
+    admin = TestClient(app)
+    _entrar(admin, "admin_design")
+    pagina = admin.get("/usuarios/novo")
+    assert pagina.status_code == 200
+    for marcador in (
+        'id="form-usuario"',
+        'name="username"',
+        'name="email"',
+        'name="nome_publico"',
+        'name="senha"',
+        'name="confirmar_senha"',
+    ):
+        assert marcador in pagina.text, marcador
+    # O @ e os demais perfis sao pedidos no onboarding, nao no cadastro.
+    for removido in (
+        'name="arroba"',
+        'id="instagram-verificacao"',
+        'id="instagram-arroba"',
+        'id="btn-verificar-instagram"',
+        'id="modal-instagram"',
+        'id="csrf-token-instagram"',
+    ):
+        assert removido not in pagina.text, removido
+    assert "Verificar Instagram" not in pagina.text

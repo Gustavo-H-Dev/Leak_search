@@ -246,3 +246,17 @@ def pular_oficiais(criadora_id: int) -> None:
     db.salvar_configuracao(
         _chave_estado("onboarding_oficiais_puladas", criadora_id), "1"
     )
+
+
+def marcar_onboarding_pendente(criadora_id: int) -> None:
+    """Conta criada pelo admin entra no onboarding no primeiro acesso."""
+    db.salvar_configuracao(_chave_estado("onboarding_pendente", criadora_id), "1")
+
+
+def consumir_onboarding_pendente(criadora_id: int) -> bool:
+    """Uma unica entrada no onboarding; depois a conta segue o fluxo normal."""
+    chave = _chave_estado("onboarding_pendente", criadora_id)
+    if not db.obter_configuracao(chave):
+        return False
+    db.salvar_configuracao(chave, "")
+    return True
