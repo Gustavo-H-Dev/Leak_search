@@ -242,6 +242,18 @@ def test_analise_aponta_vazados_em_diferentes():
     assert any("Muitos vazados" in a for a in relatorio["alertas"])
 
 
+def test_analise_cobre_todos_os_status_da_interface():
+    """O relatorio precisa ter chave para cada status que o template mostra."""
+    from app.core import analise
+    from app.main import STATUS_VALIDA
+
+    relatorio = analise.analisar_usuario([], [], 0)
+    for chave in STATUS_VALIDA:
+        assert chave in relatorio["por_status"]
+        assert chave in relatorio["niveis"]
+        assert chave in relatorio["media_pontuacao"]
+
+
 def test_busca_de_vazamentos_em_segundo_plano_registra_status(tmp_path):
     from app import main
 

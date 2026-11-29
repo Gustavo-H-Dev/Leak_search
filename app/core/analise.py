@@ -3,7 +3,7 @@ from urllib.parse import urlsplit
 
 from app.core import candidatos, imagens, sites_oficiais
 
-STATUS = ("pending", "leaked", "not_me", "official")
+STATUS = ("pending", "abaixo", "leaked", "not_me", "official")
 
 
 def _dominio(url: str) -> str:

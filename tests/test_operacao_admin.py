@@ -130,6 +130,15 @@ def test_valida_explica_fila_vazia_e_mostra_abaixo_do_corte(ambiente):
     assert limiar > 5
 
 
+def test_analise_renderiza_com_candidatos(ambiente):
+    admin = TestClient(app)
+    _entrar(admin, "admin_operacao")
+    pagina = admin.get("/analise")
+    assert pagina.status_code == 200
+    assert "Análise dos dados" in pagina.text
+    assert "Abaixo do corte" in pagina.text
+
+
 def test_execucoes_lista_modelo_e_consulta_para_admin(ambiente):
     admin = TestClient(app)
     _entrar(admin, "admin_operacao")
