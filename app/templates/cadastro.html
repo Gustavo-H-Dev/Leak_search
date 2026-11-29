@@ -9,32 +9,19 @@
     <h1 class="mt-2 mb-1 text-[clamp(1.75rem,6vw,2.25rem)] font-bold leading-tight tracking-tight text-texto">Criar conta</h1>
     {% if confirmacao_email_obrigatoria %}
     <p class="ds-card__texto">
-      Cadastre sua conta e confirme seu e-mail antes de entrar.
+      Cadastre sua conta e confirme seu e-mail antes de entrar. O @ do
+      Instagram é pedido no passo a passo, junto com os demais perfis.
     </p>
     {% else %}
     <p class="ds-card__texto">
-      Cadastre sua conta. Ela será ativada
-      imediatamente, sem envio de e-mail.
+      Cadastre sua conta. Ela será ativada imediatamente, sem envio de e-mail.
+      O @ do Instagram é pedido no passo a passo, junto com os demais perfis.
     </p>
     {% endif %}
   </div>
 
   {% if erro %}<p class="ds-alerta ds-alerta--erro" role="alert">{{ erro }}</p>{% endif %}
   {% if mensagem %}<p class="ds-alerta ds-alerta--sucesso">{{ mensagem }}</p>{% endif %}
-
-  <!-- Verificação OBRIGATÓRIA do Instagram -->
-  <section class="ds-card" aria-labelledby="instagram-titulo">
-    <input type="hidden" id="csrf-token-instagram" value="{{ csrf_token }}">
-    <h2 class="ds-card__titulo mb-1 text-[0.95rem]" id="instagram-titulo">Verificar Instagram (obrigatório)</h2>
-    <p class="ds-card__texto mb-3 text-[0.85rem]">
-      Insira seu @ do Instagram para buscar e confirmar seu perfil. O campo "Instagram (@)" abaixo será preenchido automaticamente após a verificação.
-    </p>
-    <div class="flex flex-col gap-2 sm:flex-row">
-      <input id="instagram-arroba" name="instagram_arroba" class="ds-input sm:flex-1" maxlength="31" autocomplete="username" placeholder="@usuario" required aria-label="Arroba do Instagram">
-      <button type="button" id="btn-verificar-instagram" class="ds-btn ds-btn--primario">Verificar</button>
-    </div>
-    <p id="instagram-status" class="mt-2 min-h-5 text-[0.85rem]" role="status" aria-live="polite"></p>
-  </section>
 
   <section class="ds-card">
     <form method="post" action="/cadastro" id="form-cadastro" class="ds-form">
@@ -45,8 +32,6 @@
       {{ campo("register-email", "E-mail", "email", tipo="email", valor=email_valor or '', obrigatorio=true, autocomplete="email", erro_id="erro-email") }}
 
       {{ campo("register-public-name", "Nome público", "nome_publico", valor=nome_publico_valor or '', obrigatorio=true, attrs="maxlength='80'", erro_id="erro-nome-publico") }}
-
-      {{ campo("register-handle", "Instagram (@)", "arroba", valor=arroba_valor or '', obrigatorio=true, autocomplete="username", readonly=true, attrs="maxlength='31'", erro_id="erro-handle") }}
 
       <div class="grid gap-4 sm:grid-cols-2">
         {{ campo("register-password", "Senha (mínimo 12 caracteres)", "senha", tipo="password", obrigatorio=true, autocomplete="new-password", attrs="minlength='12' maxlength='128'", erro_id="erro-senha") }}
@@ -71,39 +56,8 @@
   <p class="ds-card__texto">Já tem conta? <a class="text-primaria-clara underline-offset-4 hover:underline" href="/login">Entrar</a>.</p>
 </div>
 
-<!-- Modal de confirmação do Instagram -->
-<div id="modal-instagram" class="ds-modal" role="dialog" aria-modal="true" aria-labelledby="modal-instagram-titulo" style="display: none;">
-  <div class="ds-modal__caixa">
-    <button type="button" class="modal-close" id="modal-close" aria-label="Fechar">&times;</button>
-    <h2 class="sr-only" id="modal-instagram-titulo">Confirmar perfil do Instagram</h2>
-    <div id="modal-perfil" class="instagram-profile">
-      <img id="modal-perfil-foto" src="" alt="Foto do perfil" class="mx-auto mb-4 block h-20 w-20 rounded-full border border-borda object-cover">
-      <h3 class="text-center text-base font-semibold text-texto"><a id="modal-perfil-link" href="#" target="_blank" rel="noopener noreferrer" class="text-primaria-clara">@<span id="modal-perfil-username"></span></a>
-        <span class="profile-badge ds-badge ds-badge--sucesso" id="modal-badge-verificado" style="display: none;">Verificado</span>
-      </h3>
-      <p id="modal-perfil-nome" class="text-center text-sm text-texto-suave"></p>
-      <div class="profile-stats flex justify-center gap-4 text-sm text-texto-suave">
-        <span><strong id="modal-perfil-seguidores" class="text-texto">—</strong> seguidores</span>
-        <span><strong id="modal-perfil-seguindo" class="text-texto">—</strong> seguindo</span>
-      </div>
-      <p class="profile-bio mt-2 text-center text-sm text-texto-suave" id="modal-perfil-bio"></p>
-      <p class="mt-4 mb-2 text-[0.85rem] text-texto-suave">
-        <strong class="text-texto">É esta a sua conta?</strong>
-      </p>
-      <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <button type="button" id="modal-btn-nao" class="ds-btn ds-btn--perigo">Não, tentar outro</button>
-        <button type="button" id="modal-btn-sim" class="ds-btn ds-btn--primario">Sim, usar esta conta</button>
-      </div>
-    </div>
-  </div>
-</div>
-
 <script>
 document.addEventListener('DOMContentLoaded', function() {
-  const btnVerificar = document.getElementById('btn-verificar-instagram');
-  const inputArroba = document.getElementById('instagram-arroba');
-  const statusDiv = document.getElementById('instagram-status');
-  const registerHandle = document.getElementById('register-handle');
   const btnCadastrar = document.getElementById('btn-cadastrar');
 
   const inputUsername = document.getElementById('register-username');
@@ -117,22 +71,6 @@ document.addEventListener('DOMContentLoaded', function() {
   const erroNomePublico = document.getElementById('erro-nome-publico');
   const erroSenha = document.getElementById('erro-senha');
   const erroConfirmar = document.getElementById('erro-confirmar');
-
-  const modal = document.getElementById('modal-instagram');
-  const modalClose = document.getElementById('modal-close');
-  const modalBtnSim = document.getElementById('modal-btn-sim');
-  const modalBtnNao = document.getElementById('modal-btn-nao');
-
-  const modalPerfilUsername = document.getElementById('modal-perfil-username');
-  const modalPerfilLink = document.getElementById('modal-perfil-link');
-  const modalPerfilNome = document.getElementById('modal-perfil-nome');
-  const modalPerfilSeguidores = document.getElementById('modal-perfil-seguidores');
-  const modalPerfilSeguindo = document.getElementById('modal-perfil-seguindo');
-  const modalPerfilBio = document.getElementById('modal-perfil-bio');
-  const modalBadgeVerificado = document.getElementById('modal-badge-verificado');
-  const modalPerfilFoto = document.getElementById('modal-perfil-foto');
-
-  let arrobaVerificado = '';
 
   function mostrarErro(elementoErro, mensagem) {
     if (mensagem) {
@@ -217,23 +155,13 @@ document.addEventListener('DOMContentLoaded', function() {
     return true;
   }
 
-  function validarInstagram() {
-    if (!arrobaVerificado) {
-      mostrarErro(document.getElementById('erro-handle'), 'Verifique o Instagram antes de cadastrar.');
-      return false;
-    }
-    mostrarErro(document.getElementById('erro-handle'), '');
-    return true;
-  }
-
   function atualizarEstadoBotao() {
     const valido =
       validarUsername() &&
       validarEmail() &&
       validarNomePublico() &&
       validarSenha() &&
-      validarConfirmar() &&
-      validarInstagram();
+      validarConfirmar();
     btnCadastrar.disabled = !valido;
   }
 
@@ -249,120 +177,7 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   });
 
-  btnVerificar.addEventListener('click', async function() {
-    const arroba = inputArroba.value.trim();
-    if (!arroba) {
-      statusDiv.textContent = 'Digite um @ do Instagram';
-      statusDiv.className = 'erro';
-      return;
-    }
-
-    btnVerificar.disabled = true;
-    btnVerificar.textContent = 'Verificando...';
-    statusDiv.textContent = '';
-    statusDiv.className = '';
-
-    try {
-      const formData = new FormData();
-      formData.append('arroba', arroba);
-      formData.append('csrf_token', document.getElementById('csrf-token-instagram').value);
-
-      const response = await fetch('/verificar-instagram', {
-        method: 'POST',
-        body: formData,
-        credentials: 'include'
-      });
-
-      const contentType = response.headers.get('content-type');
-      if (!contentType || !contentType.includes('application/json')) {
-        const responseText = await response.text();
-        console.error('Response Text (first 200 chars):', responseText.substring(0, 200));
-        throw new Error(`Resposta inválida do servidor (não é JSON). Content-Type: ${contentType || 'undefined'}`);
-      }
-
-      const data = await response.json();
-
-      if (data.ok) {
-        const p = data.perfil;
-        arrobaVerificado = p.username;
-
-        modalPerfilUsername.textContent = p.username;
-        modalPerfilLink.href = p.link;
-        modalPerfilNome.textContent = p.nome || '—';
-        modalPerfilSeguidores.textContent = p.seguidores || '—';
-        modalPerfilSeguindo.textContent = p.seguindo || '—';
-        modalPerfilBio.textContent = p.biografia || '—';
-
-        if (p.verificado) {
-          modalBadgeVerificado.style.display = 'inline-block';
-        } else {
-          modalBadgeVerificado.style.display = 'none';
-        }
-
-        if (p.foto_perfil) {
-          modalPerfilFoto.src = p.foto_perfil;
-          modalPerfilFoto.style.display = 'block';
-        } else {
-          modalPerfilFoto.style.display = 'none';
-        }
-
-        modal.style.display = 'flex';
-      } else {
-        statusDiv.textContent = 'Erro: ' + data.erro;
-        statusDiv.className = 'erro';
-        arrobaVerificado = '';
-        registerHandle.value = '';
-        registerHandle.readOnly = false;
-        atualizarEstadoBotao();
-      }
-    } catch (err) {
-      statusDiv.textContent = 'Erro ao verificar: ' + err.message;
-      statusDiv.className = 'erro';
-      arrobaVerificado = '';
-      registerHandle.value = '';
-      registerHandle.readOnly = false;
-      atualizarEstadoBotao();
-    } finally {
-      btnVerificar.disabled = false;
-      btnVerificar.textContent = 'Verificar';
-    }
-  });
-
-  modalBtnSim.addEventListener('click', function() {
-    registerHandle.value = arrobaVerificado;
-    registerHandle.readOnly = true;
-    statusDiv.textContent = '✓ Instagram verificado: @' + arrobaVerificado;
-    statusDiv.className = 'verificado';
-    btnCadastrar.disabled = false;
-    modal.style.display = 'none';
-  });
-
-  modalBtnNao.addEventListener('click', function() {
-    modal.style.display = 'none';
-    inputArroba.value = '';
-    arrobaVerificado = '';
-    registerHandle.value = '';
-    registerHandle.readOnly = false;
-    statusDiv.textContent = '';
-    statusDiv.className = '';
-    atualizarEstadoBotao();
-  });
-
-  modalClose.addEventListener('click', function() {
-    modal.style.display = 'none';
-  });
-
-  modal.addEventListener('click', function(e) {
-    if (e.target === modal) {
-      modal.style.display = 'none';
-    }
-  });
-
-  document.addEventListener('keydown', function(e) {
-    if (e.key === 'Escape' && modal.style.display === 'flex') {
-      modal.style.display = 'none';
-    }
-  });
+  atualizarEstadoBotao();
 });
 </script>
 {% endblock %}

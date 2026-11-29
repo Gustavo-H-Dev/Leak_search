@@ -457,16 +457,13 @@ async def cadastrar(
     username: str = Form(...),
     email: str = Form(...),
     nome_publico: str = Form(...),
-    arroba: str = Form(""),
-    arroba_confirmado: str = Form(""),
     senha: str = Form(...),
     confirmar_senha: str = Form(...),
 ):
-    # Usar o arroba confirmado se disponível, senão o do formulário direto
-    arroba_final = arroba_confirmado or arroba
+    # O @ do Instagram e pedido no passo 1 do onboarding, nao no cadastro.
     try:
         user_id, username, email = _criar_conta(
-            username, email, nome_publico, arroba_final, senha, confirmar_senha
+            username, email, nome_publico, "", senha, confirmar_senha
         )
         confirmacao_email_obrigatoria = autenticacao.confirmacao_email_obrigatoria()
     except ValueError as erro:
@@ -480,7 +477,6 @@ async def cadastrar(
                 "username_valor": username,
                 "email_valor": email,
                 "nome_publico_valor": nome_publico,
-                "arroba_valor": arroba_final,
             },
             status_code=400,
         )
@@ -495,7 +491,6 @@ async def cadastrar(
                 "username_valor": username,
                 "email_valor": email,
                 "nome_publico_valor": nome_publico,
-                "arroba_valor": arroba_final,
             },
             status_code=400,
         )
@@ -549,7 +544,9 @@ def _criar_conta(username, email, nome_publico, arroba, senha, confirmar_senha):
     nome_publico = nome_publico.strip()
     if not nome_publico or len(nome_publico) > 80:
         raise ValueError("Informe seu nome público com até 80 caracteres.")
-    arroba = serpapi.validar_usuario_instagram(arroba)
+    # Sem @ no cadastro: o passo 1 do onboarding preenche o perfil monitorado.
+    arroba = (arroba or "").strip()
+    arroba = serpapi.validar_usuario_instagram(arroba) if arroba else None
     autenticacao.validar_senha(senha)
     if senha != confirmar_senha:
         raise ValueError("As senhas não coincidem.")
@@ -1167,6 +1164,7 @@ def salvar_perfis_monitorados(
     criadora_id = request.state.user["id"]
     destino = _destino_do_formulario(voltar_para)
     adicionados = 0
+    instagram_salvo = ""
     for indice, valor in enumerate(arroba):
         if not (valor or "").strip():
             continue
@@ -1174,6 +1172,8 @@ def salvar_perfis_monitorados(
         try:
             if perfis_core.salvar_perfil(criadora_id, escolhida, valor):
                 adicionados += 1
+                if escolhida == "instagram" and not instagram_salvo:
+                    instagram_salvo = perfis_core.normalizar_arroba(valor)
                 db.registrar_auditoria(
                     "perfil_criado",
                     actor=request.state.user,
@@ -1188,9 +1188,20 @@ def salvar_perfis_monitorados(
         return _redirecionar_com(
             destino, 1, "mensagem", "Nenhum perfil novo para salvar."
         )
+    _espelhar_instagram_no_perfil_de_busca(criadora_id, instagram_salvo)
     return _redirecionar_com(
         destino, 1, "mensagem", f"{adicionados} perfil(is) salvo(s)."
     )
+
+
+def _espelhar_instagram_no_perfil_de_busca(criadora_id: int, arroba: str) -> None:
+    """O @ salvo no passo 1 vira o perfil de busca de quem entrou sem um."""
+    if not arroba:
+        return
+    usuario = db.obter_usuario_por_id(criadora_id)
+    if not usuario or (usuario["public_handle"] or "").strip():
+        return
+    db.atualizar_perfil_busca(criadora_id, usuario["public_name"] or "", arroba)
 
 
 @app.post("/onboarding/perfis/{perfil_id}/status", dependencies=_csrf())

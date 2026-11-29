@@ -90,23 +90,30 @@ def test_login_usa_componentes_do_design_system_sem_mudar_os_campos():
     assert "menu-toggle" not in pagina.text
 
 
-def test_cadastro_mantem_ids_e_verificacao_do_instagram():
+def test_cadastro_nao_pede_o_instagram_antes_do_onboarding():
     pagina = TestClient(app).get("/cadastro")
     assert pagina.status_code == 200
     for marcador in (
         'id="form-cadastro"',
         'id="register-username"',
-        'id="register-handle"',
+        'id="register-email"',
+        'id="register-public-name"',
         'id="register-password"',
+        'id="register-confirm"',
         'id="btn-cadastrar"',
+    ):
+        assert marcador in pagina.text, marcador
+    # O @ e pedido no passo 1 do onboarding, nao duas vezes.
+    for removido in (
+        'id="register-handle"',
+        'name="arroba"',
         'id="instagram-arroba"',
         'id="btn-verificar-instagram"',
         'id="modal-instagram"',
-        'id="modal-btn-sim"',
         'id="csrf-token-instagram"',
     ):
-        assert marcador in pagina.text, marcador
-    assert "Verificar Instagram" in pagina.text
+        assert removido not in pagina.text, removido
+    assert "Verificar Instagram" not in pagina.text
 
 
 def test_admin_tem_cinco_itens_na_barra_inferior(ambiente):

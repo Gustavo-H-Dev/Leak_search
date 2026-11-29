@@ -105,6 +105,38 @@ def test_passo_1_salva_perfis_e_respeita_o_limite(criadora):
     assert len(db.listar_perfis_monitorados(criadora.id)) == 2
 
 
+def test_passo_1_preenche_o_perfil_de_busca_com_o_instagram(criadora):
+    db.atualizar_perfil_busca(criadora.id, "Mari", "")
+    token = _csrf(criadora.cliente.get("/onboarding").text)
+    resposta = criadora.cliente.post(
+        "/onboarding/perfis",
+        data={
+            "csrf_token": token,
+            "plataforma": ["instagram"],
+            "arroba": ["@Marianax"],
+        },
+        follow_redirects=True,
+    )
+    assert "1 perfil(is) salvo(s)." in resposta.text
+
+    usuario = db.obter_usuario_por_id(criadora.id)
+    assert usuario["public_name"] == "Mari"
+    assert usuario["public_handle"] == "marianax"
+
+    # Um perfil de busca ja preenchido nao e sobrescrito.
+    db.atualizar_perfil_busca(criadora.id, "Mari", "outro_arroba")
+    criadora.cliente.post(
+        "/onboarding/perfis",
+        data={
+            "csrf_token": token,
+            "plataforma": ["tiktok", "instagram"],
+            "arroba": ["marianax", "marianax2"],
+        },
+        follow_redirects=True,
+    )
+    assert db.obter_usuario_por_id(criadora.id)["public_handle"] == "outro_arroba"
+
+
 def test_passo_2_guarda_variacoes_e_desliga_as_nao_marcadas(criadora):
     token = _csrf(criadora.cliente.get("/onboarding").text)
     criadora.cliente.post(

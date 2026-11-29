@@ -68,6 +68,10 @@ class AutenticacaoTest(unittest.TestCase):
                 self.assertEqual(resposta_cadastro.status_code, 303)
                 self.assertEqual(resposta_cadastro.headers["location"], "/onboarding")
                 self.assertTrue(usuario["email_verified"])
+                # O @ do Instagram fica para o passo 1 do onboarding.
+                self.assertFalse(
+                    db.obter_usuario_por_id(usuario["id"])["public_handle"]
+                )
                 self.assertEqual(resposta_login.status_code, 303)
                 self.assertEqual(resposta_login.headers["location"], "/")
 
