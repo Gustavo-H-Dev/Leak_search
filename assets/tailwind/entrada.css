@@ -663,6 +663,70 @@
     filter: drop-shadow(0 0 6px rgb(240 120 173 / 45%));
   }
 
+  /* Menus da barra inferior ("Mais" e "Admin"): abrem para cima, sem JS. */
+  .ds-nav-inferior .ds-nav-menu {
+    position: relative;
+    display: block;
+  }
+
+  .ds-nav-inferior .ds-nav-menu > summary {
+    width: 100%;
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .ds-nav-inferior .ds-nav-menu > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .ds-nav-inferior .ds-nav-menu[open] > summary {
+    color: var(--color-primaria-clara);
+  }
+
+  .ds-nav-menu__painel {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 0.5rem);
+    z-index: 60;
+    display: grid;
+    gap: 0.125rem;
+    width: min(17rem, calc(100vw - 1rem));
+    max-height: min(70vh, 24rem);
+    overflow-y: auto;
+    padding: 0.5rem;
+    border: 1px solid var(--color-borda);
+    border-radius: 0.875rem;
+    background: var(--color-superficie);
+    box-shadow: 0 18px 40px rgb(0 0 0 / 55%);
+  }
+
+  .ds-nav-menu__titulo {
+    margin: 0;
+    padding: 0.35rem 0.75rem 0.5rem;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--color-texto-suave);
+  }
+
+  /* Dentro do painel o item volta ao formato de linha, não de coluna. */
+  .ds-nav-menu__painel .ds-nav-item {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 0.625rem;
+    padding: 0.55rem 0.75rem;
+    border-radius: 0.625rem;
+    font-size: 0.875rem;
+    text-align: left;
+  }
+
+  .ds-nav-menu__sair {
+    margin-top: 0.25rem;
+    padding-top: 0.25rem;
+    border-top: 1px solid var(--color-borda);
+  }
+
   @media (max-width: 1023px) {
     main.page-content {
       padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));

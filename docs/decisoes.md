@@ -580,3 +580,15 @@ COOP e HSTS com cookie seguro; `Cache-Control: no-store` nas páginas HTML
 autenticadas. Segredos ficam só em variáveis de ambiente — `.env` está no
 `.gitignore`, `.env.example` não tem valores e nenhuma chave foi encontrada
 em arquivo versionado.
+
+### D55 — Navegação inferior separada por papel
+
+A barra fixa do celular ficou só com o que o cliente usa no dia a dia:
+**Revisão**, **Remoções**, **Configurações** e o menu **Mais** (Busca na web,
+Minha conta e Sair). Tudo que exige admin — Painel admin, Histórico, Usuários,
+Domínios, Contatos, Análise e Limites — saiu da barra e passou para o menu
+**Admin**, no mesmo formato do "Mais" (`<details>` nativo, sem JS), visível
+apenas para admin. O **Painel** (`/`) saiu da navegação nos dois tamanhos: é a
+landing page e o logo no topo já leva para lá. O histórico de execuções deixou
+de ser item principal e ficou no menu Admin. A lateral do desktop mostra as
+mesmas listas, com a seção "Administração" só para admin.

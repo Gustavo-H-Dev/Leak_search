@@ -58,9 +58,12 @@ def ambiente(tmp_path):
         yield {"admin": admin, "cliente": cliente}
 
 
+def _barra_inferior(html: str) -> str:
+    return html.split('data-nav="inferior"', 1)[1].split("</nav>", 1)[0]
+
+
 def _itens_da_barra_inferior(html: str) -> list[str]:
-    trecho = html.split('data-nav="inferior"', 1)[1].split("</nav>", 1)[0]
-    return re.findall(r'class="ds-nav-item"', trecho)
+    return re.findall(r"data-nav-inferior-item", _barra_inferior(html))
 
 
 def test_css_e_js_do_design_system_carregam_para_visitante():
@@ -121,11 +124,25 @@ def test_admin_tem_cinco_itens_na_barra_inferior(ambiente):
     _entrar(admin, "admin_design")
     pagina = admin.get("/")
     assert pagina.status_code == 200
+    # Revisao, Remocoes e Configuracoes na barra; "Mais" (conta) e "Admin" em menus.
     assert len(_itens_da_barra_inferior(pagina.text)) == 5
     assert 'data-nav="inferior"' in pagina.text
-    for destino in ('href="/revisao"', 'href="/execucoes"', 'href="/perfil-busca"'):
+    for destino in (
+        'href="/revisao"',
+        'href="/remocao"',
+        'href="/perfil-busca"',
+        'href="/busca-web"',
+        'href="/configuracoes/conta"',
+        'href="/execucoes"',
+        'href="/admin"',
+    ):
         assert destino in pagina.text, destino
-    assert 'aria-current="page"' in pagina.text
+    # O painel (landing) saiu da navegacao.
+    assert 'href="/"' not in _barra_inferior(pagina.text)
+    # A fila marca o item da barra como pagina atual.
+    fila = admin.get("/revisao")
+    assert fila.status_code == 200
+    assert 'aria-current="page"' in fila.text
 
 
 def test_cliente_nao_ve_historico_de_execucoes(ambiente):
@@ -133,8 +150,11 @@ def test_cliente_nao_ve_historico_de_execucoes(ambiente):
     _entrar(cliente, "cliente_design")
     pagina = cliente.get("/")
     assert pagina.status_code == 200
+    # Sem o menu "Admin": a barra fica com quatro itens (3 telas + "Mais").
     assert len(_itens_da_barra_inferior(pagina.text)) == 4
     assert "/execucoes" not in pagina.text
+    assert "/usuarios" not in pagina.text
+    assert "/limites" not in pagina.text
 
 
 def test_vitrine_de_componentes_so_existe_em_desenvolvimento(ambiente):

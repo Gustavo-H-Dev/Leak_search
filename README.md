@@ -145,7 +145,7 @@ e a [documentação de PostgreSQL do Render](https://render.com/docs/postgresql)
 
 ## Testes com SerpApi
 
-A página `/busca-web` (menu "Busca na web") pesquisa o perfil do próprio usuário ou, para
+A página `/busca-web` (no menu **Mais**, no celular) pesquisa o perfil do próprio usuário ou, para
 administradores, o usuário selecionado. Os resultados podem ser marcados como
 site oficial, ocultados localmente com “Não sou eu” ou registrados como
 relatos de possível vazamento. Os relatos armazenam URL, data do registro,
@@ -236,7 +236,7 @@ as telas abaixo exigem admin e respondem 403 a uma conta cliente:
 
 - `/admin` — resumo, atalhos, **sinais de abuso** e últimas ações sensíveis.
 - `/limites` — saldo do SerpApi e monitoramento do TinyFish: buscas do dia,
-  registros recentes e a janela de 30/min. Fica no menu **Mais** e não gasta
+  registros recentes e a janela de 30/min. Fica no menu **Admin** e não gasta
   busca nenhuma ao consultar.
 - `/admin/uso` — buscas por criadora e por dia, falhas por tipo e uso do
   limite global de 30/min (pico e última hora). Nenhum preço é inventado.
