@@ -85,7 +85,12 @@ def test_uma_aparicao_em_uma_execucao_nao_e_sugerido():
     )
 
     assert _avaliar(execucao) == []
-    assert db.obter_dominio_suspeito(dominio) is None
+    registro = db.obter_dominio_suspeito(dominio)
+    assert registro is not None
+    assert registro["status"] == "observado"
+    assert dominio not in {
+        item["dominio"] for item in db.listar_dominios_suspeitos("sugerido")
+    }
     # A execucao fica registrada para a contagem da proxima vez.
     assert db.contagens_do_dominio(dominio)["execucoes"] == 1
 
@@ -181,7 +186,7 @@ def test_feedback_marca_dominio_aprovado_para_revisar():
     assert registro["status"] == "aprovado"
 
 
-def test_dominio_sem_sinais_nao_e_sugerido():
+def test_dominio_sem_sinais_fica_so_observado():
     criadora_id = _criadora()
     dominio = _dominio_unico("sem-sinais")
     for _ in range(2):
@@ -191,4 +196,23 @@ def test_dominio_sem_sinais_nao_e_sugerido():
         )
         _avaliar(execucao)
 
+    assert db.obter_dominio_suspeito(dominio)["status"] == "observado"
+
+
+def test_reconstrucao_traz_dominios_das_buscas_antigas():
+    criadora_id = _criadora()
+    dominio = _dominio_unico("historico")
+    _execucao(
+        criadora_id,
+        [(f"https://{dominio}/a/7W7gu1yU", "morph1ne - Videos", "album de fotos")],
+    )
+
+    # A busca ficou salva sem passar por avaliar_dominios (fluxo antigo).
     assert db.obter_dominio_suspeito(dominio) is None
+    assert dominios_suspeitos.reconstruir_dominios_vistos() >= 1
+
+    registro = db.obter_dominio_suspeito(dominio)
+    assert registro["status"] == "observado"
+    assert registro["n_execucoes_distintas"] == 1
+    assert registro["nota"] >= dominios_suspeitos.limiar()
+    assert db.contagens_do_dominio(dominio)["execucoes"] == 1

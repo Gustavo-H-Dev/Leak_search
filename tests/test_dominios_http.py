@@ -93,7 +93,7 @@ def test_pagina_lista_sugeridos_por_nota_e_barra_nao_admin(ambiente):
 
     admin = TestClient(app)
     _entrar(admin, "admin_http")
-    resposta = admin.get("/dominios")
+    resposta = admin.get("/dominios?status=sugerido")
     assert resposta.status_code == 200
     corpo = resposta.text
     assert alta in corpo and baixa in corpo
@@ -108,6 +108,24 @@ def test_pagina_lista_sugeridos_por_nota_e_barra_nao_admin(ambiente):
     sem_papel = TestClient(app)
     _entrar(sem_papel, "cliente_http")
     assert sem_papel.get("/dominios").status_code == 403
+
+
+def test_pagina_abre_com_os_dominios_vistos_nas_buscas(ambiente):
+    visto = _dominio("visto")
+    db.registrar_sugestao_dominio(
+        visto,
+        0,
+        [],
+        f"https://{visto}/post/1",
+        {"aparicoes": 1, "execucoes": 1, "criadoras": 1},
+        status="observado",
+    )
+
+    admin = TestClient(app)
+    _entrar(admin, "admin_http")
+    corpo = admin.get("/dominios").text
+    assert visto in corpo
+    assert "Vistos nas buscas" in corpo
 
 
 def test_aprovar_rejeitar_e_aprovar_sem_tipo(ambiente):

@@ -2175,11 +2175,11 @@ def analise_dados(request: Request):
     dependencies=[Depends(exigir_admin)],
 )
 def dominios_suspeitos_pagina(
-    request: Request, status: str = "sugerido", mensagem: str = ""
+    request: Request, status: str = "observado", mensagem: str = ""
 ):
-    """Revisao humana dos dominios: aprovar (com tipo) ou rejeitar."""
-    if status not in {"sugerido", "aprovado", "rejeitado", "todos"}:
-        status = "sugerido"
+    """Revisao humana dos dominios vistos nas buscas, com decisao por dominio."""
+    if status not in {*dominios_core.STATUS, "todos"}:
+        status = "observado"
     itens = db.listar_dominios_suspeitos(None if status == "todos" else status)
     itens.sort(
         key=lambda item: (
@@ -2196,6 +2196,13 @@ def dominios_suspeitos_pagina(
             "status_atual": status,
             "tipos": dominios_core.TIPOS,
             "status_opcoes": dominios_core.STATUS,
+            "rotulos": {
+                "observado": "Vistos nas buscas",
+                "sugerido": "Sugeridos",
+                "aprovado": "Aprovados",
+                "rejeitado": "Rejeitados",
+                "todos": "Todos",
+            },
             "contagens": {
                 **{
                     chave: len(db.listar_dominios_suspeitos(chave))

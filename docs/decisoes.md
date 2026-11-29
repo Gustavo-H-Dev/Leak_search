@@ -611,3 +611,19 @@ admin.
 
 O texto do logo "Monitoramento" fica oculto abaixo de `sm` para os dois botões
 caberem na mesma linha em telas pequenas.
+
+### D57 — /dominios lista o que as buscas viram, não só o que passou do limiar
+
+A tela `/dominios` abria em "Sugeridos", que só recebia domínios com nota ≥ 50
+e 2 execuções/criadoras; todo o resto que aparecia na Revisão não existia na
+página. Agora `dominio_suspeito` aceita o status `observado`: toda aparição em
+uma execução é registrada (mesmo sem sinal forte) e cria/atualiza o domínio
+como `observado`. Quando ele atinge o limiar e as contagens mínimas, é
+promovido a `sugerido`; a decisão humana (`aprovado`/`rejeitado`) nunca é
+rebaixada nem sobrescrita. A tela abre na aba **Vistos nas buscas** e permite
+aprovar/rejeitar também os observados.
+
+Para o histórico anterior não ficar de fora, `reconstruir_dominios_vistos()`
+refaz `dominio_execucao` e a lista a partir de `search_candidates` no boot
+(idempotente, sem tocar em aprovado/rejeitado). Só domínio `aprovado` continua
+somando na pontuação e nas consultas M2.

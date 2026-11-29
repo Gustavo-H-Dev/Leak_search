@@ -24,7 +24,9 @@ logger = logging.getLogger(__name__)
 CAMINHO_SEED = Path(__file__).with_name("dominios_seed.yaml")
 
 TIPOS = ("hospedagem_arquivos", "indice_albuns", "agregador_vazamento", "outro")
-STATUS = ("sugerido", "aprovado", "rejeitado")
+# `observado` = apareceu em buscas, mas ainda sem sinais suficientes para
+# virar sugestao. `aprovado` e a unica decisao que muda a pontuacao.
+STATUS = ("observado", "sugerido", "aprovado", "rejeitado")
 TIPOS_HOSPEDAGEM = ("hospedagem_arquivos", "indice_albuns")
 
 # Plataformas que nunca devem ser sugeridas (somadas ao arquivo de seed).
@@ -342,11 +344,12 @@ def hosts_para_consulta() -> list[dict]:
 def avaliar_dominios(
     execucao_id: int, *, arrobas=(), variantes=(), nome_base: str = ""
 ) -> list[dict]:
-    """Registra os sinais dos domínios de uma execução e sugere os maduros.
+    """Registra os domínios de uma execução e sugere os maduros.
 
-    Regras: nada de domínio ignorado, já aprovado ou já rejeitado; a sugestão
-    exige sinais acima do limite E aparição em pelo menos 2 execuções distintas
-    (ou 2 criadoras distintas). Nunca grava `aprovado`.
+    Todo domínio não ignorado entra na lista como `observado` (é o que a tela
+    /dominios mostra). A sugestão exige sinais acima do limite E aparição em
+    pelo menos 2 execuções distintas (ou 2 criadoras distintas). Domínio já
+    aprovado ou rejeitado não é tocado; nada é aprovado automaticamente.
     """
     from app import db
 
@@ -386,22 +389,20 @@ def avaliar_dominios(
         avaliacao = sinais_do_dominio(
             lista, arrobas=arrobas, variantes=variantes, nome_base=nome_base
         )
-        if avaliacao["nota"] < limiar():
-            continue
-
+        # Toda aparicao conta, mesmo sem sinal forte: e o que a tela de
+        # dominios mostra para explicar o que as buscas encontraram.
         db.registrar_execucao_dominio(
             dominio, execucao_id, criadora_id, len(lista), avaliacao["nota"]
         )
         contagens = db.contagens_do_dominio(dominio)
-        if not (
+        maduro = avaliacao["nota"] >= limiar() and (
             contagens["execucoes"] >= minimo_execucoes()
             or contagens["criadoras"] >= minimo_criadoras()
-        ):
-            continue
+        )
 
         observacao = ""
         familia = familias.get(dominio.split(".")[0])
-        if familia and familia != dominio:
+        if maduro and familia and familia != dominio:
             observacao = f"possível mesma família de {familia}"
 
         exemplo = next(
@@ -412,14 +413,16 @@ def avaliar_dominios(
             ),
             "",
         )
-        if db.registrar_sugestao_dominio(
+        virou_sugestao = db.registrar_sugestao_dominio(
             dominio,
             avaliacao["nota"],
             avaliacao["sinais"],
             exemplo,
             contagens,
             observacao,
-        ):
+            status="sugerido" if maduro else "observado",
+        )
+        if virou_sugestao and conhecidos.get(dominio) != "sugerido":
             sugestoes.append(
                 {
                     "dominio": dominio,
@@ -429,6 +432,111 @@ def avaliar_dominios(
                 }
             )
     return sugestoes
+
+
+def reconstruir_dominios_vistos() -> int:
+    """Completa a lista de domínios a partir das buscas já salvas.
+
+    Sem isso a tela /dominios só mostraria domínios das execuções novas: quem
+    já buscou antes da mudança continuaria com a página vazia. É idempotente
+    (as contagens usam ON CONFLICT) e nunca altera aprovado ou rejeitado.
+    Devolve quantos domínios ficaram visíveis.
+    """
+    from app import db
+
+    try:
+        linhas = db.listar_candidatos_para_dominios()
+    except Exception:
+        logger.exception("Falha ao ler candidatos para reconstruir dominios")
+        return 0
+    if not linhas:
+        return 0
+
+    ignorados = dominios_ignorados()
+    try:
+        ignorados |= set(db.listar_dominios_ignorados())
+    except Exception:
+        pass
+    conhecidos = {
+        item["dominio"]: item["status"] for item in db.listar_dominios_suspeitos()
+    }
+    familias = {
+        item["dominio"].split(".")[0]: item["dominio"]
+        for item in db.dominios_aprovados()
+    }
+
+    agrupados: dict[tuple, dict] = {}
+    for linha in linhas:
+        dominio = normalizar_dominio(linha.get("dominio") or "")
+        if not dominio or dominio in ignorados:
+            continue
+        if conhecidos.get(dominio) in {"aprovado", "rejeitado"}:
+            continue
+        chave = (dominio, linha.get("execucao_id"), linha.get("criadora_id"))
+        grupo = agrupados.setdefault(
+            chave,
+            {
+                "nome": linha.get("nome_publico") or "",
+                "arroba": linha.get("arroba") or "",
+                "candidatos": [],
+            },
+        )
+        grupo["candidatos"].append(
+            {
+                "url": linha.get("url") or "",
+                "titulo": linha.get("titulo") or "",
+                "trecho": linha.get("trecho") or "",
+            }
+        )
+
+    por_dominio: dict[str, list[dict]] = defaultdict(list)
+    for (dominio, execucao_id, criadora_id), grupo in agrupados.items():
+        if not execucao_id:
+            continue
+        avaliacao = sinais_do_dominio(
+            grupo["candidatos"],
+            arrobas=(grupo["arroba"],),
+            nome_base=grupo["nome"],
+        )
+        db.registrar_execucao_dominio(
+            dominio,
+            execucao_id,
+            criadora_id,
+            len(grupo["candidatos"]),
+            avaliacao["nota"],
+        )
+        por_dominio[dominio].append(
+            {"candidatos": grupo["candidatos"], "avaliacao": avaliacao}
+        )
+
+    total = 0
+    for dominio, entradas in por_dominio.items():
+        # A nota do dominio e a maior entre as execucoes; os sinais vem da
+        # execucao que mais pontuou.
+        melhor = max(entradas, key=lambda item: item["avaliacao"]["nota"])
+        contagens = db.contagens_do_dominio(dominio)
+        maduro = melhor["avaliacao"]["nota"] >= limiar() and (
+            contagens["execucoes"] >= minimo_execucoes()
+            or contagens["criadoras"] >= minimo_criadoras()
+        )
+        observacao = ""
+        familia = familias.get(dominio.split(".")[0])
+        if maduro and familia and familia != dominio:
+            observacao = f"possível mesma família de {familia}"
+        exemplo = next(
+            (item["url"] for item in melhor["candidatos"] if item["url"]), ""
+        )
+        db.registrar_sugestao_dominio(
+            dominio,
+            melhor["avaliacao"]["nota"],
+            melhor["avaliacao"]["sinais"],
+            exemplo,
+            contagens,
+            observacao,
+            status="sugerido" if maduro else "observado",
+        )
+        total += 1
+    return total
 
 
 def ajustar_feedback(url: str, confirmados: int, falsos: int) -> bool:

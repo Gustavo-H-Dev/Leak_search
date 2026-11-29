@@ -3,24 +3,24 @@
 {% block conteudo %}
 <section class="search-page">
   <span class="eyebrow">DOMÍNIOS</span>
-  <h1>Domínios suspeitos</h1>
+  <h1>Domínios das buscas</h1>
   <p>
-    Lista global usada na pontuação e nas consultas M2. As sugestões vêm de
-    sinais mensuráveis (nome da criadora no título/URL, termos de vazamento e
-    padrão de hospedagem de arquivos) e <strong>nunca são aprovadas
-    automaticamente</strong>: só depois de
-    {{ minimo_execucoes }} execuções distintas (ou {{ minimo_criadoras }} criadoras)
-    e nota ≥ {{ limiar }}.
+    Todo domínio que aparece numa busca entra aqui como
+    <strong>visto nas buscas</strong>. Quando acumula sinais objetivos (nome da
+    criadora no título/URL, termos de vazamento e padrão de hospedagem de
+    arquivos) e aparece em {{ minimo_execucoes }} execuções distintas (ou
+    {{ minimo_criadoras }} criadoras), vira <strong>sugerido</strong>. Nada é
+    aprovado automaticamente: só a revisão humana decide, e só domínio
+    <strong>aprovado</strong> soma na pontuação e nas consultas M2.
   </p>
 
   {% if mensagem %}<p class="sucesso" role="status">{{ mensagem }}</p>{% endif %}
 
   <nav class="analise-status" aria-label="Filtrar por status">
-    {% for chave in ["sugerido", "aprovado", "rejeitado", "todos"] %}
+    {% for chave in ["observado", "sugerido", "aprovado", "rejeitado", "todos"] %}
     <a class="botao" href="/dominios?status={{ chave }}"
        {% if status_atual == chave %}aria-current="page"{% endif %}>
-      {% if chave == "todos" %}Todos{% else %}{{ chave|capitalize }}s{% endif %}
-      ({{ contagens.get(chave, dominios|length if chave == "todos" else 0) }})
+      {{ rotulos.get(chave, chave|capitalize) }} ({{ contagens.get(chave, 0) }})
     </a>
     {% endfor %}
   </nav>
@@ -49,7 +49,7 @@
     {% if item.observacao %}
     <p class="erro"><strong>Observação:</strong> {{ item.observacao }}</p>
     {% endif %}
-    {% if item.status == "sugerido" %}
+    {% if item.status in ["observado", "sugerido"] %}
     <div class="analise-status">
       <form method="post" action="/dominios/{{ item.dominio }}/status">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

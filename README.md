@@ -298,7 +298,9 @@ apenas sugere marcar como removido.
 ### Domínios suspeitos (revisão humana)
 
 A lista de domínios usada pela pontuação e pelas consultas M2 fica na tabela
-`dominio_suspeito` (status `sugerido`, `aprovado` ou `rejeitado`). Só domínios
+`dominio_suspeito` (status `observado`, `sugerido`, `aprovado` ou `rejeitado`).
+Todo domínio que aparece numa busca vira `observado`; `sugerido` é o que passou
+do limiar de sinais; `aprovado` e `rejeitado` são decisões humanas. Só domínios
 `aprovado` contam: a pontuação soma o sinal de vazamento e as consultas
 `{nome_base} videos {host}` usam os aprovados dos tipos `hospedagem_arquivos` e
 `indice_albuns`. A lista é global e não expõe qual criadora viu cada domínio.
@@ -307,13 +309,16 @@ Ao fim de cada execução, `avaliar_dominios` mede sinais objetivos nos
 resultados daquela execução — nome-base/arroba da criadora no título ou URL,
 termos de vazamento no título/trecho e padrão de hospedagem de arquivos
 (`/a/<id>`, `/album/`, `/albums/`, `/f/<id>`, "files", "MB", "GB") — e registra
-em `dominio_execucao`. O domínio só vira `sugerido` quando passa do limite e
-aparece em pelo menos 2 execuções distintas (ou 2 criadoras distintas),
-**nunca** é aprovado automaticamente. Nada é visitado ou baixado: usamos só os
-metadados que o buscador devolveu.
+em `dominio_execucao`. Toda aparição entra na lista, mesmo sem sinal; o domínio
+só vira `sugerido` quando passa do limite e aparece em pelo menos 2 execuções
+distintas (ou 2 criadoras distintas), **nunca** é aprovado automaticamente.
+Nada é visitado ou baixado: usamos só os metadados que o buscador devolveu.
 
-O administrador revisa em `/dominios`, com motivos, contagens e `exemplo_url`,
-e escolhe o tipo ao aprovar. O seed inicial fica em
+O administrador revisa em `/dominios`, que abre em **Vistos nas buscas** com
+todos os domínios já encontrados (buscas antigas entram no boot seguinte,
+reconstruídas a partir dos candidatos salvos), com motivos, contagens e
+`exemplo_url`, e pode aprovar ou rejeitar qualquer um deles, escolhendo o tipo
+ao aprovar. O seed inicial fica em
 `app/core/dominios_seed.yaml` (não no código) e as plataformas que nunca devem
 ser sugeridas em `dominio_ignorado`. Quando um candidato marcado na revisão é
 `leaked`, o domínio soma `n_confirmados`; `not_me`/`official` somam `n_falsos`

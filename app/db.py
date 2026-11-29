@@ -1056,7 +1056,7 @@ def _criar_tabela_consulta_log(conn):
 
 
 TIPOS_DOMINIO = ("hospedagem_arquivos", "indice_albuns", "agregador_vazamento", "outro")
-STATUS_DOMINIO = ("sugerido", "aprovado", "rejeitado")
+STATUS_DOMINIO = ("observado", "sugerido", "aprovado", "rejeitado")
 
 
 def _criar_tabelas_dominios(conn):
@@ -1114,11 +1114,16 @@ def _criar_tabelas_dominios(conn):
 
 
 def _semear_dominios_iniciais():
-    """Aplica o seed uma vez por boot; falha nunca impede a aplicacao de subir."""
+    """Aplica o seed e o historico de buscas; falha nunca impede o boot.
+
+    O seed traz a lista revisada; a reconstrucao garante que a tela de
+    dominios mostre o que as buscas antigas ja tinham encontrado.
+    """
     try:
         from app.core import dominios_suspeitos
 
         dominios_suspeitos.garantir_seed()
+        dominios_suspeitos.reconstruir_dominios_vistos()
     except Exception:
         logger.exception("Falha ao semear a lista de dominios suspeitos")
 
@@ -1200,6 +1205,29 @@ def listar_dominios_suspeitos(status=None):
     return [_dominio_com_motivos(linha) for linha in linhas]
 
 
+def listar_candidatos_para_dominios():
+    """Candidatos com dominio, execucao e nome publico da criadora.
+
+    Base para reconstruir a lista de dominios a partir do historico salvo,
+    sem depender de uma nova busca. So entra o que pode ser contado: dominio
+    preenchido e execucao registrada.
+    """
+    with conexao() as conn:
+        linhas = conn.execute(
+            """
+            SELECT s.dominio AS dominio, s.execucao_id AS execucao_id,
+                   s.user_id AS criadora_id, s.url_normalizada AS url,
+                   s.title AS titulo, s.snippet AS trecho,
+                   u.public_name AS nome_publico, u.public_handle AS arroba
+            FROM search_candidates s
+            LEFT JOIN users u ON u.id = s.user_id
+            WHERE s.dominio <> '' AND s.execucao_id IS NOT NULL
+            ORDER BY s.execucao_id, s.dominio, s.id
+            """
+        ).fetchall()
+    return [dict(linha) for linha in linhas]
+
+
 def dominios_aprovados(tipos=None):
     consulta = (
         "SELECT dominio, tipo FROM dominio_suspeito WHERE status = 'aprovado'"
@@ -1278,12 +1306,25 @@ def contagens_do_dominio(dominio):
 
 
 def registrar_sugestao_dominio(
-    dominio, nota, sinais, exemplo_url, contagens, observacao=""
+    dominio,
+    nota,
+    sinais,
+    exemplo_url,
+    contagens,
+    observacao="",
+    status="sugerido",
 ):
-    """Cria ou atualiza a sugestao. Nunca mexe em aprovado/rejeitado."""
+    """Cria ou atualiza o dominio visto numa busca.
+
+    `status` e o estado calculado agora: `observado` (apareceu nas buscas, mas
+    ainda sem sinais suficientes) ou `sugerido` (passou do limiar). Promove
+    observado -> sugerido; nunca rebaixa nem mexe em aprovado/rejeitado.
+    Devolve True quando o registro fica (ou ja estava) como `sugerido`.
+    """
     dominio = (dominio or "").strip().lower()
     if not dominio:
         return False
+    status = status if status in {"observado", "sugerido"} else "observado"
     agora = _agora_utc()
     motivos = _valor_json({"nota": int(nota or 0), "sinais": list(sinais or [])})
     with conexao() as conn:
@@ -1297,10 +1338,11 @@ def registrar_sugestao_dominio(
                     (dominio, tipo, status, origem, n_aparicoes,
                      n_execucoes_distintas, n_criadoras_distintas, motivos,
                      exemplo_url, primeira_vez_em, ultima_vez_em, observacao)
-                VALUES (?, 'outro', 'sugerido', 'auto', ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, 'outro', ?, 'auto', ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     dominio,
+                    status,
                     int(contagens.get("aparicoes") or 0),
                     int(contagens.get("execucoes") or 0),
                     int(contagens.get("criadoras") or 0),
@@ -1311,20 +1353,27 @@ def registrar_sugestao_dominio(
                     (observacao or "")[:500],
                 ),
             )
-            return True
-        if existente["status"] != "sugerido":
+            return status == "sugerido"
+        if existente["status"] not in {"observado", "sugerido"}:
             return False
+        novo_status = (
+            "sugerido"
+            if status == "sugerido" or existente["status"] == "sugerido"
+            else "observado"
+        )
         conn.execute(
             """
             UPDATE dominio_suspeito SET
+                status = ?,
                 n_aparicoes = ?, n_execucoes_distintas = ?,
                 n_criadoras_distintas = ?, motivos = ?,
                 exemplo_url = CASE WHEN exemplo_url = '' THEN ? ELSE exemplo_url END,
                 ultima_vez_em = ?,
                 observacao = CASE WHEN observacao = '' THEN ? ELSE observacao END
-            WHERE dominio = ? AND status = 'sugerido'
+            WHERE dominio = ? AND status IN ('observado', 'sugerido')
             """,
             (
+                novo_status,
                 int(contagens.get("aparicoes") or 0),
                 int(contagens.get("execucoes") or 0),
                 int(contagens.get("criadoras") or 0),
@@ -1335,7 +1384,7 @@ def registrar_sugestao_dominio(
                 dominio,
             ),
         )
-        return True
+        return novo_status == "sugerido"
 
 
 def atualizar_status_dominio(dominio, status, tipo=None, observacao=None):
