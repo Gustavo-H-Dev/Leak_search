@@ -69,7 +69,7 @@ class ValidaTest(unittest.TestCase):
                 return_value={"https://cdn.com/a.jpg": "a" * 16},
             ),
         ):
-            resumo = _enviar_para_valida({"id": user_id}, resultados, "google_images")
+            resumo = _enviar_para_valida({"id": user_id}, resultados, "google")
 
         self.assertEqual(
             (resumo["novos"], resumo["oficiais"], resumo["nao_sou_eu"], resumo["repetidos"]),
@@ -79,17 +79,17 @@ class ValidaTest(unittest.TestCase):
         self.assertEqual([c["url"] for c in pendentes], ["https://outro.com/a"])
         self.assertEqual(pendentes[0]["phash"], "a" * 16)
 
-    def test_busca_google_images_grava_candidato_pontuado(self):
+    def test_busca_google_grava_candidato_pontuado(self):
         from app import main
 
-        resposta = {"images_results": [
+        resposta = {"organic_results": [
             {"link": "https://www.erome.com/a/xyz", "title": "Ana @ana vazado", "snippet": "download"},
             {"link": "https://www.google.com/search?q=ana", "title": "ana vazado", "snippet": ""},
         ]}
         with patch("app.main.serpapi.pesquisar", return_value=resposta):
             main._executar_busca_vazamentos(
                 {"id": self.user_id, "public_handle": "ana"},
-                "google_images",
+                "google",
                 ["q"],
                 {},
             )
@@ -111,7 +111,7 @@ class ValidaTest(unittest.TestCase):
                 {"link": "https://www.instagram.com/reel/AbC/", "titulo": "Meu post"},
                 {"link": "https://www.instagram.com/p/Outro/", "titulo": "Outro"},
             ],
-            "google_images",
+            "google",
         )
         self.assertEqual((resumo["oficiais"], resumo["novos"]), (1, 1))
 
@@ -249,7 +249,7 @@ def test_busca_de_vazamentos_em_segundo_plano_registra_status(tmp_path):
         db.iniciar_banco()
         uid = db.criar_usuario("ana", "ana@example.com", "hash")
         falsa = {
-            "images_results": [
+            "organic_results": [
                 {
                     "link": "https://www.erome.com/a/xyz",
                     "original": "https://www.erome.com/a/xyz.jpg",
@@ -260,7 +260,7 @@ def test_busca_de_vazamentos_em_segundo_plano_registra_status(tmp_path):
         with patch("app.main.serpapi.pesquisar", return_value=falsa):
             main._executar_busca_vazamentos(
                 {"id": uid, "public_handle": "ana"},
-                "google_images_light",
+                "google",
                 ["q1", "q2"],
                 {},
             )
@@ -268,7 +268,7 @@ def test_busca_de_vazamentos_em_segundo_plano_registra_status(tmp_path):
         assert status["estado"] == "ok" and status["resumo"]["novos"] == 1
 
         with patch("app.main.serpapi.pesquisar", side_effect=RuntimeError("falhou")):
-            main._executar_busca_vazamentos({"id": uid}, "google_images_light", ["q1"], {})
+            main._executar_busca_vazamentos({"id": uid}, "google", ["q1"], {})
         assert main._status_vazamento(uid)["estado"] == "erro"
 
 
@@ -276,11 +276,11 @@ def test_busca_de_vazamentos_ignora_consulta_sem_resultados(tmp_path):
     from app import main
     from app.core import serpapi
 
-    falsa = {"images_results": [{"link": "https://x.com/a", "original": "https://x.com/a.jpg", "title": "t"}]}
+    falsa = {"organic_results": [{"link": "https://x.com/a", "original": "https://x.com/a.jpg", "title": "t"}]}
 
     def pesquisar(engine, q, **_):
         if q == "vazia":
-            raise serpapi.SemResultados("Google Images Light hasn't returned any results for this query.")
+            raise serpapi.SemResultados("Google hasn't returned any results for this query.")
         return falsa
 
     with patch.object(db, "CAMINHO_DB", tmp_path / "u.db"):
@@ -289,7 +289,7 @@ def test_busca_de_vazamentos_ignora_consulta_sem_resultados(tmp_path):
         with patch("app.main.serpapi.pesquisar", side_effect=pesquisar), patch(
             "app.main.candidatos_core.calcular_hashes", return_value={}
         ):
-            main._executar_busca_vazamentos({"id": uid}, "google_images_light", ["vazia", "ok"], {})
+            main._executar_busca_vazamentos({"id": uid}, "google", ["vazia", "ok"], {})
         status = main._status_vazamento(uid)
         assert status["estado"] == "ok"
         assert [i["resultados"] for i in status["por_consulta"]] == [0, 1]

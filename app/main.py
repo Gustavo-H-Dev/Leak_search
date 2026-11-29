@@ -1362,7 +1362,7 @@ def primeira_busca_do_onboarding(request: Request, tarefas: BackgroundTasks):
             "estado": "rodando",
             "iniciado": time.time(),
             "consultas": consultas,
-            "api": "google_images_light",
+            "api": "google",
             "provedor": provedor,
         },
     )
@@ -1373,7 +1373,7 @@ def primeira_busca_do_onboarding(request: Request, tarefas: BackgroundTasks):
         termos,
         sites,
         limite,
-        "google_images_light",
+        "google",
         {"gl": "br", "hl": "pt", "safe": "off"},
     )
     perfis_core.concluir(criadora_id)
@@ -2455,18 +2455,8 @@ def _enviar_para_valida(alvo, resultados, engine):
     return resumo
 
 
-SERPAPI_ENGINES = {
-    "google_images",
-    "google_images_light",
-    "google_images_related_content",
-    "google_lens",
-}
-SERPAPI_ENGINE_NAMES = {
-    "google_images": "Google Images API",
-    "google_images_light": "Google Images Light API",
-    "google_lens": "Google Lens API",
-    "google_images_related_content": "Google Images Related Content API",
-}
+SERPAPI_ENGINES = {"google"}
+SERPAPI_ENGINE_NAMES = {"google": "Google Search API"}
 
 
 def _formatar_status_vazamento(status):
@@ -2515,8 +2505,6 @@ def _contexto_busca_web(request: Request, target_user_id: int = 0, **valores):
         "provedor_selecionado": "serpapi",
         "resultados": [],
         "query": "",
-        "foto_selecionada": None,
-        "related_content_id": "",
         "api_key_configurada": busca_provedores.configurado("serpapi"),
         "tinyfish_configurada": busca_provedores.configurado("tinyfish"),
         "comparacao_imagem_ativa": comparacao_imagem_ativa(),
@@ -2526,7 +2514,6 @@ def _contexto_busca_web(request: Request, target_user_id: int = 0, **valores):
         "status_conta": None,
         "status_conta_atualizado": False,
         "pesquisa_realizada": False,
-        "related_options": [],
         "nomes_apis": {**SERPAPI_ENGINE_NAMES, **INSTAGRAM_ENGINE_NAMES},
         "fonte": "serpapi",
         "paginas": [],
@@ -2579,17 +2566,13 @@ def _contexto_busca_web(request: Request, target_user_id: int = 0, **valores):
     }
     contexto.update(valores)
     _persistir_ou_restaurar_busca(request, contexto, valores)
-    if not contexto["related_options"] and contexto["vazamento_status"]:
-        contexto["related_options"] = contexto["vazamento_status"].get(
-            "related_options", []
-        )
     return templates.TemplateResponse(request, "busca_web.html", contexto)
 
 
 CHAVES_SNAPSHOT_BUSCA = (
     "fonte", "api_ativa", "pesquisa_realizada", "resultados", "query",
-    "related_options", "paginas", "imagens", "perfil", "posts", "username",
-    "keyword", "conteudo_selecionado", "foto_selecionada", "resumo_busca",
+    "paginas", "imagens", "perfil", "posts", "username",
+    "keyword", "conteudo_selecionado", "resumo_busca",
 )
 # Chamadas que só mudam avisos ou o saldo não devem apagar a última busca.
 CHAVES_SEM_BUSCA = {"erro", "mensagem", "status_conta", "status_conta_atualizado"}
@@ -2696,12 +2679,9 @@ async def status_serpapi(request: Request, target_user_id: int = Form(0)):
 @app.post("/buscar-serpapi", response_class=HTMLResponse, dependencies=_csrf())
 async def buscar_serpapi(
     request: Request,
-    api: str = Form(...),
+    api: str = Form("google"),
     consentimento: str = Form(""),
-    foto_id: int = Form(0),
-    related_content_id: str = Form(""),
     target_user_id: int = Form(0),
-    image_file: UploadFile | None = File(None),
     provedor: str = Form("serpapi"),
 ):
     if not isinstance(provedor, str):
@@ -2717,8 +2697,6 @@ async def buscar_serpapi(
         "api_ativa": api,
         "provedor_selecionado": provedor,
         "query": query,
-        "foto_selecionada": foto_id or None,
-        "related_content_id": related_content_id.strip(),
     }
     if api not in SERPAPI_ENGINES:
         return _contexto_serpapi(
@@ -2739,7 +2717,7 @@ async def buscar_serpapi(
         return _contexto_serpapi(
             request,
             target_user_id,
-            erro="Confirme o envio da consulta ou imagem à SerpApi.",
+            erro="Confirme o envio da consulta à SerpApi.",
             **contexto,
         )
     if not query:
@@ -2750,57 +2728,8 @@ async def buscar_serpapi(
             **contexto,
         )
     try:
-        if api in {"google_images", "google_images_light"}:
-            dados = await run_in_threadpool(
-                serpapi.pesquisar, api, q=query, gl="br", hl="pt", safe="off"
-            )
-        elif api == "google_lens":
-            if target_user_id != request.state.user["id"]:
-                raise HTTPException(
-                    status_code=403,
-                    detail="A busca visual só pode ser feita pelo próprio usuário.",
-                )
-            if image_file and image_file.filename:
-                foto_id, nome_arquivo, imagem = await _salvar_foto_busca(
-                    target_user_id, image_file
-                )
-            elif foto_id:
-                foto = db.obter_foto_busca(foto_id)
-                if foto is None or foto["user_id"] != target_user_id:
-                    raise ValueError("Selecione uma foto salva para esta conta.")
-                nome_arquivo = foto["arquivo"]
-                imagem = None
-            else:
-                raise ValueError("Escolha uma foto salva ou envie uma nova foto.")
-            if Path(nome_arquivo).name != nome_arquivo:
-                raise ValueError("O caminho da imagem salva é inválido.")
-            caminho_arquivo = PASTA_FOTOS_BUSCA / nome_arquivo
-            if not caminho_arquivo.is_file():
-                raise ValueError("O arquivo da foto selecionada não foi encontrado.")
-            if caminho_arquivo.stat().st_size > TAMANHO_MAXIMO:
-                raise ValueError("A imagem selecionada é maior que 20 MB.")
-            if imagem is None:
-                imagem = caminho_arquivo.read_bytes()
-            imagens.calcular_phash(imagem)
-            contexto["foto_selecionada"] = foto_id
-            dados = await run_in_threadpool(serpapi.pesquisar_imagem, imagem)
-        else:
-            if not contexto["related_content_id"]:
-                raise ValueError(
-                    "Use a opção de conteúdo relacionado em um resultado da Google Images."
-                )
-            dados = await run_in_threadpool(
-                serpapi.pesquisar,
-                api,
-                q=query,
-                related_content_id=contexto["related_content_id"],
-                gl="br",
-                hl="pt",
-                safe="off",
-            )
-    except ValueError as erro:
-        return _contexto_serpapi(
-            request, target_user_id, erro=str(erro), **contexto
+        dados = await run_in_threadpool(
+            serpapi.pesquisar, api, q=query, gl="br", hl="pt", safe="off"
         )
     except serpapi.SerpApiNaoConfigurada as erro:
         return _contexto_serpapi(
@@ -2811,21 +2740,11 @@ async def buscar_serpapi(
         return _contexto_serpapi(
             request, target_user_id, erro=str(erro), **contexto
         )
-    except OSError:
-        logger.exception("Não foi possível ler uma foto de busca (%s)", foto_id)
-        return _contexto_serpapi(
-            request,
-            target_user_id,
-            erro="Não foi possível ler a imagem selecionada no catálogo.",
-            **contexto,
-        )
 
     resultados = serpapi.normalizar_resultados(dados, api)
     resumo_busca = await run_in_threadpool(
         _enviar_para_valida, alvo, resultados, api
     )
-    related_options = _opcoes_relacionadas(dados) if api == "google_images" else []
-
     return _contexto_serpapi(
         request,
         target_user_id,
@@ -2833,7 +2752,6 @@ async def buscar_serpapi(
         resumo_busca=resumo_busca,
         query=query,
         api_ativa=api,
-        related_options=related_options,
     )
 
 
@@ -2867,21 +2785,6 @@ def salvar_config_vazamentos(
 TEMPO_MAXIMO_BUSCA_VAZAMENTO = 900
 
 
-def _opcoes_relacionadas(dados):
-    opcoes = []
-    ids_vistos = set()
-    for item in dados.get("images_results", []):
-        if not isinstance(item, dict):
-            continue
-        related_id = item.get("related_content_id")
-        if isinstance(related_id, str) and related_id and related_id not in ids_vistos:
-            opcoes.append(
-                {"id": related_id, "title": str(item.get("title") or "Resultado de imagem")}
-            )
-            ids_vistos.add(related_id)
-    return opcoes
-
-
 def _chave_status_vazamento(user_id):
     return f"vazamento_status_{user_id}"
 
@@ -2909,14 +2812,10 @@ def _executar_busca_vazamentos(alvo, api, consultas, parametros):
     try:
         resultados = []
         por_consulta = []
-        related_options = {}
         for consulta in consultas:
             try:
                 dados = serpapi.pesquisar(api, q=consulta, **parametros)
                 encontrados = serpapi.normalizar_resultados(dados, api)
-                if api == "google_images":
-                    for opcao in _opcoes_relacionadas(dados):
-                        related_options[opcao["id"]] = opcao
             except serpapi.SemResultados:
                 encontrados = []
             por_consulta.append({"consulta": consulta, "resultados": len(encontrados)})
@@ -2929,7 +2828,6 @@ def _executar_busca_vazamentos(alvo, api, consultas, parametros):
                 "estado": "ok",
                 "resumo": resumo,
                 "por_consulta": por_consulta,
-                "related_options": list(related_options.values()),
                 "fim": time.time(),
             },
         )
@@ -2951,7 +2849,7 @@ async def buscar_vazamentos(
     tarefas: BackgroundTasks,
     consentimento: str = Form(""),
     target_user_id: int = Form(0),
-    api: str = Form("google_images_light"),
+    api: str = Form("google"),
     periodo: str = Form(""),
     provedor: str = Form("serpapi"),
 ):
@@ -2965,7 +2863,7 @@ async def buscar_vazamentos(
     def erro(mensagem):
         return _contexto_serpapi(request, target_user_id, erro=mensagem, **contexto)
 
-    if provedor == "serpapi" and api not in {"google_images", "google_images_light"}:
+    if provedor == "serpapi" and api not in SERPAPI_ENGINES:
         return erro("API selecionada inválida para o SerpAPI.")
     if periodo not in consultas_vazamento.PERIODOS:
         return erro("Período inválido.")

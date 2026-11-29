@@ -31,7 +31,7 @@ disponibilizar o site publicamente para controlar custos de APIs externas.
 A página de busca usa dois provedores de texto, ambos com a mesma interface
 (`search(query) -> list[Candidato]`):
 
-- **SerpAPI (Google Images/Light)** — continua com a chave
+- **SerpAPI (Google Search)** — continua com a chave
   `SERPAPI_API_KEY` e as consultas montadas a partir de arrobas, termos e sites.
 - **TinyFish (web)** — `GET https://api.search.tinyfish.ai` com `X-API-Key`,
   `location=BR` e `language=pt`, chave em `TINYFISH_API_KEY`. Respeita 30
@@ -152,18 +152,11 @@ relatos de possível vazamento. Os relatos armazenam URL, data do registro,
 título, origem, resumo e outros dados retornados pela API; não são uma
 verificação automática do conteúdo.
 
-A página reúne quatro mecanismos no seletor de endpoint do card de busca:
-
-- **Google Images** e **Google Images Light**: buscas por texto, não por imagem.
-  A busca combina nome e arroba com os termos e sites configurados e pode
-  executar mais de uma consulta.
-- **Google Lens**: envia à SerpApi uma foto privada salva no perfil ou uma nova
-  foto do próprio usuário, que fica salva para buscas futuras. Administradores
-  podem pesquisar outros usuários por texto, mas não enviar as fotos deles.
-  O aplicativo reduz imagens grandes para respeitar o limite documentado de
-  500 KB.
-- **Google Images Related Content**: depende de um `related_content_id` retornado
-  por uma busca Google Images anterior na mesma página.
+A página usa somente APIs de texto. Na SerpApi o endpoint é a **Google Search
+API** (`engine=google`), que devolve os resultados orgânicos da busca web do
+Google — título, link, trecho e, quando disponível, miniatura. Não há consulta
+por imagem nem upload de foto: a busca combina nome e arroba com os termos e
+sites configurados e pode executar mais de uma consulta.
 
 Para configurar a chave, crie um arquivo `.env` na raiz do projeto (ele está no
 `.gitignore`) e adicione:
@@ -180,11 +173,8 @@ docker compose up --build -d
 ```
 
 A chave é usada somente no servidor. Nunca a cole no HTML, em formulários ou no
-repositório. Cada mecanismo é uma consulta separada e pode consumir créditos;
-confira o [plano e os limites atuais da SerpApi](https://serpapi.com/pricing).
-O upload de imagem para o Google Lens usa o endpoint de imagem da SerpApi antes
-da consulta Lens; o identificador enviado expira conforme a
-[documentação do upload](https://serpapi.com/image-api).
+repositório. Cada consulta pode consumir créditos; confira o
+[plano e os limites atuais da SerpApi](https://serpapi.com/pricing).
 
 Não há limite mensal de consultas por usuário. A autenticação impede acesso
 anônimo, mas qualquer usuário cadastrado pode consumir as APIs; proteja também

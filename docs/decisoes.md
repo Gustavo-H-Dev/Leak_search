@@ -558,6 +558,18 @@ domínio, contato de abuso, modelo de texto, plano e criação/remoção de perf
 A trilha guarda ator, ação, alvo, detalhe curto, IP e data — nunca senha,
 token ou trecho de site.
 
+### D54 — SerpApi só com busca por texto
+
+A SerpApi deixou de usar as engines de imagem (`google_images`,
+`google_images_light`, `google_lens` e `google_images_related_content`). O
+endpoint agora é a Google Search API (`engine=google`), que devolve
+`organic_results`: título, link, trecho e miniatura quando existir. Saíram o
+upload de foto para o Lens, a escolha de foto salva na busca e o seletor de
+conteúdo relacionado; a comparação por pHash continua para as miniaturas que o
+resultado trouxer. `normalizar_resultados` aceita apenas a engine `google`, e a
+tela mostra o endpoint como texto fixo, sem select. A busca por imagem do
+catálogo (Google Cloud Vision) é outro caminho e não mudou.
+
 Revisão de segurança aplicada: Argon2 para senha e mínimo de 12 caracteres;
 sessões de 14 dias guardadas só como SHA-256 do token, com revogação no
 logout, troca de senha/e-mail; cookie `HttpOnly`, `SameSite=Lax` e `Secure`

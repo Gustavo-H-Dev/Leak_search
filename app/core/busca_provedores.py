@@ -38,7 +38,7 @@ def _candidato(provedor, url, titulo, trecho, miniatura, bruto):
 
 
 def buscar_serpapi(
-    query: str, engine: str = "google_images_light", parametros: dict | None = None
+    query: str, engine: str = "google", parametros: dict | None = None
 ) -> list[Candidato]:
     dados = serpapi.pesquisar(
         engine, q=query, gl="br", hl="pt", safe="off", **(parametros or {})
@@ -85,7 +85,7 @@ def buscar(provedor: str, query: str, **opcoes) -> list[Candidato]:
         return buscar_tinyfish(query)
     if provedor == "serpapi":
         return buscar_serpapi(
-            query, engine=opcoes.get("engine", "google_images_light"), parametros=opcoes.get("parametros")
+            query, engine=opcoes.get("engine", "google"), parametros=opcoes.get("parametros")
         )
     raise ValueError(f"Provedor de busca desconhecido: {provedor}")
 

@@ -391,7 +391,7 @@ class AutenticacaoTest(unittest.TestCase):
                 for endpoint in ("/buscar-vazamentos", "/buscar-serpapi"):
                     resposta = cliente.post(endpoint, data={
                         "csrf_token": token, "target_user_id": segundo,
-                        "api": "google_images_light", "consentimento": "on",
+                        "api": "google", "consentimento": "on",
                     })
                     self.assertEqual(resposta.status_code, 403)
                 self.assertEqual(cliente.post("/busca-vazamentos/config", data={
@@ -402,7 +402,7 @@ class AutenticacaoTest(unittest.TestCase):
                     patch("app.main._executar_busca_provedor") as executar,
                 ):
                     resposta = cliente.post("/buscar-vazamentos", data={
-                        "csrf_token": token, "api": "google_images_light", "consentimento": "on",
+                        "csrf_token": token, "api": "google", "consentimento": "on",
                     })
                 self.assertEqual(resposta.status_code, 200)
                 self.assertEqual(executar.call_args.args[0]["id"], primeiro)
@@ -422,7 +422,7 @@ class AutenticacaoTest(unittest.TestCase):
                 ):
                     resposta = admin.post("/buscar-vazamentos", data={
                         "csrf_token": token, "target_user_id": segundo,
-                        "api": "google_images_light", "consentimento": "on",
+                        "api": "google", "consentimento": "on",
                     })
                 self.assertEqual(resposta.status_code, 200)
                 self.assertEqual(executar.call_args.args[0]["id"], segundo)

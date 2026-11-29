@@ -36,5 +36,13 @@ class ProvedoresBuscaTest(unittest.TestCase):
 
         ids = {provedor["id"] for provedor in provedores}
         self.assertIn("google_vision", ids)
-        self.assertIn("serpapi", ids)
         self.assertIn("tineye", ids)
+        # A SerpApi agora so faz busca por texto; nao entra no filtro de imagem.
+        self.assertNotIn("serpapi", ids)
+
+        texto = {
+            provedor["id"]
+            for provedor in provedores_busca.listar_provedores("texto")
+        }
+        self.assertIn("serpapi", texto)
+        self.assertNotIn("google_vision", texto)

@@ -1,15 +1,11 @@
-import io
 import os
 import re
 from urllib.parse import urlsplit
 
 import httpx
-from PIL import Image, ImageOps, UnidentifiedImageError
 
 API_URL = "https://serpapi.com/search.json"
-UPLOAD_URL = "https://serpapi.com/image"
 ACCOUNT_API_URL = "https://serpapi.com/account.json"
-TAMANHO_MAXIMO_UPLOAD = 500 * 1024
 TIMEOUT = 30
 
 
@@ -47,30 +43,6 @@ def validar_usuario_instagram(usuario: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9._]{1,30}", usuario):
         raise ValueError("Informe somente o nome de usuário do Instagram.")
     return usuario
-
-
-def _otimizar_imagem(conteudo: bytes) -> bytes:
-    try:
-        imagem = ImageOps.exif_transpose(Image.open(io.BytesIO(conteudo)))
-        imagem = imagem.convert("RGB")
-    except (UnidentifiedImageError, OSError) as erro:
-        raise ErroSerpApi("A imagem selecionada não é válida.") from erro
-
-    largura, altura = imagem.size
-    while True:
-        for qualidade in (88, 78, 68, 58):
-            buffer = io.BytesIO()
-            imagem.save(buffer, format="JPEG", quality=qualidade, optimize=True)
-            dados = buffer.getvalue()
-            if len(dados) <= TAMANHO_MAXIMO_UPLOAD:
-                return dados
-        largura = max(1, int(largura * 0.8))
-        altura = max(1, int(altura * 0.8))
-        if largura < 32 or altura < 32:
-            raise ErroSerpApi(
-                "Não foi possível reduzir a imagem para o limite de 500 KB da SerpApi."
-            )
-        imagem = imagem.resize((largura, altura), Image.Resampling.LANCZOS)
 
 
 def _validar_resposta(resposta: httpx.Response) -> dict:
@@ -131,34 +103,11 @@ def obter_status_conta() -> dict:
     return {campo: dados[campo] for campo in campos if campo in dados}
 
 
-def pesquisar_imagem(conteudo: bytes) -> dict:
-    chave = _api_key()
-    imagem = _otimizar_imagem(conteudo)
-    try:
-        upload = httpx.post(
-            UPLOAD_URL,
-            data={"api_key": chave},
-            files={"image": ("imagem.jpg", imagem, "image/jpeg")},
-            timeout=TIMEOUT,
-        )
-    except httpx.RequestError as erro:
-        raise ErroSerpApi("Não foi possível enviar a imagem à SerpApi.") from erro
-
-    dados_upload = _validar_resposta(upload)
-    image_id = dados_upload.get("image_id")
-    if not isinstance(image_id, str) or not image_id:
-        raise ErroSerpApi("A SerpApi não retornou o identificador da imagem.")
-
-    return pesquisar("google_lens", image_id=image_id)
-
-
 def normalizar_resultados(dados: dict, engine: str) -> list[dict[str, str]]:
+    # Somente busca textual: a SerpApi devolve os resultados organicos da
+    # busca web do Google (engine=google).
     chaves = {
-        "google_images": ("images_results",),
-        "google_images_light": ("images_results",),
-        "google_lens": ("visual_matches", "exact_matches"),
-        "google_reverse_image": ("image_results", "inline_images"),
-        "google_images_related_content": ("related_content",),
+        "google": ("organic_results",),
     }
     resultados = []
     links_vistos = set()
@@ -180,7 +129,6 @@ def normalizar_resultados(dados: dict, engine: str) -> list[dict[str, str]]:
                 "miniatura": str(item.get("thumbnail") or ""),
                 "resumo": str(item.get("snippet") or item.get("description") or ""),
                 "data_resultado": str(item.get("date") or item.get("date_crawled") or ""),
-                "related_content_id": str(item.get("related_content_id") or ""),
             }
             if resultado["miniatura"] and not validar_url_imagem(resultado["miniatura"]):
                 resultado["miniatura"] = ""

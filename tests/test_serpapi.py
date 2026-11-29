@@ -1,4 +1,3 @@
-from io import BytesIO
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -6,8 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import httpx
-from fastapi import HTTPException, UploadFile
-from PIL import Image
+from fastapi import HTTPException
 from starlette.requests import Request
 
 from app import db
@@ -16,7 +14,6 @@ from app.main import (
     app,
     buscar_instagram,
     buscar_serpapi,
-    obter_foto_busca,
     pagina_busca_na_web,
     perfil_busca,
     salvar_perfil_busca,
@@ -31,26 +28,26 @@ class SerpApiTest(unittest.TestCase):
             patch("app.core.serpapi.httpx.get") as get,
         ):
             with self.assertRaises(serpapi.SerpApiNaoConfigurada):
-                serpapi.pesquisar("google_images", q="teste")
+                serpapi.pesquisar("google", q="teste")
         get.assert_not_called()
 
     def test_pesquisar_envia_engine_e_parametros_sem_expor_chave_no_resultado(self):
         resposta = httpx.Response(
             200,
-            json={"images_results": []},
+            json={"organic_results": []},
             request=httpx.Request("GET", "https://serpapi.com/search.json"),
         )
         with (
             patch.dict(os.environ, {"SERPAPI_API_KEY": "segredo"}),
             patch("app.core.serpapi.httpx.get", return_value=resposta) as get,
         ):
-            dados = serpapi.pesquisar("google_images", q="teste")
+            dados = serpapi.pesquisar("google", q="teste")
 
-        self.assertEqual(dados, {"images_results": []})
+        self.assertEqual(dados, {"organic_results": []})
         self.assertEqual(
             get.call_args.kwargs["params"],
             {
-                "engine": "google_images",
+                "engine": "google",
                 "api_key": "segredo",
                 "q": "teste",
             },
@@ -100,7 +97,7 @@ class SerpApiTest(unittest.TestCase):
 
     def test_normaliza_resultados_e_descarta_links_nao_web(self):
         dados = {
-            "visual_matches": [
+            "organic_results": [
                 {
                     "title": "Resultado",
                     "link": "https://example.com/post",
@@ -111,7 +108,7 @@ class SerpApiTest(unittest.TestCase):
             ]
         }
 
-        resultados = serpapi.normalizar_resultados(dados, "google_lens")
+        resultados = serpapi.normalizar_resultados(dados, "google")
 
         self.assertEqual(len(resultados), 1)
         self.assertEqual(resultados[0]["titulo"], "Resultado")
@@ -177,42 +174,6 @@ class SerpApiTest(unittest.TestCase):
         self.assertEqual(posts[0]["usuario"], "perfil")
         self.assertEqual(posts[0]["reproducoes"], "1234")
 
-    def test_prepara_png_para_limite_e_formato_do_upload(self):
-        buffer = BytesIO()
-        Image.new("RGB", (20, 20), "#cc5599").save(buffer, format="PNG")
-
-        imagem = serpapi._otimizar_imagem(buffer.getvalue())
-
-        self.assertLessEqual(len(imagem), serpapi.TAMANHO_MAXIMO_UPLOAD)
-        with Image.open(BytesIO(imagem)) as preparada:
-            self.assertEqual(preparada.format, "JPEG")
-
-    def test_google_lens_faz_upload_e_depois_uma_busca(self):
-        imagem = BytesIO()
-        Image.new("RGB", (20, 20), "#cc5599").save(imagem, format="PNG")
-        upload = httpx.Response(
-            200,
-            json={"image_id": "id-temporario"},
-            request=httpx.Request("POST", serpapi.UPLOAD_URL),
-        )
-        busca = httpx.Response(
-            200,
-            json={"visual_matches": []},
-            request=httpx.Request("GET", serpapi.API_URL),
-        )
-        with (
-            patch.dict(os.environ, {"SERPAPI_API_KEY": "chave-de-teste"}),
-            patch("app.core.serpapi.httpx.post", return_value=upload) as post,
-            patch("app.core.serpapi.httpx.get", return_value=busca) as get,
-        ):
-            resultado = serpapi.pesquisar_imagem(imagem.getvalue())
-
-        self.assertEqual(resultado, {"visual_matches": []})
-        self.assertEqual(post.call_args.kwargs["data"], {"api_key": "chave-de-teste"})
-        self.assertEqual(get.call_args.kwargs["params"]["engine"], "google_lens")
-        self.assertEqual(get.call_args.kwargs["params"]["image_id"], "id-temporario")
-
-
 class SerpApiRotaTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.patchers_snapshot = [
@@ -247,14 +208,10 @@ class SerpApiRotaTest(unittest.IsolatedAsyncioTestCase):
             }
         )
 
-    async def test_google_images_roda_so_o_engine_selecionado_e_envia_para_valida(self):
+    async def test_google_roda_so_a_engine_selecionada_e_envia_para_revisao(self):
         resposta = {
-            "images_results": [
-                {
-                    "title": "Resultado",
-                    "link": "https://example.com/image",
-                    "related_content_id": "related-123",
-                },
+            "organic_results": [
+                {"title": "Resultado", "link": "https://example.com/image"},
                 {"title": "Oficial", "link": "https://example.com/perfil/post"},
                 {"title": "Repetido", "link": "https://example.com/image/"},
             ]
@@ -289,21 +246,17 @@ class SerpApiRotaTest(unittest.IsolatedAsyncioTestCase):
         ):
             resultado = await buscar_serpapi(
                 self.criar_request("/buscar-serpapi"),
-                api="google_images",
+                api="google",
                 consentimento="on",
-                foto_id=0,
-                related_content_id="",
                 target_user_id=1,
-                image_file=None,
             )
 
         pesquisar.assert_called_once_with(
-            "google_images", q="BlackDragon @user875s", gl="br", hl="pt", safe="off"
+            "google", q="BlackDragon @user875s", gl="br", hl="pt", safe="off"
         )
         adicionar.assert_called_once()
         self.assertEqual(adicionar.call_args.args[:2], (1, "https://example.com/image"))
         corpo = resultado.body.decode()
-        self.assertIn("related-123", corpo)
         self.assertIn("/revisao?target_user_id=1", corpo)
         self.assertNotIn("VAZADO!", corpo)
 
@@ -311,7 +264,7 @@ class SerpApiRotaTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HTTPException) as erro:
             await buscar_serpapi(
                 self.criar_request("/buscar-serpapi"),
-                api="google_images",
+                api="google",
                 consentimento="on",
                 target_user_id=2,
             )
@@ -335,52 +288,25 @@ class SerpApiRotaTest(unittest.IsolatedAsyncioTestCase):
             patch("app.main.db.listar_paginas_oficiais", return_value=[]),
             patch("app.main.db.listar_sites_vazados", return_value=[]),
             patch("app.main.db.listar_usuarios_para_busca", return_value=[]),
-            patch("app.main.serpapi.pesquisar", return_value={"images_results": []}) as pesquisar,
+            patch(
+                "app.main.serpapi.pesquisar", return_value={"organic_results": []}
+            ) as pesquisar,
         ):
             await buscar_serpapi(
                 request,
-                api="google_images",
+                api="google",
                 consentimento="on",
-                foto_id=0,
-                related_content_id="",
                 target_user_id=2,
-                image_file=None,
             )
 
         pesquisar.assert_called_once_with(
-            "google_images", q="BlackDragon @user875s", gl="br", hl="pt", safe="off"
+            "google", q="BlackDragon @user875s", gl="br", hl="pt", safe="off"
         )
 
-    async def test_admin_nao_pode_usar_foto_de_outro_usuario_na_busca_visual(self):
-        request = self.criar_request("/buscar-serpapi")
-        request.state.user = {"id": 9, "role": "admin"}
-        alvo = {
-            "id": 2,
-            "username": "cliente",
-            "role": "cliente",
-            "public_name": "BlackDragon",
-            "public_handle": "user875s",
-        }
-        with (
-            patch("app.main.db.obter_usuario_por_id", return_value=alvo),
-            patch("app.main.serpapi.pesquisar_imagem") as pesquisar_imagem,
-        ):
-            with self.assertRaises(HTTPException) as erro:
-                await buscar_serpapi(
-                    request,
-                    api="google_lens",
-                    consentimento="on",
-                    foto_id=123,
-                    related_content_id="",
-                    target_user_id=2,
-                    image_file=None,
-                )
-
-        self.assertEqual(erro.exception.status_code, 403)
-        pesquisar_imagem.assert_not_called()
-
     async def test_ultima_busca_e_saldo_persistem_apos_consultar_saldo(self):
-        resposta = {"images_results": [{"title": "Novo", "link": "https://example.com/novo"}]}
+        resposta = {
+            "organic_results": [{"title": "Novo", "link": "https://example.com/novo"}]
+        }
         with TemporaryDirectory() as diretorio:
             with (
                 patch.object(db, "CAMINHO_DB", Path(diretorio) / "users.db"),
@@ -395,9 +321,7 @@ class SerpApiRotaTest(unittest.IsolatedAsyncioTestCase):
                     patcher.stop()
                 with patch("app.main.serpapi.pesquisar", return_value=resposta):
                     await buscar_serpapi(
-                        request, api="google_images", consentimento="on",
-                        foto_id=0, related_content_id="", target_user_id=0,
-                        image_file=None,
+                        request, api="google", consentimento="on", target_user_id=0,
                     )
                 with patch(
                     "app.main.serpapi.obter_status_conta",
@@ -414,17 +338,10 @@ class SerpApiRotaTest(unittest.IsolatedAsyncioTestCase):
                     total = conn.execute("SELECT COUNT(*) AS n FROM search_snapshots").fetchone()["n"]
                 self.assertEqual(total, 2)
 
-    async def test_perfil_e_foto_sao_salvos_e_foto_existente_pode_ser_reusada(self):
-        imagem_png = BytesIO()
-        Image.new("RGB", (20, 20), "#cc5599").save(imagem_png, format="PNG")
+    async def test_perfil_de_busca_salvo_alimenta_a_busca_por_texto(self):
         with TemporaryDirectory() as diretorio:
             caminho_db = Path(diretorio) / "users.db"
-            pasta_fotos = Path(diretorio) / "fotos"
-            pasta_fotos.mkdir()
-            with (
-                patch.object(db, "CAMINHO_DB", caminho_db),
-                patch("app.main.PASTA_FOTOS_BUSCA", pasta_fotos),
-            ):
+            with patch.object(db, "CAMINHO_DB", caminho_db):
                 db.iniciar_banco()
                 user_id = db.criar_usuario("cliente", "cliente@example.com", "hash")
                 request = self.criar_request("/perfil-busca")
@@ -447,62 +364,23 @@ class SerpApiRotaTest(unittest.IsolatedAsyncioTestCase):
                 with (
                     patch.dict(os.environ, {"SERPAPI_API_KEY": "chave-de-teste"}),
                     patch(
-                        "app.main.serpapi.pesquisar_imagem",
-                        return_value={"visual_matches": []},
-                    ) as pesquisar_imagem,
+                        "app.main.serpapi.pesquisar",
+                        return_value={"organic_results": []},
+                    ) as pesquisar,
                 ):
-                    primeira_busca = await buscar_serpapi(
+                    resposta = await buscar_serpapi(
                         request,
-                        api="google_lens",
+                        api="google",
                         consentimento="on",
-                        foto_id=0,
-                        related_content_id="",
-                        image_file=UploadFile(
-                            filename="foto.png",
-                            file=BytesIO(imagem_png.getvalue()),
-                        ),
                         target_user_id=user_id,
                     )
 
-                self.assertIn("Resultado da busca: Google Lens API", primeira_busca.body.decode())
-                foto = db.listar_fotos_busca(user_id)[0]
-                self.assertTrue((pasta_fotos / foto["arquivo"]).is_file())
-
-                outro_id = db.criar_usuario(
-                    "outro", "outro@example.com", "hash"
-                )
-                request.state.user = {
-                    "id": outro_id,
-                    "username": "outro",
-                    "role": "cliente",
-                }
-                with self.assertRaises(HTTPException) as erro:
-                    obter_foto_busca(request, foto["id"])
-                self.assertEqual(erro.exception.status_code, 403)
-
-                request.state.user = {
-                    "id": user_id,
-                    "username": "cliente",
-                    "role": "cliente",
-                }
-                with (
-                    patch.dict(os.environ, {"SERPAPI_API_KEY": "chave-de-teste"}),
-                    patch(
-                        "app.main.serpapi.pesquisar_imagem",
-                        return_value={"visual_matches": []},
-                    ) as pesquisar_imagem,
-                ):
-                    await buscar_serpapi(
-                        request,
-                        api="google_lens",
-                        consentimento="on",
-                        foto_id=foto["id"],
-                        related_content_id="",
-                        image_file=None,
-                        target_user_id=user_id,
-                    )
-                pesquisar_imagem.assert_called_once()
-                self.assertEqual(len(db.listar_fotos_busca(user_id)), 1)
+        self.assertIn(
+            "Resultado da busca: Google Search API", resposta.body.decode()
+        )
+        pesquisar.assert_called_once_with(
+            "google", q="BlackDragon @user875s", gl="br", hl="pt", safe="off"
+        )
 
     async def test_consulta_de_saldo_nao_dispara_busca_paga(self):
         conta = {
@@ -561,9 +439,9 @@ class SerpApiRotaTest(unittest.IsolatedAsyncioTestCase):
         pesquisar.assert_not_called()
         self.assertIn("Atualizar saldo", corpo)
         self.assertIn("Free", corpo)
-        for endpoint in ("google_images", "google_images_light", "google_lens",
-                         "google_images_related_content"):
-            self.assertIn(f'value="{endpoint}"', corpo)
+        self.assertIn('value="google"', corpo)
+        for endpoint in ("google_images", "google_lens", "related_content"):
+            self.assertNotIn(endpoint, corpo)
         for texto in ("CAMADA DE PROVEDORES", "Privacidade e consumo de créditos",
                       "Google Cloud Vision", "Resultados validados como vazados",
                       "Termos da busca:", "Chave SerpApi configurada no servidor."):

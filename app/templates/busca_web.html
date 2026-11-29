@@ -165,7 +165,7 @@
       <p><strong>A busca por texto usa {{ vazamento_consultas|length }} consulta(s)</strong> (limite por execução: {{ busca_maxima_consultas }}), na ordem M1 → M5:</p>
       <ul>{% for plano in vazamento_consultas %}<li><strong>{{ plano.modelo }}</strong> · <code>{{ plano.consulta }}</code></li>{% endfor %}</ul>
       {% endif %}
-      <form id="endpoint-form" class="search-form" method="post" action="/buscar-vazamentos" enctype="multipart/form-data">
+      <form id="endpoint-form" class="search-form" method="post" action="/buscar-vazamentos">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
         <label class="field-label" for="vaz-provedor">Provedor</label>
@@ -173,48 +173,16 @@
           <option value="serpapi" {% if provedor_selecionado == "serpapi" %}selected{% endif %}>SerpAPI (Google)</option>
           <option value="tinyfish" {% if provedor_selecionado == "tinyfish" %}selected{% endif %} {% if not tinyfish_configurada %}disabled{% endif %}>TinyFish (web)</option>
         </select>
-        <label class="field-label" for="vaz-api">Endpoint</label>
-        <select id="vaz-api" name="api">
-          <option value="google_images_light">Google Images Light API</option>
-          <option value="google_images">Google Images API</option>
-          <option value="google_lens">Google Lens API</option>
-          <option value="google_images_related_content">Google Images Related Content API</option>
+        <label class="field-label">Endpoint</label>
+        <p><strong>Google Search API</strong> — resultados da busca na web do Google, sem consulta por imagem.</p>
+        <input type="hidden" name="api" value="google">
+        <label class="field-label" for="vaz-periodo">Período (opcional)</label>
+        <select id="vaz-periodo" name="periodo">
+          {% for chave, nome in vazamento_periodos.items() %}<option value="{{ chave }}">{{ nome }}</option>{% endfor %}
         </select>
-        <div id="endpoint-texto">
-          <label class="field-label" for="vaz-periodo">Período (opcional)</label>
-          <select id="vaz-periodo" name="periodo">
-            {% for chave, nome in vazamento_periodos.items() %}<option value="{{ chave }}">{{ nome }}</option>{% endfor %}
-          </select>
-        </div>
-        <div id="endpoint-lens" hidden>
-          {% if target_user_id == current_user.id %}
-          <p>Envie uma foto sua à SerpApi. A foto nova será guardada no seu perfil.</p>
-          {% if fotos %}
-          <label class="field-label" for="lens-photo">Foto já salva</label>
-          <select id="lens-photo" name="foto_id">
-            <option value="">Selecione uma foto salva</option>
-            {% for foto in fotos %}<option value="{{ foto.id }}">{{ foto.nome_original }} — {{ foto.created_at }}</option>{% endfor %}
-          </select>
-          {% endif %}
-          <label class="field-label" for="lens-new-photo">Ou envie uma foto nova</label>
-          <input id="lens-new-photo" type="file" name="image_file" accept="image/jpeg,image/png,image/webp">
-          {% else %}
-          <p>A busca visual com foto fica disponível apenas para o próprio usuário.</p>
-          {% endif %}
-        </div>
-        <div id="endpoint-related" hidden>
-          {% if related_options %}
-          <label class="field-label" for="related-content-id">Resultado da Google Images</label>
-          <select id="related-content-id" name="related_content_id">
-            {% for option in related_options %}<option value="{{ option.id }}">{{ option.title }}</option>{% endfor %}
-          </select>
-          {% else %}
-          <p>Execute uma busca Google Images para carregar opções de conteúdo relacionado.</p>
-          {% endif %}
-        </div>
         <label class="consent-control">
           <input type="checkbox" name="consentimento" value="on" required>
-          <span>Autorizo o envio da consulta ou da minha foto à SerpApi.</span>
+          <span>Autorizo o envio da consulta ao provedor escolhido.</span>
         </label>
         <button id="endpoint-submit" type="submit" {% if not perfil_busca_completo or not vazamento_consultas %}disabled{% endif %}>Buscar vazamentos{% if vazamento_consultas %} ({{ vazamento_consultas|length }} consultas){% endif %}</button>
         {% if vazamento_consultas %}<p class="account-usage-note">Esta execução gasta {{ vazamento_consultas|length }} consulta(s) do provedor de busca.</p>{% endif %}
@@ -242,48 +210,30 @@
   {% endif %}
 </section>
 <script>
-  const endpoint = document.getElementById("vaz-api");
   const provedor = document.getElementById("vaz-provedor");
-  const formEndpoint = document.getElementById("endpoint-form");
   const botaoBusca = document.getElementById("endpoint-submit");
   const avisoBusca = document.getElementById("endpoint-aviso");
-  function atualizarEndpoint() {
+  function atualizarFormulario() {
     const tinyfish = provedor.value === "tinyfish";
-    const texto = endpoint.value === "google_images" || endpoint.value === "google_images_light";
-    const lens = endpoint.value === "google_lens";
-    document.getElementById("endpoint-texto").hidden = tinyfish ? false : !texto;
-    document.getElementById("endpoint-lens").hidden = tinyfish || !lens;
-    document.getElementById("endpoint-related").hidden = tinyfish || texto || lens;
-    endpoint.disabled = tinyfish;
-    formEndpoint.action = "/buscar-vazamentos";
     botaoBusca.disabled = tinyfish
       ? {{ (not perfil_busca_completo or not vazamento_consultas or not tinyfish_configurada)|tojson }}
-      : texto
-      ? {{ (not perfil_busca_completo or not vazamento_consultas)|tojson }}
-      : lens ? {{ (not perfil_busca_completo or target_user_id != current_user.id)|tojson }}
-      : {{ (not perfil_busca_completo or not related_options)|tojson }};
-    // Nunca deixar um botao desabilitado sem dizer o motivo: era o que fazia o
-    // clique em "Buscar vazamentos" parecer nao fazer nada.
+      : {{ (not perfil_busca_completo or not vazamento_consultas)|tojson }};
+    // Nunca deixar um botao desabilitado sem dizer o motivo.
     let motivo = "";
     if (botaoBusca.disabled) {
       if ({{ (not perfil_busca_completo)|tojson }}) {
         motivo = "Complete o nome público e a arroba no perfil de busca para liberar a busca.";
       } else if (tinyfish && {{ (not tinyfish_configurada)|tojson }}) {
         motivo = "TinyFish indisponível: configure TINYFISH_API_KEY no servidor.";
-      } else if (lens && {{ (target_user_id != current_user.id)|tojson }}) {
-        motivo = "A busca com foto fica disponível apenas para o próprio usuário.";
-      } else if (!lens && {{ (not vazamento_consultas and not related_options)|tojson }}) {
-        motivo = "Cadastre ao menos um termo ou site para pesquisar.";
       } else {
-        motivo = "Faltam informações para este endpoint. Revise as opções acima.";
+        motivo = "Cadastre ao menos um termo ou site para pesquisar.";
       }
     }
     avisoBusca.textContent = motivo;
     avisoBusca.hidden = !motivo;
   }
-  endpoint.addEventListener("change", atualizarEndpoint);
-  provedor.addEventListener("change", atualizarEndpoint);
-  atualizarEndpoint();
+  provedor.addEventListener("change", atualizarFormulario);
+  atualizarFormulario();
 </script>
 {% if vazamento_status and vazamento_status.estado == "rodando" %}
 <script>setTimeout(function () { window.location.href = "/busca-web?target_user_id={{ target_user_id }}#busca-vazamentos"; }, 10000);</script>

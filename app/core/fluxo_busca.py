@@ -135,7 +135,7 @@ def executar(
     termos,
     sites,
     limite: int | None = None,
-    engine: str = "google_images_light",
+    engine: str = "google",
     parametros: dict | None = None,
     consultas=None,
     execucao_id: int | None = None,
