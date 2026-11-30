@@ -4795,7 +4795,7 @@ def _criar_triggers_auditoria():
                 CREATE TRIGGER auditoria_evento_sem_update
                 BEFORE UPDATE ON auditoria_evento
                 FOR EACH ROW
-                WHEN NOT (OLD.actor_user_id IS NOT NULL AND NEW.actor_user_id IS NULL)
+                WHEN (OLD.actor_user_id IS NULL OR NEW.actor_user_id IS NOT NULL)
                 EXECUTE FUNCTION auditoria_evento_append_only()
                 """
             )
@@ -4814,7 +4814,7 @@ def _criar_triggers_auditoria():
             CREATE TRIGGER auditoria_evento_sem_update
             BEFORE UPDATE ON auditoria_evento
             FOR EACH ROW
-            WHEN NOT (OLD.actor_user_id IS NOT NULL AND NEW.actor_user_id IS NULL)
+            WHEN (OLD.actor_user_id IS NULL OR NEW.actor_user_id IS NOT NULL)
             BEGIN
                 SELECT RAISE(ABORT, 'auditoria_evento e append-only');
             END
