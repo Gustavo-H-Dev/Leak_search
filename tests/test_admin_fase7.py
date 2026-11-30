@@ -254,7 +254,9 @@ def test_exclusao_de_conta_apaga_dados_e_anonimiza_auditoria(ambiente):
     assert eventos
     assert eventos[0]["actor_user_id"] is None
     assert eventos[0]["actor_label"] == ""
-    assert eventos[0]["alvo_id"] == ""
+    # Fase R: a trilha e append-only. O vinculo do ator some, mas o alvo do
+    # evento continua registrado (nada de reescrever a historia).
+    assert eventos[0]["alvo_id"] == str(cliente_id)
 
     # A sessao antiga nao volta a autenticar.
     assert cliente.get("/configuracoes/conta", follow_redirects=False).status_code == 303
@@ -353,18 +355,23 @@ def test_modelo_de_texto_editavel_e_restauravel(ambiente):
     assert "MODELO-FASE7" not in remocao.carregar_modelo("pt")
 
 
-def test_purga_respeita_retencao_de_doze_meses(ambiente):
+def test_auditoria_e_append_only_e_a_purga_nao_apaga(ambiente):
     db.registrar_auditoria("exportacao", detalhe="evento antigo")
-    antigo = (datetime.now(timezone.utc) - timedelta(days=400)).isoformat()
-    with db.conexao() as conn:
-        conn.execute(
-            "UPDATE auditoria_evento SET criado_em = ? WHERE detalhe = 'evento antigo'",
-            (antigo,),
-        )
-    assert db.purgar_auditoria() == 1
-    assert all(
-        evento["detalhe"] != "evento antigo" for evento in db.listar_auditoria(20)
-    )
+    # Nem a purga, nem um UPDATE direto, nem um DELETE tocam a trilha.
+    assert db.purgar_auditoria() == 0
+    with pytest.raises(Exception):
+        with db.conexao() as conn:
+            conn.execute(
+                "UPDATE auditoria_evento SET detalhe = 'alterado'"
+                " WHERE detalhe = 'evento antigo'"
+            )
+    with pytest.raises(Exception):
+        with db.conexao() as conn:
+            conn.execute("DELETE FROM auditoria_evento")
+    assert [
+        evento for evento in db.listar_auditoria(20)
+        if evento["detalhe"] == "evento antigo"
+    ]
 
 
 def test_cabecalhos_de_seguranca_e_sessao():

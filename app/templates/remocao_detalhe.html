@@ -276,6 +276,31 @@
 
     <p class="ds-alerta ds-alerta--erro" role="note">{{ aviso_repasse }}</p>
 
+    <div class="rounded-xl border border-borda p-3 mt-2">
+      <p class="ds-lista__titulo">Representação</p>
+      {% if representacao_painel.ativa %}
+      <p class="ds-lista__texto">
+        Autorização ativa para {{ representacao_painel.escopos|length }} escopo(s).
+        O operador só registra envio dentro desses escopos e com a mídia marcada
+        “é meu”.
+        {% if operadores_criadora %}
+        Operador(es):
+        {% for operador in operadores_criadora %}{{ operador.public_name or operador.username }}{% if not loop.last %}, {% endif %}{% endfor %}.
+        {% endif %}
+      </p>
+      {% else %}
+      <p class="ds-lista__texto">
+        {{ representacao_painel.mensagem }}
+        {% if current_user.role != "operador" %}
+        <a class="text-primaria-clara" href="/autorizacao">Ver autorização</a>.
+        {% endif %}
+      </p>
+      {% endif %}
+      {% if current_user.role == "operador" %}
+      <a class="ds-btn ds-btn--fantasma ds-btn--pequeno mt-2" href="/operador?criadora_id={{ target_user_id }}">Abrir no console do operador</a>
+      {% endif %}
+    </div>
+
     {% if resumo_dominio %}
     <p class="ds-dica mt-2">
       Este domínio: {{ resumo_dominio.enviadas }} aviso(s) enviado(s),

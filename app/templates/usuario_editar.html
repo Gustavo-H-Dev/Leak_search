@@ -16,11 +16,13 @@
     <input id="nome-publico" name="nome_publico" value="{{ usuario.public_name or '' }}" maxlength="80" required>
     <label class="field-label" for="arroba">Instagram (@)</label>
     <input id="arroba" name="arroba" value="{{ usuario.public_handle or '' }}" maxlength="31" required>
-    <input type="hidden" name="role" value="cliente">
-    <label class="consent-control">
-      <input type="checkbox" name="role" value="admin" {% if usuario.role == "admin" %}checked{% endif %}>
-      <span>Administrador</span>
-    </label>
+    <label class="field-label" for="role">Papel</label>
+    <select id="role" name="role">
+      <option value="cliente"{% if usuario.role == "cliente" %} selected{% endif %}>Cliente (criadora)</option>
+      <option value="operador"{% if usuario.role == "operador" %} selected{% endif %}>Operador de representação</option>
+      <option value="admin"{% if usuario.role == "admin" %} selected{% endif %}>Administrador</option>
+    </select>
+    <p>O operador só vê e age nas criadoras atribuídas a ele, em <a href="/admin/atribuicoes">Atribuições</a>.</p>
     <label class="field-label" for="plano">Plano</label>
     <select id="plano" name="plano">
       {% for plano in planos %}

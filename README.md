@@ -418,6 +418,68 @@ extensão no PostgreSQL.
 
 Testes da fase: `python -m pytest tests/test_reupload.py`.
 
+### Representação da criadora (fase R)
+
+A criadora continua dona da palavra final. Ela cadastra os perfis, assina o
+contrato de representação e decide “é meu / não é / não sei”. O operador faz o
+resto **em nome dela**, dentro do que a autorização cobre, e tudo fica
+registrado.
+
+- **Papéis**: `admin`, `operador` e `cliente` (a criadora). O admin define o
+  papel em `/usuarios` e atribui operador ↔ criadora em `/admin/atribuicoes`.
+  O operador só vê e age nas criadoras atribuídas; a criadora só vê o dela.
+- **Contrato**: `/autorizacao` cria a autorização com escopos, perfis, modos de
+  aprovação, versão e referência. O PDF assinado vai para a pasta privada
+  (`CONTRATOS_DIR`, fora de `/static`) e só é baixado por rota autenticada. O
+  app não escreve texto jurídico nem integra assinatura eletrônica.
+- **Aviso de ciência**: antes de ativar, a criadora marca que sabe que os avisos
+  levam o nome dela e podem ser repassados ao operador do site e a terceiros.
+- **Escopos**: monitoramento, avisos ao site e à hospedagem, perfis falsos,
+  desindexação (Google/Bing), denúncias (redes/Telegram), ações de domínio,
+  envio em nome da empresa do operador e contato com advogado/terceiros.
+- **Modos por escopo**: baixo impacto começa `automatico_no_escopo`; médio,
+  `aprovar_lote`; maior impacto (domínio, empresa do operador, advogado,
+  terceiros), `aprovar_cada_item`. Tudo editável por escopo.
+- **Trava de envio**: o operador só registra envio com autorização `ativa` na
+  vigência, escopo que cobre a camada, ao menos um perfil ativo coberto (e o
+  perfil da ação, quando houver) e a mídia marcada “é meu”. As ações de maior
+  impacto ficam retidas até a aprovação explícita da criadora em “Precisa de
+  você”. A própria criadora continua podendo registrar o envio que ela mesma
+  fez; a trava vale para o envio em nome dela.
+- **Registro do envio**: cada envio grava ator (operador), `em_nome_de`,
+  `autorizacao_id`, versão do contrato, camada, canal e resultado, na ação e na
+  auditoria.
+- **Suspender/revogar**: em um toque, com motivo opcional. O efeito é imediato,
+  a fila ainda não enviada vira `nao_aplicavel`, o histórico fica e o operador
+  recebe um aviso. Revogada não volta atrás.
+- **Pedir ação**: em qualquer item, a criadora registra um pedido avulso com
+  data e autor. Não vira autorização permanente. O operador responde no
+  console.
+- **“Não sei”**: a decisão continua da criadora; o operador pode pré-triar e
+  sugerir, nunca decidir. O item fica na fila com o histórico e a pergunta
+  aparece no console.
+- **Precisa de você**: caixa curta com confirmar perfis, decidir mídia, aprovar
+  ações de maior impacto e responder o operador.
+- **Lembrete de perfis**: padrão de 30 dias (`LEMBRETE_PERFIS_DIAS` ou
+  `lembrete_perfis_dias` em `app_settings`). A criadora confirma; sem
+  confirmação o operador é avisado, nada é bloqueado. A conferência manual do
+  operador grava data, como e quem — não existe código na bio.
+- **Transparência**: `/linha-do-tempo` mostra o que foi feito, quando, para quem
+  e o resultado; contadores de encontrados, em andamento, removidos e
+  reaparecidos; a autorização tem sua própria linha do tempo e exportação CSV só
+  de metadados.
+- **Auditoria append-only**: `auditoria_evento` não aceita UPDATE nem DELETE
+  (gatilho no banco). A rotina de boot só limpa tentativas de login antigas. A
+  única alteração aceita é anonimizar o vínculo do ator na exclusão de conta
+  (D52), preservando ação, data e alvo.
+- **Retenção**: ativo + 12 meses (`RETENCAO_CONTRATO_MESES`). Antes de apagar o
+  PDF, o app exporta os metadados para `CONTRATOS_DIR/exportacoes`; a trilha
+  continua.
+
+Fora da fase: cobrança, texto jurídico, envio automático, assinatura eletrônica
+integrada e comparação de imagem. O app continua sem abrir o site infrator,
+sem baixar mídia e sem mandar nada sozinho.
+
 ### Domínios suspeitos (revisão humana)
 
 A lista de domínios usada pela pontuação e pelas consultas M2 fica na tabela

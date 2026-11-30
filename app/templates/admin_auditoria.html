@@ -10,8 +10,9 @@
     </h1>
     <p class="ds-card__texto">
       Quem fez o quê em verificação, exportação, exclusão, domínios, contatos e
-      modelos. A trilha não guarda senha, token nem trecho de site. Eventos com
-      mais de {{ retencao_dias }} dias são apagados automaticamente.
+      modelos, inclusive o que foi feito em nome da criadora. A trilha não guarda
+      senha, token nem trecho de site. Ela é append-only: nenhum evento pode ser
+      editado ou apagado, nem pela administração.
     </p>
   </header>
 
@@ -30,13 +31,10 @@
       </div>
       <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Filtrar</button>
     </form>
-    <form method="post" action="/admin/auditoria/purgar">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno"
-              onclick="return confirm('Apagar agora a auditoria mais antiga que o prazo de retenção?');">
-        Purgar antigos
-      </button>
-    </form>
+    <p class="ds-dica">
+      A trilha é permanente. A rotina só limpa tentativas de login antigas
+      ({{ retencao_dias }} dias).
+    </p>
   </div>
 
   <section class="ds-card" aria-labelledby="eventos">

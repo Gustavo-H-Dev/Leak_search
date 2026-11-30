@@ -1,0 +1,63 @@
+{# Fase R: lembrete de perfis e conferência manual do operador.
+   Espera `representacao`, `perfis_para_confirmar`, `lembrete_dias` e `operadores`. #}
+<section class="ds-card" aria-labelledby="conferencia-perfis">
+  <header class="ds-card__cabecalho">
+    <div>
+      <h2 class="ds-card__titulo" id="conferencia-perfis">Conferência dos perfis</h2>
+      <p class="ds-card__texto">
+        O contrato vale para os perfis acima. Você confirma que são seus a cada
+        {{ lembrete_dias }} dias; sem confirmação o operador é avisado, mas nada
+        é bloqueado.
+      </p>
+    </div>
+  </header>
+
+  {% if perfis_para_confirmar %}
+  <p class="ds-alerta" role="status">
+    {{ perfis_para_confirmar|length }} perfil(is) esperando a sua confirmação.
+  </p>
+  {% else %}
+  <p class="ds-dica">Perfis confirmados dentro do prazo.</p>
+  {% endif %}
+
+  <ul class="ds-lista">
+    {% for perfil in estado.perfis %}
+    <li class="ds-lista__item">
+      <div>
+        <p class="ds-lista__titulo">@{{ perfil.arroba }}</p>
+        <p class="ds-lista__texto">
+          {% if perfil.confirmado_pela_criadora_em %}
+          Você confirmou em {{ perfil.confirmado_pela_criadora_em[:10] }}{% if perfil.proximo_lembrete_em %}
+          · próximo lembrete {{ perfil.proximo_lembrete_em[:10] }}{% endif %}
+          {% else %}Ainda não confirmado por você{% endif %}
+        </p>
+        <p class="ds-dica">
+          {% if perfil.conferido_em %}
+          Conferido pelo operador em {{ perfil.conferido_em[:10] }}
+          ({{ perfil.conferido_como or "manual" }}{% if perfil.conferido_por %}, por {{ perfil.conferido_por }}{% endif %}).
+          {% else %}Sem conferência manual do operador.{% endif %}
+        </p>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+
+  {% if estado.perfis %}
+  <form method="post" action="/perfis/confirmar" class="mt-3">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="ds-btn ds-btn--primario ds-btn--pequeno">Confirmo que estes perfis são meus</button>
+  </form>
+  {% endif %}
+
+  <p class="ds-dica mt-3">
+    {% if representacao.ativa %}
+    Autorização ativa para {{ representacao.escopos|length }} escopo(s).
+    {% else %}
+    {{ representacao.mensagem }}
+    <a class="text-primaria-clara" href="/autorizacao">Autorizar representação</a>.
+    {% endif %}
+    {% if operadores %}
+    Operador(es): {% for operador in operadores %}{{ operador.public_name or operador.username }}{% if not loop.last %}, {% endif %}{% endfor %}.
+    {% endif %}
+  </p>
+</section>

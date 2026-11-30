@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+{% block titulo %}Console do operador{% endblock %}
+{% block conteudo %}
+<div class="mx-auto grid w-full max-w-5xl gap-5 py-2">
+
+  <header>
+    <span class="ds-eyebrow">Representação</span>
+    <h1 class="mt-2 mb-1 text-[clamp(1.6rem,5vw,2.25rem)] font-bold leading-tight tracking-tight text-texto">
+      Console do operador
+    </h1>
+    <p class="ds-card__texto">
+      Fila por criadora e prazo. Cada envio só é registrado com autorização
+      ativa, escopo que cobre a ação, perfil coberto e mídia marcada “é meu”.
+      O app não envia nada sozinho.
+    </p>
+  </header>
+
+  {% if erro %}<p class="ds-alerta ds-alerta--erro" role="alert">{{ erro }}</p>{% endif %}
+  {% if mensagem %}<p class="ds-alerta ds-alerta--sucesso" role="status">{{ mensagem }}</p>{% endif %}
+
+  <section class="ds-card" aria-labelledby="indicadores">
+    <h2 class="ds-card__titulo" id="indicadores">Indicadores</h2>
+    <div class="grid gap-3 sm:grid-cols-3">
+      <p class="ds-lista__titulo">{{ indicadores.a_enviar }} a enviar</p>
+      <p class="ds-lista__titulo">{{ indicadores.vencendo }} vencendo</p>
+      <p class="ds-lista__titulo">{{ indicadores.aguardando_criadora }} aguardando a criadora</p>
+      <p class="ds-lista__titulo">{{ indicadores.sem_autorizacao }} bloqueados por falta de autorização</p>
+      <p class="ds-lista__titulo">{{ indicadores.autorizacoes_perto_do_fim }} autorização(ões) perto de vencer</p>
+      <p class="ds-lista__titulo">{{ indicadores.fila }} na fila</p>
+    </div>
+  </section>
+
+  {% if notificacoes %}
+  <section class="ds-card" aria-labelledby="avisos-operador">
+    <h2 class="ds-card__titulo" id="avisos-operador">Avisos</h2>
+    <ul class="ds-lista">
+      {% for aviso in notificacoes %}
+      <li class="ds-lista__item">
+        <div>
+          <p class="ds-lista__titulo">{{ aviso.tipo }}</p>
+          <p class="ds-lista__texto">{{ aviso.mensagem }}</p>
+          <p class="ds-dica">{{ aviso.criado_em[:16]|replace("T", " ") }}</p>
+        </div>
+        <form method="post" action="/operador/notificacoes/{{ aviso.id }}/ler">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">Marcar lido</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  {% if pedidos %}
+  <section class="ds-card" aria-labelledby="pedidos-abertos">
+    <h2 class="ds-card__titulo" id="pedidos-abertos">Pedidos abertos das criadoras</h2>
+    <ul class="ds-lista">
+      {% for pedido in pedidos %}
+      <li class="ds-lista__item">
+        <div class="min-w-0">
+          <p class="ds-lista__titulo">#{{ pedido.id }} · criadora {{ pedido.criadora_id }}</p>
+          <p class="ds-lista__texto">{{ pedido.descricao }}</p>
+          <p class="ds-dica">{{ pedido.criado_em[:16]|replace("T", " ") }} · por {{ pedido.criado_por_nome or "criadora" }}</p>
+        </div>
+        <form method="post" action="/pedido-acao/{{ pedido.id }}/responder" class="grid gap-2">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input class="ds-input" name="resposta" maxlength="2000" placeholder="Resposta">
+          <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Responder</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  <form method="get" action="/operador" class="flex flex-wrap items-end gap-2">
+    <div class="ds-campo">
+      <label class="ds-rotulo" for="filtro-criadora">Criadora</label>
+      <select class="ds-input" id="filtro-criadora" name="criadora_id">
+        <option value="0">Todas as atribuídas</option>
+        {% for criadora in criadoras %}
+        <option value="{{ criadora.id }}"{% if criadora.id == criadora_id %} selected{% endif %}>{{ criadora.public_name or criadora.username }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">Filtrar</button>
+  </form>
+
+  <section class="ds-card" aria-labelledby="fila">
+    <header class="ds-card__cabecalho">
+      <div>
+        <h2 class="ds-card__titulo" id="fila">Fila</h2>
+        <p class="ds-card__texto">Vencendo, aguardando a criadora e bloqueado por falta de autorização aparecem primeiro.</p>
+      </div>
+    </header>
+
+    {% if linhas %}
+    <ul class="ds-lista">
+      {% for linha in linhas %}
+      <li class="ds-lista__item" id="acao-{{ linha.id }}">
+        <div class="min-w-0">
+          <p class="ds-lista__titulo">
+            {{ linha.criadora_nome }} · {{ linha.camada }} · {{ status_escada.get(linha.status, linha.status) }}
+            {% if linha.aprovacao_status == "pendente" %}
+            <span class="ds-badge ds-badge--alerta">Aguardando a criadora</span>
+            {% elif linha.aprovacao_status == "aprovada" %}
+            <span class="ds-badge ds-badge--sucesso">Aprovada</span>
+            {% elif linha.aprovacao_status == "automatica" %}
+            <span class="ds-badge ds-badge--info">Automática no escopo</span>
+            {% elif linha.aprovacao_status == "bloqueado" %}
+            <span class="ds-badge ds-badge--perigo">Bloqueada</span>
+            {% endif %}
+          </p>
+          <p class="ds-lista__texto break-all">
+            Destino: {{ linha.destino or "a definir" }} · canal {{ linha.canal }}
+            {% if linha.proximo_passo_em %} · prazo {{ linha.proximo_passo_em[:10] }}{% endif %}
+            {% if linha.autorizacao_id %} · autorização {{ linha.autorizacao_id }} ({{ linha.autorizacao_versao or "sem versão" }}){% endif %}
+          </p>
+          {% if linha.avaliacao.ok %}
+          <p class="ds-dica">
+            Escopo {{ escopos_rotulos.get(linha.avaliacao.escopo, linha.avaliacao.escopo) }} ·
+            modo {{ linha.avaliacao.modo }}
+            {% if not linha.avaliacao.midias_confirmadas %} · mídia não confirmada{% endif %}
+          </p>
+          {% else %}
+          <p class="ds-alerta ds-alerta--erro" role="note">
+            Travada: {{ linha.avaliacao.mensagem }}
+          </p>
+          {% endif %}
+        </div>
+
+        <div class="grid shrink-0 gap-2">
+          {% if linha.status == "a_enviar" and linha.avaliacao.ok and (not linha.avaliacao.exige_aprovacao or linha.aprovacao_status == "aprovada") %}
+          <form method="post" action="/operador/acao/{{ linha.id }}/enviar" class="grid gap-2">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <select class="ds-input" name="resultado" aria-label="Resultado do envio">
+              <option value="enviado">Enviado</option>
+              <option value="aguardando">Enviado, aguardando resposta</option>
+              <option value="recusado">Recusado</option>
+              <option value="removido">Já removido</option>
+            </select>
+            <input class="ds-input" name="nota" maxlength="500" placeholder="Anotação (opcional)">
+            <button type="submit" class="ds-btn ds-btn--primario ds-btn--pequeno">Registrar envio em nome dela</button>
+          </form>
+          {% elif linha.status == "a_enviar" and linha.avaliacao.exige_aprovacao and linha.aprovacao_status != "aprovada" %}
+          <p class="ds-dica">Aguardando aprovação da criadora em “Precisa de você”.</p>
+          {% endif %}
+          <a class="ds-btn ds-btn--fantasma ds-btn--pequeno"
+             href="/remocao/{{ linha.pedido_id }}?target_user_id={{ linha.criadora_id }}&degrau={{ linha.id }}#texto-degrau">Ver texto</a>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="ds-dica">Nada na fila com os filtros atuais.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

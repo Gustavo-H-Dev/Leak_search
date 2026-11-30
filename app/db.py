@@ -104,6 +104,8 @@ def iniciar_banco():
         _migrar_plano_usuario()
         _migrar_escada_declaracao()
         _migrar_reupload()
+        _criar_tabelas_fase_r()
+        _migrar_fase_r()
         _semear_planos()
         purgar_auditoria()
         try:
@@ -487,6 +489,78 @@ def iniciar_banco():
             );
             CREATE INDEX IF NOT EXISTS agendamento_busca_proxima
             ON agendamento_busca (ativo, proxima_em);
+            CREATE TABLE IF NOT EXISTS atribuicao (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                operador_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                criadora_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (operador_id, criadora_id)
+            );
+            CREATE TABLE IF NOT EXISTS autorizacao (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                criadora_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                escopo TEXT NOT NULL DEFAULT '[]',
+                perfis TEXT NOT NULL DEFAULT '[]',
+                modos TEXT NOT NULL DEFAULT '{}',
+                inicio TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                fim TEXT,
+                status TEXT NOT NULL DEFAULT 'pendente',
+                contrato_versao TEXT NOT NULL DEFAULT '',
+                contrato_referencia TEXT NOT NULL DEFAULT '',
+                contrato_arquivo TEXT NOT NULL DEFAULT '',
+                contrato_nome TEXT NOT NULL DEFAULT '',
+                contrato_anexado_em TEXT,
+                exportado_em TEXT,
+                contrato_excluido_em TEXT,
+                assinada_em TEXT,
+                metodo_assinatura TEXT NOT NULL DEFAULT '',
+                revogada_em TEXT,
+                motivo TEXT NOT NULL DEFAULT '',
+                criado_por INTEGER REFERENCES users(id) ON DELETE SET NULL,
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS autorizacao_criadora
+            ON autorizacao (criadora_id, status);
+            CREATE TABLE IF NOT EXISTS autorizacao_evento (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                autorizacao_id INTEGER NOT NULL REFERENCES autorizacao(id) ON DELETE CASCADE,
+                criadora_id INTEGER NOT NULL,
+                ator_id INTEGER,
+                ator_label TEXT NOT NULL DEFAULT '',
+                em_nome_de INTEGER,
+                tipo TEXT NOT NULL,
+                detalhe TEXT NOT NULL DEFAULT '',
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS autorizacao_evento_autorizacao
+            ON autorizacao_evento (autorizacao_id, criado_em);
+            CREATE TABLE IF NOT EXISTS pedido_acao (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                criadora_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                criado_por INTEGER REFERENCES users(id) ON DELETE SET NULL,
+                origem TEXT NOT NULL DEFAULT 'criadora',
+                alvo_tipo TEXT NOT NULL DEFAULT '',
+                alvo_id TEXT NOT NULL DEFAULT '',
+                descricao TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'aberto',
+                resposta TEXT NOT NULL DEFAULT '',
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS pedido_acao_criadora
+            ON pedido_acao (criadora_id, status);
+            CREATE TABLE IF NOT EXISTS notificacao_operador (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                operador_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                criadora_id INTEGER,
+                tipo TEXT NOT NULL,
+                mensagem TEXT NOT NULL DEFAULT '',
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                lido_em TEXT
+            );
+            CREATE INDEX IF NOT EXISTS notificacao_operador_pendente
+            ON notificacao_operador (operador_id, lido_em);
             CREATE TABLE IF NOT EXISTS arroba_descoberto (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 criadora_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -515,6 +589,8 @@ def iniciar_banco():
     _migrar_candidatos_revisao()
     _migrar_plano_usuario()
     _migrar_reupload()
+    _criar_tabelas_fase_r()
+    _migrar_fase_r()
     _semear_planos()
     _semear_dominios_iniciais()
     purgar_auditoria()
@@ -1959,8 +2035,11 @@ def listar_usuarios():
         ).fetchall()
 
 
+PAPEIS = {"admin", "cliente", "operador"}
+
+
 def atualizar_perfil_usuario(user_id, role):
-    if role not in {"admin", "cliente"}:
+    if role not in PAPEIS:
         raise ValueError("Perfil de usuário inválido.")
     with conexao() as conn:
         _bloquear_usuarios(conn)
@@ -1992,7 +2071,7 @@ def _verificar_admin_restante(conn, user_id, nova_role):
 
 def editar_usuario(user_id, username, email, public_name, public_handle, role,
                    password_hash=None):
-    if role not in {"admin", "cliente"}:
+    if role not in PAPEIS:
         raise ValueError("Perfil de usuário inválido.")
     with conexao() as conn:
         _bloquear_usuarios(conn)
@@ -2205,7 +2284,9 @@ def limite_perfis_monitorados(user_id=None) -> int:
 
 def listar_perfis_monitorados(criadora_id, status=None):
     sql = (
-        "SELECT id, criadora_id, plataforma, arroba, status, criado_em"
+        "SELECT id, criadora_id, plataforma, arroba, status, criado_em,"
+        " conferido_em, conferido_por, conferido_como,"
+        " confirmado_pela_criadora_em, proximo_lembrete_em"
         " FROM perfil_monitorado WHERE criadora_id = ?"
     )
     parametros = [criadora_id]
@@ -2221,7 +2302,9 @@ def obter_perfil_monitorado(perfil_id, criadora_id):
     with conexao() as conn:
         return conn.execute(
             """
-            SELECT id, criadora_id, plataforma, arroba, status
+            SELECT id, criadora_id, plataforma, arroba, status, conferido_em,
+                   conferido_por, conferido_como,
+                   confirmado_pela_criadora_em, proximo_lembrete_em
             FROM perfil_monitorado
             WHERE id = ? AND criadora_id = ?
             """,
@@ -4533,6 +4616,222 @@ def _migrar_plano_usuario():
                 )
 
 
+def _criar_tabelas_fase_r():
+    """Tabelas da Fase R (representacao) em bancos que ja existiam."""
+    id_pk = "BIGSERIAL PRIMARY KEY" if usando_postgresql() else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    ref_operador = (
+        "BIGINT REFERENCES users(id) ON DELETE SET NULL"
+        if usando_postgresql()
+        else "INTEGER REFERENCES users(id) ON DELETE SET NULL"
+    )
+    ref_criadora = (
+        "BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE"
+        if usando_postgresql()
+        else "INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE"
+    )
+    comandos = (
+        f"""
+        CREATE TABLE IF NOT EXISTS atribuicao (
+            id {id_pk},
+            operador_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            criadora_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (operador_id, criadora_id)
+        )
+        """,
+        f"""
+        CREATE TABLE IF NOT EXISTS autorizacao (
+            id {id_pk},
+            criadora_id {ref_criadora},
+            escopo TEXT NOT NULL DEFAULT '[]',
+            perfis TEXT NOT NULL DEFAULT '[]',
+            modos TEXT NOT NULL DEFAULT '{{}}',
+            inicio TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            fim TEXT,
+            status TEXT NOT NULL DEFAULT 'pendente',
+            contrato_versao TEXT NOT NULL DEFAULT '',
+            contrato_referencia TEXT NOT NULL DEFAULT '',
+            contrato_arquivo TEXT NOT NULL DEFAULT '',
+            contrato_nome TEXT NOT NULL DEFAULT '',
+            contrato_anexado_em TEXT,
+            exportado_em TEXT,
+            contrato_excluido_em TEXT,
+            assinada_em TEXT,
+            metodo_assinatura TEXT NOT NULL DEFAULT '',
+            revogada_em TEXT,
+            motivo TEXT NOT NULL DEFAULT '',
+            criado_por {ref_operador},
+            criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS autorizacao_criadora"
+        " ON autorizacao (criadora_id, status)",
+        f"""
+        CREATE TABLE IF NOT EXISTS autorizacao_evento (
+            id {id_pk},
+            autorizacao_id BIGINT NOT NULL REFERENCES autorizacao(id) ON DELETE CASCADE,
+            criadora_id BIGINT NOT NULL,
+            ator_id BIGINT,
+            ator_label TEXT NOT NULL DEFAULT '',
+            em_nome_de BIGINT,
+            tipo TEXT NOT NULL,
+            detalhe TEXT NOT NULL DEFAULT '',
+            criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS autorizacao_evento_autorizacao"
+        " ON autorizacao_evento (autorizacao_id, criado_em)",
+        f"""
+        CREATE TABLE IF NOT EXISTS pedido_acao (
+            id {id_pk},
+            criadora_id {ref_criadora},
+            criado_por {ref_operador},
+            origem TEXT NOT NULL DEFAULT 'criadora',
+            alvo_tipo TEXT NOT NULL DEFAULT '',
+            alvo_id TEXT NOT NULL DEFAULT '',
+            descricao TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'aberto',
+            resposta TEXT NOT NULL DEFAULT '',
+            criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS pedido_acao_criadora"
+        " ON pedido_acao (criadora_id, status)",
+        f"""
+        CREATE TABLE IF NOT EXISTS notificacao_operador (
+            id {id_pk},
+            operador_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            criadora_id BIGINT,
+            tipo TEXT NOT NULL,
+            mensagem TEXT NOT NULL DEFAULT '',
+            criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            lido_em TEXT
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS notificacao_operador_pendente"
+        " ON notificacao_operador (operador_id, lido_em)",
+    )
+    with conexao() as conn:
+        for comando in comandos:
+            conn.execute(comando)
+
+
+def _migrar_fase_r():
+    """Colunas novas da Fase R e a trilha de auditoria append-only."""
+    colunas = {
+        "perfil_monitorado": (
+            ("conferido_em", "TEXT"),
+            ("conferido_por", "TEXT NOT NULL DEFAULT ''"),
+            ("conferido_como", "TEXT NOT NULL DEFAULT ''"),
+            ("confirmado_pela_criadora_em", "TEXT"),
+            ("proximo_lembrete_em", "TEXT"),
+        ),
+        "acao_remocao": (
+            ("autorizacao_id", "INTEGER"),
+            ("autorizacao_versao", "TEXT NOT NULL DEFAULT ''"),
+            ("em_nome_de", "INTEGER"),
+            ("aprovacao_status", "TEXT NOT NULL DEFAULT ''"),
+            ("aprovacao_modo", "TEXT NOT NULL DEFAULT ''"),
+            ("aprovado_por", "INTEGER"),
+            ("aprovado_em", "TEXT"),
+            ("enviado_por", "INTEGER"),
+        ),
+        "auditoria_evento": (
+            ("em_nome_de", "INTEGER"),
+            ("autorizacao_id", "INTEGER"),
+            ("autorizacao_versao", "TEXT NOT NULL DEFAULT ''"),
+            ("camada", "TEXT NOT NULL DEFAULT ''"),
+            ("canal", "TEXT NOT NULL DEFAULT ''"),
+            ("resultado", "TEXT NOT NULL DEFAULT ''"),
+        ),
+    }
+    with conexao() as conn:
+        for tabela, definicoes in colunas.items():
+            if usando_postgresql():
+                for nome, tipo in definicoes:
+                    conn.execute(
+                        f"ALTER TABLE {tabela} ADD COLUMN IF NOT EXISTS {nome} {tipo}"
+                    )
+                continue
+            existentes = {
+                coluna["name"]
+                for coluna in conn.execute(f"PRAGMA table_info({tabela})")
+            }
+            if not existentes:
+                continue
+            for nome, tipo in definicoes:
+                if nome not in existentes:
+                    conn.execute(f"ALTER TABLE {tabela} ADD COLUMN {nome} {tipo}")
+    _criar_triggers_auditoria()
+
+
+def _criar_triggers_auditoria():
+    """A trilha e append-only: nada de UPDATE de conteudo nem DELETE.
+
+    A unica alteracao aceita e a anonimizacao de `actor_user_id` (LGPD, D52),
+    feita quando a conta e excluida; o restante do evento fica intacto.
+    """
+    with conexao() as conn:
+        if usando_postgresql():
+            conn.execute(
+                """
+                CREATE OR REPLACE FUNCTION auditoria_evento_append_only()
+                RETURNS trigger AS $$
+                BEGIN
+                    RAISE EXCEPTION 'auditoria_evento e append-only';
+                END;
+                $$ LANGUAGE plpgsql
+                """
+            )
+            for evento in ("UPDATE", "DELETE"):
+                conn.execute(
+                    f"DROP TRIGGER IF EXISTS auditoria_evento_sem_{evento.lower()} "
+                    "ON auditoria_evento"
+                )
+            conn.execute(
+                """
+                CREATE TRIGGER auditoria_evento_sem_update
+                BEFORE UPDATE ON auditoria_evento
+                FOR EACH ROW
+                WHEN NOT (OLD.actor_user_id IS NOT NULL AND NEW.actor_user_id IS NULL)
+                EXECUTE FUNCTION auditoria_evento_append_only()
+                """
+            )
+            conn.execute(
+                """
+                CREATE TRIGGER auditoria_evento_sem_delete
+                BEFORE DELETE ON auditoria_evento
+                FOR EACH ROW
+                EXECUTE FUNCTION auditoria_evento_append_only()
+                """
+            )
+            return
+        conn.execute("DROP TRIGGER IF EXISTS auditoria_evento_sem_update")
+        conn.execute(
+            """
+            CREATE TRIGGER auditoria_evento_sem_update
+            BEFORE UPDATE ON auditoria_evento
+            FOR EACH ROW
+            WHEN NOT (OLD.actor_user_id IS NOT NULL AND NEW.actor_user_id IS NULL)
+            BEGIN
+                SELECT RAISE(ABORT, 'auditoria_evento e append-only');
+            END
+            """
+        )
+        conn.execute("DROP TRIGGER IF EXISTS auditoria_evento_sem_delete")
+        conn.execute(
+            """
+            CREATE TRIGGER auditoria_evento_sem_delete
+            BEFORE DELETE ON auditoria_evento
+            BEGIN
+                SELECT RAISE(ABORT, 'auditoria_evento e append-only');
+            END
+            """
+        )
+
+
 def _migrar_escada_declaracao():
     """Declaracao de titularidade da Fase 5C em bancos que ja existiam."""
     colunas = (
@@ -4696,9 +4995,27 @@ def _limites_do_usuario(user_id):
 
 
 def registrar_auditoria(
-    acao, actor=None, alvo_tipo="", alvo_id="", detalhe="", ip=""
+    acao,
+    actor=None,
+    alvo_tipo="",
+    alvo_id="",
+    detalhe="",
+    ip="",
+    *,
+    em_nome_de=None,
+    autorizacao_id=None,
+    autorizacao_versao="",
+    camada="",
+    canal="",
+    resultado="",
 ):
-    """Trilha de acoes sensiveis. Nunca recebe senha, token ou trecho de site."""
+    """Trilha de acoes sensiveis, append-only. Nunca recebe senha, token,
+    trecho do site ou conteudo explicito.
+
+    Toda acao feita em nome da criadora grava o ator (operador), em nome de
+    quem, a autorizacao e a versao do contrato, alem da camada, do canal e do
+    resultado.
+    """
     dados_actor = dict(actor) if actor else {}
     actor_user_id = dados_actor.get("id")
     actor_label = ""
@@ -4711,8 +5028,9 @@ def registrar_auditoria(
             """
             INSERT INTO auditoria_evento
                 (actor_user_id, actor_label, acao, alvo_tipo, alvo_id,
-                 detalhe, ip, criado_em)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                 detalhe, ip, em_nome_de, autorizacao_id, autorizacao_versao,
+                 camada, canal, resultado, criado_em)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 actor_user_id,
@@ -4722,6 +5040,12 @@ def registrar_auditoria(
                 str(alvo_id or "")[:120],
                 (detalhe or "")[:1000],
                 (ip or "")[:64],
+                em_nome_de or None,
+                autorizacao_id or None,
+                (autorizacao_versao or "")[:60],
+                (camada or "")[:40],
+                (canal or "")[:40],
+                (resultado or "")[:60],
                 _agora_utc(),
             ),
         )
@@ -4730,7 +5054,8 @@ def registrar_auditoria(
 def listar_auditoria(limite=100, acao=""):
     sql = (
         "SELECT id, actor_user_id, actor_label, acao, alvo_tipo, alvo_id,"
-        " detalhe, ip, criado_em FROM auditoria_evento"
+        " detalhe, ip, em_nome_de, autorizacao_id, autorizacao_versao,"
+        " camada, canal, resultado, criado_em FROM auditoria_evento"
     )
     parametros = []
     if acao:
@@ -4750,18 +5075,26 @@ def dias_retencao_auditoria() -> int:
 
 
 def purgar_auditoria(dias=None):
-    """Remove a trilha mais antiga que o prazo de retencao (12 meses por padrao)."""
+    """Limpa apenas tentativas de login antigas.
+
+    A trilha de auditoria e append-only (Fase R): nao existe UPDATE nem DELETE
+    em `auditoria_evento`, nem para “purgar”. A retencao de 12 meses vale para
+    o contrato assinado, nao para a trilha. A funcao continua existindo para
+    nao quebrar a rotina de boot e devolve 0.
+    """
     prazo = dias or dias_retencao_auditoria()
     corte = (datetime.now(timezone.utc) - timedelta(days=prazo)).isoformat()
     with conexao() as conn:
-        cur = conn.execute(
-            "DELETE FROM auditoria_evento WHERE criado_em < ?", (corte,)
-        )
         conn.execute("DELETE FROM login_tentativa WHERE criado_em < ?", (corte,))
-        return cur.rowcount
+    return 0
 
 
 def _anonimizar_auditoria_usuario(conn, user_id):
+    """Anonimizacao minima aceita pela trilha (LGPD, D52).
+
+    Só o vínculo do ator com a conta cai; a ação, a data e o alvo continuam na
+    trilha. O gatilho de append-only permite exatamente esta alteração.
+    """
     conn.execute(
         """
         UPDATE auditoria_evento
@@ -4769,13 +5102,6 @@ def _anonimizar_auditoria_usuario(conn, user_id):
          WHERE actor_user_id = ?
         """,
         (user_id,),
-    )
-    conn.execute(
-        """
-        UPDATE auditoria_evento SET alvo_id = ''
-         WHERE alvo_tipo = 'usuario' AND alvo_id = ?
-        """,
-        (str(user_id),),
     )
 
 
@@ -5451,7 +5777,10 @@ def obter_acao_remocao(criadora_id, acao_id):
                    contato_id, destino, canal, status, texto, anotacoes,
                    prazo_dias, enviado_em, removido_em, proximo_passo_em,
                    checagem_em, checagem_resultado, sugestao_removido,
-                   declaracao_em, declaracao_usuario, criado_em, atualizado_em
+                   declaracao_em, declaracao_usuario, autorizacao_id,
+                   autorizacao_versao, em_nome_de, aprovacao_status,
+                   aprovacao_modo, aprovado_por, aprovado_em, enviado_por,
+                   criado_em, atualizado_em
             FROM acao_remocao WHERE criadora_id = ? AND id = ?
             """,
             (criadora_id, acao_id),
@@ -5465,7 +5794,9 @@ def listar_acoes_remocao(criadora_id, pedido_id=None):
         " contato_id, destino, canal, status, texto, anotacoes, prazo_dias,"
         " enviado_em, removido_em, proximo_passo_em, checagem_em,"
         " checagem_resultado, sugestao_removido, declaracao_em,"
-        " declaracao_usuario, criado_em, atualizado_em"
+        " declaracao_usuario, autorizacao_id, autorizacao_versao,"
+        " em_nome_de, aprovacao_status, aprovacao_modo, aprovado_por,"
+        " aprovado_em, enviado_por, criado_em, atualizado_em"
         " FROM acao_remocao WHERE criadora_id = ?"
     )
     parametros = [criadora_id]
@@ -6340,3 +6671,925 @@ def registrar_confirmacao_acao(criadora_id, acao_id, no_ar, nota=""):
                 (acao_id, nota.strip()[:500], acao_id),
             )
     return cur.rowcount > 0
+
+
+# --- Fase R: representacao, autorizacao e atribuicao ------------------------
+
+
+def _json_texto(valor) -> str:
+    return json.dumps(valor if valor is not None else [], ensure_ascii=False)
+
+
+def _json_campo(valor, padrao):
+    if isinstance(valor, (list, dict)):
+        return valor
+    try:
+        dados = json.loads(valor or "")
+    except (TypeError, ValueError):
+        return padrao
+    return dados if isinstance(dados, (list, dict)) else padrao
+
+
+_AUTORIZACAO_COLUNAS = (
+    "id, criadora_id, escopo, perfis, modos, inicio, fim, status,"
+    " contrato_versao, contrato_referencia, contrato_arquivo, contrato_nome,"
+    " contrato_anexado_em, exportado_em, contrato_excluido_em, assinada_em,"
+    " metodo_assinatura, revogada_em, motivo, criado_por, criado_em,"
+    " atualizado_em"
+)
+
+
+def _autorizacao_dict(linha):
+    if linha is None:
+        return None
+    dados = dict(linha)
+    dados["escopo"] = _json_campo(dados.get("escopo"), [])
+    dados["perfis"] = _json_campo(dados.get("perfis"), [])
+    dados["modos"] = _json_campo(dados.get("modos"), {})
+    return dados
+
+
+def criar_autorizacao(
+    criadora_id,
+    escopo,
+    perfis,
+    modos,
+    contrato_versao="",
+    contrato_referencia="",
+    criado_por=None,
+    status="pendente",
+    metodo_assinatura="upload_assinado",
+    fim="",
+):
+    from app.core import representacao
+
+    escopo = representacao.normalizar_escopo(escopo)
+    perfis = representacao.normalizar_perfis(perfis)
+    modos = representacao.normalizar_modos(modos, escopo)
+    status = status if status in representacao.STATUS_AUTORIZACAO else "pendente"
+    agora = _agora_utc()
+    with conexao() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO autorizacao (
+                criadora_id, escopo, perfis, modos, inicio, fim, status,
+                contrato_versao, contrato_referencia, metodo_assinatura,
+                criado_por, criado_em, atualizado_em
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            RETURNING id
+            """,
+            (
+                criadora_id,
+                _json_texto(escopo),
+                _json_texto(perfis),
+                _json_texto(modos),
+                agora,
+                (fim or "").strip() or None,
+                status,
+                (contrato_versao or "").strip()[:40],
+                (contrato_referencia or "").strip()[:200],
+                (metodo_assinatura or "").strip()[:40],
+                criado_por,
+                agora,
+                agora,
+            ),
+        )
+        autorizacao_id = cur.fetchone()["id"]
+    registrar_evento_autorizacao(
+        autorizacao_id,
+        criadora_id,
+        "criada",
+        f"Autorização criada com {len(escopo)} escopo(s); status {status}.",
+    )
+    return autorizacao_id
+
+
+def obter_autorizacao(autorizacao_id, criadora_id=None):
+    sql = f"SELECT {_AUTORIZACAO_COLUNAS} FROM autorizacao WHERE id = ?"
+    parametros = [autorizacao_id]
+    if criadora_id:
+        sql += " AND criadora_id = ?"
+        parametros.append(criadora_id)
+    with conexao() as conn:
+        linha = conn.execute(sql, parametros).fetchone()
+    return _autorizacao_dict(linha)
+
+
+def listar_autorizacoes(criadora_id):
+    with conexao() as conn:
+        linhas = conn.execute(
+            f"SELECT {_AUTORIZACAO_COLUNAS} FROM autorizacao"
+            " WHERE criadora_id = ? ORDER BY criado_em DESC, id DESC",
+            (criadora_id,),
+        ).fetchall()
+    return [_autorizacao_dict(linha) for linha in linhas]
+
+
+def autorizacao_vigente(criadora_id, agora=None):
+    """A autorização ativa mais recente, se ainda estiver na vigência."""
+    from app.core import representacao
+
+    todas = listar_autorizacoes(criadora_id)
+    for item in todas:
+        if representacao.ativa(item, agora):
+            return item
+    return None
+
+
+def atualizar_escopo_autorizacao(
+    autorizacao_id, criadora_id, escopo, perfis, modos, ator=None, ator_label=""
+):
+    """Muda escopos, perfis e modos. Só antes de revogar; fica registrado."""
+    from app.core import representacao
+
+    atual = obter_autorizacao(autorizacao_id, criadora_id)
+    if atual is None:
+        return None
+    if atual["status"] == "revogada":
+        raise ValueError("Autorização revogada não pode ser alterada.")
+    escopo = representacao.normalizar_escopo(escopo)
+    perfis = representacao.normalizar_perfis(perfis)
+    modos = representacao.normalizar_modos(modos, escopo)
+    with conexao() as conn:
+        conn.execute(
+            """
+            UPDATE autorizacao SET escopo = ?, perfis = ?, modos = ?,
+                atualizado_em = ?
+            WHERE id = ? AND criadora_id = ?
+            """,
+            (
+                _json_texto(escopo),
+                _json_texto(perfis),
+                _json_texto(modos),
+                _agora_utc(),
+                autorizacao_id,
+                criadora_id,
+            ),
+        )
+    registrar_evento_autorizacao(
+        autorizacao_id,
+        criadora_id,
+        "escopo",
+        f"Escopos ligados: {', '.join(escopo) or 'nenhum'}; "
+        f"perfis cobertos: {', '.join(str(item) for item in perfis) or 'nenhum'}.",
+        ator=ator,
+        ator_label=ator_label,
+    )
+    return obter_autorizacao(autorizacao_id, criadora_id)
+
+
+def assinar_autorizacao(
+    autorizacao_id,
+    criadora_id,
+    metodo_assinatura,
+    contrato_versao="",
+    contrato_referencia="",
+    ator=None,
+    ator_label="",
+):
+    agora = _agora_utc()
+    with conexao() as conn:
+        cur = conn.execute(
+            """
+            UPDATE autorizacao SET status = 'ativa', assinada_em = ?,
+                inicio = ?, metodo_assinatura = ?,
+                contrato_versao = COALESCE(NULLIF(?, ''), contrato_versao),
+                contrato_referencia = COALESCE(NULLIF(?, ''), contrato_referencia),
+                atualizado_em = ?
+            WHERE id = ? AND criadora_id = ? AND status = 'pendente'
+            """,
+            (
+                agora,
+                agora,
+                (metodo_assinatura or "upload_assinado")[:40],
+                (contrato_versao or "").strip()[:40],
+                (contrato_referencia or "").strip()[:200],
+                agora,
+                autorizacao_id,
+                criadora_id,
+            ),
+        )
+        if not cur.rowcount:
+            return None
+    registrar_evento_autorizacao(
+        autorizacao_id,
+        criadora_id,
+        "assinatura",
+        f"Contrato {contrato_versao or ''} assinado por fora do app"
+        f" ({metodo_assinatura or 'upload_assinado'}).",
+        ator=ator,
+        ator_label=ator_label,
+    )
+    return obter_autorizacao(autorizacao_id, criadora_id)
+
+
+def anexar_contrato(
+    autorizacao_id,
+    criadora_id,
+    arquivo,
+    nome_arquivo="",
+    contrato_versao="",
+    contrato_referencia="",
+    ator=None,
+    ator_label="",
+):
+    agora = _agora_utc()
+    with conexao() as conn:
+        cur = conn.execute(
+            """
+            UPDATE autorizacao SET contrato_arquivo = ?, contrato_nome = ?,
+                contrato_anexado_em = ?,
+                contrato_versao = COALESCE(NULLIF(?, ''), contrato_versao),
+                contrato_referencia = COALESCE(NULLIF(?, ''), contrato_referencia),
+                atualizado_em = ?
+            WHERE id = ? AND criadora_id = ?
+            """,
+            (
+                (arquivo or "").strip()[:300],
+                (nome_arquivo or "").strip()[:200],
+                agora,
+                (contrato_versao or "").strip()[:40],
+                (contrato_referencia or "").strip()[:200],
+                agora,
+                autorizacao_id,
+                criadora_id,
+            ),
+        )
+        if not cur.rowcount:
+            return None
+    registrar_evento_autorizacao(
+        autorizacao_id,
+        criadora_id,
+        "contrato",
+        f"PDF assinado anexado ({nome_arquivo or arquivo}).",
+        ator=ator,
+        ator_label=ator_label,
+    )
+    return obter_autorizacao(autorizacao_id, criadora_id)
+
+
+def mudar_status_autorizacao(
+    autorizacao_id, criadora_id, novo_status, motivo="", ator=None, ator_label=""
+):
+    """Suspende ou revoga em um toque; cancela a fila ainda não enviada."""
+    from app.core import representacao
+
+    if novo_status not in {"suspensa", "revogada", "ativa"}:
+        raise ValueError("Status de autorização inválido.")
+    atual = obter_autorizacao(autorizacao_id, criadora_id)
+    if atual is None:
+        return None
+    if atual["status"] == "revogada" and novo_status != "revogada":
+        raise ValueError("Autorização revogada não volta atrás.")
+    agora = _agora_utc()
+    revogada_em = agora if novo_status == "revogada" else atual.get("revogada_em")
+    with conexao() as conn:
+        conn.execute(
+            """
+            UPDATE autorizacao SET status = ?, motivo = ?, revogada_em = ?,
+                atualizado_em = ?
+            WHERE id = ? AND criadora_id = ?
+            """,
+            (
+                novo_status,
+                (motivo or "").strip()[:500],
+                revogada_em,
+                agora,
+                autorizacao_id,
+                criadora_id,
+            ),
+        )
+    canceladas = 0
+    if novo_status in {"suspensa", "revogada"}:
+        canceladas = cancelar_fila_da_autorizacao(
+            autorizacao_id,
+            f"Fila cancelada: autorização {representacao.STATUS_AUTORIZACAO[novo_status].lower()}.",
+        )
+    registrar_evento_autorizacao(
+        autorizacao_id,
+        criadora_id,
+        novo_status,
+        (motivo or "").strip()[:500]
+        or f"Autorização {representacao.STATUS_AUTORIZACAO[novo_status].lower()}.",
+        ator=ator,
+        ator_label=ator_label,
+    )
+    return {
+        "autorizacao": obter_autorizacao(autorizacao_id, criadora_id),
+        "canceladas": canceladas,
+    }
+
+
+def cancelar_fila_da_autorizacao(autorizacao_id, motivo=""):
+    """Marca como não aplicáveis as ações ainda não enviadas desta autorização."""
+    agora = _agora_utc()
+    nota = (motivo or "Ação cancelada pela criadora.")[:500]
+    with conexao() as conn:
+        pendentes = conn.execute(
+            "SELECT id FROM acao_remocao WHERE autorizacao_id = ?"
+            " AND status = 'a_enviar'",
+            (autorizacao_id,),
+        ).fetchall()
+        for linha in pendentes:
+            conn.execute(
+                """
+                UPDATE acao_remocao SET status = 'nao_aplicavel',
+                    proximo_passo_em = NULL, atualizado_em = ?
+                WHERE id = ?
+                """,
+                (agora, linha["id"]),
+            )
+            conn.execute(
+                "INSERT INTO acao_remocao_evento (acao_id, status, nota)"
+                " VALUES (?, 'nao_aplicavel', ?)",
+                (linha["id"], nota),
+            )
+    return len(pendentes)
+
+
+def registrar_evento_autorizacao(
+    autorizacao_id,
+    criadora_id,
+    tipo,
+    detalhe="",
+    ator=None,
+    ator_label="",
+    em_nome_de=None,
+):
+    dados_ator = dict(ator) if ator else {}
+    rotulo = (ator_label or "")[:80] or (
+        dados_ator.get("username") or dados_ator.get("public_name") or ""
+    )[:80]
+    with conexao() as conn:
+        conn.execute(
+            """
+            INSERT INTO autorizacao_evento
+                (autorizacao_id, criadora_id, ator_id, ator_label, em_nome_de,
+                 tipo, detalhe, criado_em)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                autorizacao_id,
+                criadora_id,
+                dados_ator.get("id"),
+                rotulo,
+                em_nome_de if em_nome_de is not None else criadora_id,
+                (tipo or "evento")[:40],
+                (detalhe or "")[:1000],
+                _agora_utc(),
+            ),
+        )
+
+
+def listar_eventos_autorizacao(autorizacao_id):
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                "SELECT id, autorizacao_id, criadora_id, ator_id, ator_label,"
+                " em_nome_de, tipo, detalhe, criado_em FROM autorizacao_evento"
+                " WHERE autorizacao_id = ? ORDER BY criado_em, id",
+                (autorizacao_id,),
+            ).fetchall()
+        ]
+
+
+def obter_autorizacao_do_registro(autorizacao_id, criadora_id=None):
+    return obter_autorizacao(autorizacao_id, criadora_id)
+
+
+# --- Atribuicao operador <-> criadora --------------------------------------
+
+
+def listar_atribuicoes(operador_id=None):
+    sql = (
+        "SELECT a.id, a.operador_id, a.criadora_id, a.criado_em,"
+        " COALESCE(o.public_name, o.username) AS operador_nome,"
+        " o.username AS operador_username,"
+        " COALESCE(c.public_name, c.username) AS criadora_nome,"
+        " c.username AS criadora_username"
+        " FROM atribuicao a"
+        " JOIN users o ON o.id = a.operador_id"
+        " JOIN users c ON c.id = a.criadora_id"
+    )
+    parametros = []
+    if operador_id:
+        sql += " WHERE a.operador_id = ?"
+        parametros.append(operador_id)
+    sql += " ORDER BY criadora_nome, operador_nome"
+    with conexao() as conn:
+        return [dict(linha) for linha in conn.execute(sql, parametros).fetchall()]
+
+
+def atribuir_operador(operador_id, criadora_id):
+    with conexao() as conn:
+        operador = conn.execute(
+            "SELECT id, role FROM users WHERE id = ?", (operador_id,)
+        ).fetchone()
+        criadora = conn.execute(
+            "SELECT id, role FROM users WHERE id = ?", (criadora_id,)
+        ).fetchone()
+        if not operador or operador["role"] not in {"operador", "admin"}:
+            raise ValueError("Escolha um operador válido.")
+        if not criadora or criadora["role"] not in {"cliente", "admin"}:
+            raise ValueError("Escolha uma criadora válida.")
+        try:
+            conn.execute(
+                "INSERT INTO atribuicao (operador_id, criadora_id, criado_em)"
+                " VALUES (?, ?, ?)",
+                (operador_id, criadora_id, _agora_utc()),
+            )
+        except INTEGRITY_ERRORS:
+            return False
+    return True
+
+
+def remover_atribuicao(operador_id, criadora_id):
+    with conexao() as conn:
+        cur = conn.execute(
+            "DELETE FROM atribuicao WHERE operador_id = ? AND criadora_id = ?",
+            (operador_id, criadora_id),
+        )
+        return cur.rowcount > 0
+
+
+def criadoras_do_operador(operador_id):
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                "SELECT u.id, u.username, u.public_name, u.public_handle, u.email"
+                " FROM atribuicao a JOIN users u ON u.id = a.criadora_id"
+                " WHERE a.operador_id = ?"
+                " ORDER BY LOWER(COALESCE(u.public_name, u.username))",
+                (operador_id,),
+            ).fetchall()
+        ]
+
+
+def operadores_da_criadora(criadora_id):
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                "SELECT u.id, u.username, u.public_name, u.email"
+                " FROM atribuicao a JOIN users u ON u.id = a.operador_id"
+                " WHERE a.criadora_id = ? ORDER BY u.username",
+                (criadora_id,),
+            ).fetchall()
+        ]
+
+
+def criadora_atribuida(operador_id, criadora_id) -> bool:
+    with conexao() as conn:
+        return (
+            conn.execute(
+                "SELECT 1 FROM atribuicao WHERE operador_id = ? AND criadora_id = ?",
+                (operador_id, criadora_id),
+            ).fetchone()
+            is not None
+        )
+
+
+def listar_operadores():
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                "SELECT id, username, public_name, email FROM users"
+                " WHERE role IN ('operador', 'admin')"
+                " ORDER BY LOWER(COALESCE(public_name, username))"
+            ).fetchall()
+        ]
+
+
+# --- Pedidos de acao e avisos ao operador -----------------------------------
+
+
+def criar_pedido_acao(
+    criadora_id, criado_por, origem, descricao, alvo_tipo="", alvo_id=""
+):
+    agora = _agora_utc()
+    with conexao() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO pedido_acao (
+                criadora_id, criado_por, origem, alvo_tipo, alvo_id, descricao,
+                status, criado_em, atualizado_em
+            )
+            VALUES (?, ?, ?, ?, ?, ?, 'aberto', ?, ?)
+            RETURNING id
+            """,
+            (
+                criadora_id,
+                criado_por,
+                "operador" if origem == "operador" else "criadora",
+                (alvo_tipo or "")[:40],
+                str(alvo_id or "")[:120],
+                (descricao or "").strip()[:2000],
+                agora,
+                agora,
+            ),
+        )
+        return cur.fetchone()["id"]
+
+
+def listar_pedidos_acao(criadora_id=None, status=None, origem=None, limite=50):
+    sql = (
+        "SELECT p.id, p.criadora_id, p.criado_por, p.origem, p.alvo_tipo,"
+        " p.alvo_id, p.descricao, p.status, p.resposta, p.criado_em,"
+        " p.atualizado_em, COALESCE(u.public_name, u.username) AS criado_por_nome"
+        " FROM pedido_acao p LEFT JOIN users u ON u.id = p.criado_por"
+    )
+    filtros = []
+    parametros = []
+    if criadora_id:
+        filtros.append("p.criadora_id = ?")
+        parametros.append(criadora_id)
+    if status:
+        filtros.append("p.status = ?")
+        parametros.append(status)
+    if origem:
+        filtros.append("p.origem = ?")
+        parametros.append(origem)
+    if filtros:
+        sql += " WHERE " + " AND ".join(filtros)
+    sql += " ORDER BY p.criado_em DESC, p.id DESC LIMIT ?"
+    parametros.append(max(1, int(limite)))
+    with conexao() as conn:
+        return [dict(linha) for linha in conn.execute(sql, parametros).fetchall()]
+
+
+def responder_pedido_acao(pedido_id, resposta, status="atendido"):
+    if status not in {"aberto", "atendido", "recusado"}:
+        raise ValueError("Status de pedido inválido.")
+    with conexao() as conn:
+        cur = conn.execute(
+            "UPDATE pedido_acao SET status = ?, resposta = ?, atualizado_em = ?"
+            " WHERE id = ?",
+            (status, (resposta or "").strip()[:2000], _agora_utc(), pedido_id),
+        )
+        return cur.rowcount > 0
+
+
+def criar_notificacao_operador(operador_id, tipo, mensagem, criadora_id=None):
+    with conexao() as conn:
+        conn.execute(
+            "INSERT INTO notificacao_operador"
+            " (operador_id, criadora_id, tipo, mensagem, criado_em)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (
+                operador_id,
+                criadora_id,
+                (tipo or "aviso")[:40],
+                (mensagem or "")[:500],
+                _agora_utc(),
+            ),
+        )
+
+
+def notificar_operadores_da_criadora(criadora_id, tipo, mensagem):
+    for operador in operadores_da_criadora(criadora_id):
+        criar_notificacao_operador(operador["id"], tipo, mensagem, criadora_id)
+
+
+def listar_notificacoes_operador(operador_id, apenas_pendentes=True):
+    sql = (
+        "SELECT n.id, n.operador_id, n.criadora_id, n.tipo, n.mensagem,"
+        " n.criado_em, n.lido_em, COALESCE(u.public_name, u.username) AS criadora_nome"
+        " FROM notificacao_operador n"
+        " LEFT JOIN users u ON u.id = n.criadora_id WHERE n.operador_id = ?"
+    )
+    if apenas_pendentes:
+        sql += " AND n.lido_em IS NULL"
+    sql += " ORDER BY n.criado_em DESC, n.id DESC LIMIT 100"
+    with conexao() as conn:
+        return [dict(linha) for linha in conn.execute(sql, (operador_id,)).fetchall()]
+
+
+def marcar_notificacao_lida(notificacao_id, operador_id):
+    with conexao() as conn:
+        cur = conn.execute(
+            "UPDATE notificacao_operador SET lido_em = ?"
+            " WHERE id = ? AND operador_id = ?",
+            (_agora_utc(), notificacao_id, operador_id),
+        )
+        return cur.rowcount > 0
+
+
+# --- Conferencia de perfis e lembrete ---------------------------------------
+
+
+def registrar_conferencia_perfil(perfil_id, criadora_id, conferido_por, como="manual"):
+    """Conferência manual do operador: data, como e quem. Não é o código na bio."""
+    agora = _agora_utc()
+    with conexao() as conn:
+        cur = conn.execute(
+            """
+            UPDATE perfil_monitorado SET conferido_em = ?, conferido_por = ?,
+                conferido_como = ?
+            WHERE id = ? AND criadora_id = ?
+            """,
+            (agora, (conferido_por or "")[:80], (como or "manual")[:40], perfil_id, criadora_id),
+        )
+        return cur.rowcount > 0
+
+
+def confirmar_perfis_criadora(criadora_id, dias=30, perfil_ids=None):
+    """A criadora confirma os próprios perfis; reinicia o lembrete."""
+    from app.core import representacao
+
+    agora = _agora_utc()
+    prazo = representacao.proximo_lembrete(dias)
+    sql = (
+        "UPDATE perfil_monitorado SET confirmado_pela_criadora_em = ?,"
+        " proximo_lembrete_em = ? WHERE criadora_id = ?"
+    )
+    parametros = [agora, prazo, criadora_id]
+    ids = [int(item) for item in perfil_ids or [] if str(item).isdigit()]
+    if ids:
+        sql += " AND id IN (" + ",".join("?" for _ in ids) + ")"
+        parametros.extend(ids)
+    with conexao() as conn:
+        cur = conn.execute(sql, parametros)
+        return cur.rowcount
+
+
+def dias_lembrete_perfis() -> int:
+    from app.core import representacao
+
+    padrao = os.getenv(
+        "LEMBRETE_PERFIS_DIAS", str(representacao.LEMBRETE_DIAS_PADRAO)
+    ).strip()
+    try:
+        return max(1, int(obter_configuracao("lembrete_perfis_dias", padrao)))
+    except (TypeError, ValueError):
+        return representacao.LEMBRETE_DIAS_PADRAO
+
+
+def perfis_com_lembrete_vencido(agora=None):
+    """Perfis ativos cuja criadora ainda não confirmou dentro do prazo."""
+    from app.core import representacao
+
+    with conexao() as conn:
+        linhas = conn.execute(
+            "SELECT id, criadora_id, plataforma, arroba, status,"
+            " confirmado_pela_criadora_em, proximo_lembrete_em"
+            " FROM perfil_monitorado WHERE status = 'ativo'"
+            " ORDER BY criadora_id, id"
+        ).fetchall()
+    return representacao.perfis_para_confirmar([dict(linha) for linha in linhas], agora)
+
+
+# --- Trava, aprovacao e envio em nome da criadora ---------------------------
+
+
+def midias_confirmadas(criadora_id, urls) -> bool:
+    """Todas as URLs do pedido já foram marcadas “é meu” pela criadora?"""
+    urls = [str(item or "").strip() for item in urls or [] if str(item or "").strip()]
+    if not urls:
+        return False
+    return all(site_vazado_existe(criadora_id, url) for url in urls)
+
+
+def aprovar_acao(criadora_id, acao_id, aprovador, autorizacao, nota=""):
+    if autorizacao is None:
+        raise ValueError("Sem autorização ativa para aprovar.")
+    agora = _agora_utc()
+    with conexao() as conn:
+        cur = conn.execute(
+            """
+            UPDATE acao_remocao SET aprovacao_status = 'aprovada',
+                aprovacao_modo = ?, autorizacao_id = ?, autorizacao_versao = ?,
+                aprovado_por = ?, aprovado_em = ?, atualizado_em = ?
+            WHERE criadora_id = ? AND id = ? AND status = 'a_enviar'
+            """,
+            (
+                autorizacao.get("modo") or "",
+                autorizacao.get("id"),
+                autorizacao.get("contrato_versao") or "",
+                aprovador
+                if isinstance(aprovador, int)
+                else (dict(aprovador).get("id") if aprovador else None),
+                agora,
+                agora,
+                criadora_id,
+                acao_id,
+            ),
+        )
+        if cur.rowcount:
+            conn.execute(
+                "INSERT INTO acao_remocao_evento (acao_id, status, nota)"
+                " VALUES (?, 'aprovada', ?)",
+                (acao_id, (nota or "Ação aprovada pela criadora.")[:500]),
+            )
+    return cur.rowcount > 0
+
+
+def marcar_acao_enviada_pelo_operador(
+    criadora_id, acao_id, operador, autorizacao, resultado="enviado", nota=""
+):
+    """Registra o envio que o operador fez por fora, em nome da criadora."""
+    from app.core import escada
+
+    acao = obter_acao_remocao(criadora_id, acao_id)
+    if acao is None:
+        return None
+    if acao.get("status") != "a_enviar":
+        raise ValueError("Só um degrau ainda não enviado pode ser registrado agora.")
+    agora = _agora_utc()
+    dados_operador = dict(operador) if operador else {}
+    proximo = escada.prazo_de_resposta(agora, acao.get("prazo_dias") or 4)
+    novo_status = resultado if resultado in {"enviado", "aguardando", "removido", "recusado"} else "enviado"
+    removido_em = agora if novo_status == "removido" else None
+    with conexao() as conn:
+        conn.execute(
+            """
+            UPDATE acao_remocao SET status = ?, enviado_em = ?,
+                removido_em = ?, proximo_passo_em = ?, enviado_por = ?,
+                em_nome_de = ?, autorizacao_id = ?, autorizacao_versao = ?,
+                atualizado_em = ?
+            WHERE criadora_id = ? AND id = ?
+            """,
+            (
+                novo_status,
+                agora,
+                removido_em,
+                None if removido_em else proximo,
+                dados_operador.get("id"),
+                criadora_id,
+                (autorizacao or {}).get("id"),
+                (autorizacao or {}).get("contrato_versao") or "",
+                agora,
+                criadora_id,
+                acao_id,
+            ),
+        )
+        conn.execute(
+            "INSERT INTO acao_remocao_evento (acao_id, status, nota)"
+            " VALUES (?, ?, ?)",
+            (
+                acao_id,
+                novo_status,
+                f"Enviado por {dados_operador.get('username') or 'operador'}"
+                f" em nome da criadora, sob a autorização"
+                f" {(autorizacao or {}).get('id')}."
+                f" {(nota or '').strip()}",
+            ),
+        )
+    if novo_status == "removido":
+        try:
+            from app.core import reupload
+
+            reupload.iniciar_vigilancia(criadora_id, acao_id)
+        except Exception:
+            logger.exception("Falha ao abrir a vigilância da ação %s", acao_id)
+    return obter_acao_remocao(criadora_id, acao_id)
+
+
+def listar_fila_operador(operador_id, limite=200, todas=False):
+    """Ações atribuídas ao operador (ou todas, para o admin), por prazo."""
+    sql = (
+        "SELECT a.id, a.criadora_id, a.pedido_id, a.dominio, a.camada, a.degrau,"
+        " a.destino, a.canal, a.status, a.prazo_dias, a.proximo_passo_em,"
+        " a.autorizacao_id, a.autorizacao_versao, a.aprovacao_status,"
+        " a.aprovacao_modo, a.enviado_por, a.criado_em,"
+        " COALESCE(u.public_name, u.username) AS criadora_nome,"
+        " p.status AS pedido_status"
+        " FROM acao_remocao a"
+        " JOIN atribuicao at ON at.criadora_id = a.criadora_id"
+        " JOIN users u ON u.id = a.criadora_id"
+        " JOIN pedido_remocao p ON p.id = a.pedido_id"
+        + ("" if todas else " WHERE at.operador_id = ?")
+        + " ORDER BY CASE WHEN a.proximo_passo_em IS NULL THEN 1 ELSE 0 END,"
+        " a.proximo_passo_em, a.id"
+        " LIMIT ?"
+    )
+    parametros = [max(1, int(limite))] if todas else [operador_id, max(1, int(limite))]
+    with conexao() as conn:
+        return [
+            dict(linha) for linha in conn.execute(sql, parametros).fetchall()
+        ]
+
+
+def indicadores_operador(operador_id):
+    from app.core import escada, representacao
+
+    agora = escada.hoje().isoformat()
+    fila = listar_fila_operador(operador_id)
+    autorizacoes = {}
+    indicadores = {
+        "fila": len(fila),
+        "a_enviar": 0,
+        "vencendo": 0,
+        "aguardando_criadora": 0,
+        "sem_autorizacao": 0,
+        "autorizacoes_perto_do_fim": 0,
+    }
+    for item in fila:
+        if item["status"] == "a_enviar":
+            indicadores["a_enviar"] += 1
+            if item["proximo_passo_em"] and item["proximo_passo_em"][:10] <= agora:
+                indicadores["vencendo"] += 1
+            if item["aprovacao_status"] == "pendente":
+                indicadores["aguardando_criadora"] += 1
+            if not item["autorizacao_id"]:
+                indicadores["sem_autorizacao"] += 1
+    for criadora in criadoras_do_operador(operador_id):
+        if criadora["id"] in autorizacoes:
+            continue
+        vigente = autorizacao_vigente(criadora["id"])
+        autorizacoes[criadora["id"]] = vigente
+        fim = (vigente or {}).get("fim")
+        if fim:
+            try:
+                dias = (
+                    datetime.fromisoformat(str(fim)[:10]).date()
+                    - datetime.now(timezone.utc).date()
+                ).days
+                if 0 <= dias <= 30:
+                    indicadores["autorizacoes_perto_do_fim"] += 1
+            except ValueError:
+                pass
+    indicadores["autorizacoes"] = autorizacoes
+    return indicadores
+
+
+def contar_pendencias_criadora(criadora_id):
+    """Poucos itens para a caixa “Precisa de você”."""
+    with conexao() as conn:
+        pedidos = conn.execute(
+            "SELECT COUNT(*) AS total FROM pedido_acao"
+            " WHERE criadora_id = ? AND status = 'aberto' AND origem = 'operador'",
+            (criadora_id,),
+        ).fetchone()["total"]
+        aprovacoes = conn.execute(
+            "SELECT COUNT(*) AS total FROM acao_remocao"
+            " WHERE criadora_id = ? AND status = 'a_enviar'"
+            " AND aprovacao_status = 'pendente'",
+            (criadora_id,),
+        ).fetchone()["total"]
+    return {
+        "mensagens_operador": int(pedidos or 0),
+        "aprovacoes": int(aprovacoes or 0),
+    }
+
+
+def marcar_aprovacao_pendente(
+    acao_id, autorizacao_id, autorizacao_versao, modo
+):
+    with conexao() as conn:
+        conn.execute(
+            "UPDATE acao_remocao SET aprovacao_status = 'pendente',"
+            " aprovacao_modo = ?, autorizacao_id = ?, autorizacao_versao = ?"
+            " WHERE id = ?",
+            (modo or "", autorizacao_id, autorizacao_versao or "", acao_id),
+        )
+
+
+def autorizacoes_para_expiracao(corte_iso, limite=50):
+    """Autorizações revogadas/suspensas há mais de N meses com PDF guardado."""
+    with conexao() as conn:
+        linhas = conn.execute(
+            f"SELECT {_AUTORIZACAO_COLUNAS} FROM autorizacao"
+            " WHERE status IN ('revogada', 'suspensa')"
+            " AND contrato_arquivo != '' AND contrato_excluido_em IS NULL"
+            " AND COALESCE(revogada_em, criado_em) < ?"
+            " ORDER BY id LIMIT ?",
+            (corte_iso, max(1, int(limite))),
+        ).fetchall()
+    return [_autorizacao_dict(linha) for linha in linhas]
+
+
+def registrar_exclusao_contrato(autorizacao_id, caminho_exportacao=""):
+    agora = _agora_utc()
+    with conexao() as conn:
+        conn.execute(
+            """
+            UPDATE autorizacao SET contrato_arquivo = '',
+                contrato_excluido_em = ?, exportado_em = ?,
+                atualizado_em = ?
+            WHERE id = ?
+            """,
+            (agora, agora, agora, autorizacao_id),
+        )
+    registrar_evento_autorizacao(
+        autorizacao_id,
+        (obter_autorizacao(autorizacao_id) or {}).get("criadora_id") or 0,
+        "contrato_excluido",
+        f"PDF assinado excluído após a retenção; metadados exportados"
+        f" para {caminho_exportacao or 'registro interno'}.",
+    )
+
+
+def marcar_aprovacao_automatica(
+    acao_id, autorizacao_id, autorizacao_versao, modo
+):
+    with conexao() as conn:
+        conn.execute(
+            "UPDATE acao_remocao SET aprovacao_status = 'automatica',"
+            " aprovacao_modo = ?, autorizacao_id = ?, autorizacao_versao = ?"
+            " WHERE id = ?",
+            (modo or "", autorizacao_id, autorizacao_versao or "", acao_id),
+        )

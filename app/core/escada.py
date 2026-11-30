@@ -597,6 +597,18 @@ def garantir_degras(
     if not criar:
         return []
     criadas = []
+    try:
+        from app.core import representacao
+
+        avaliacao = representacao.avaliacao_da_acao(
+            pedido["user_id"],
+            criar[0]["camada"],
+            urls=[item["url"] for item in pedido.get("itens") or []],
+            agora=agora,
+        )
+    except Exception:  # representacao nunca impede a escada de montar a tela
+        logger.exception("Falha ao avaliar a autorização do pedido %s", pedido.get("id"))
+        avaliacao = {"ok": False}
     for degrau in criar:
         destino = destino_do_degrau(degrau, pedido, cadeia, contato, regras)
         # O texto so e gerado depois da declaracao de titularidade.
@@ -617,6 +629,23 @@ def garantir_degras(
             proximo_passo_em=degrau["vence_em"],
         )
         if acao_id:
+            try:
+                from app.core import representacao
+
+                avaliacao_degrau = dict(avaliacao)
+                if avaliacao.get("ok"):
+                    avaliacao_degrau = representacao.avaliar_envio(
+                        avaliacao.get("autorizacao"),
+                        degrau["camada"],
+                        perfis_criadora=[],
+                        perfil_id=0,
+                        midias_confirmadas=True,
+                        agora=agora,
+                    )
+                    avaliacao_degrau["autorizacao"] = avaliacao.get("autorizacao")
+                representacao.aplicar_aprovacao_inicial(acao_id, avaliacao_degrau)
+            except Exception:
+                logger.exception("Falha ao marcar a aprovação do degrau %s", acao_id)
             criadas.append(acao_id)
     return criadas
 

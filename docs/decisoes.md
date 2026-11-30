@@ -870,3 +870,75 @@ Nada de canal novo: `notificar_reuploads` usa `preferencia_aviso.email_scan` e a
 mesma caixa `aviso_email`, com chave única por alerta. O texto leva só domínio,
 título e a contagem — nunca trecho, miniatura ou URL do site. Sem SMTP
 configurado o aviso fica na caixa, como nas outras fases.
+### D81 — Representação com a criadora no comando
+
+O papel `cliente` continua sendo a criadora (sem migração de dados) e nasce o
+papel `operador`. `atribuicao` liga operador a criadora; o operador só alcança
+as criadoras atribuídas e a criadora só vê o dela. Toda consulta e toda ação
+filtram por `criadora_id` e, quando o ator é operador, pela atribuição.
+
+### D82 — Contrato assinado fora do app
+
+`autorizacao` guarda escopos, perfis, modos, versão, referência, data de
+assinatura, método e o caminho do PDF na pasta privada (`CONTRATOS_DIR`, fora de
+`/static`). Não há texto jurídico no repositório nem integração de assinatura
+eletrônica nesta fase. O download do PDF exige a criadora, o operador atribuído
+ou o admin, e cada download entra na auditoria.
+
+### D83 — Aviso de ciência antes de ativar
+
+A assinatura exige o checkbox de ciência: os avisos levam o nome da criadora e
+podem ser repassados ao operador do site e a terceiros. O aceite fica em
+`autorizacao_evento` e na auditoria. O escopo “envio em nome da empresa do
+operador” mostra o aviso de anonimato antes de ser ligado.
+
+### D84 — Escopos ligáveis e modos por escopo
+
+Oito escopos, cada um com impacto baixo, médio ou alto. O padrão é
+`automatico_no_escopo` para baixo, `aprovar_lote` para médio e
+`aprovar_cada_item` para alto, guardado em `autorizacao.modos`. A criadora pode
+trocar o modo de cada escopo, menos depois de revogar.
+
+### D85 — Trava única de envio
+
+`representacao.avaliar_envio` é a única porta: autorização ativa na vigência,
+escopo que cobre a camada (`ESCOPO_DA_CAMADA`), ao menos um perfil ativo coberto
+(e o perfil da ação, quando houver) e todas as URLs do pedido em `leak_reports`
+(“é meu”). Qualquer falha devolve motivo e mensagem claros; o operador não
+registra envio. A trava vale para o envio em nome da criadora; a própria
+criadora continua podendo registrar o envio que ela fez.
+
+### D86 — Aprovação de maior impacto é da criadora
+
+Ações de maior impacto nascem `aprovacao_status = 'pendente'` e só saem disso
+com a aprovação explícita da criadora em “Precisa de você” (ou quando o escopo
+está em `automatico_no_escopo`). O operador vê o motivo e não pode aprovar por
+ela.
+
+### D87 — Suspender e revogar cancelam a fila
+
+Suspender ou revogar grava status, motivo e data, marca as ações `a_enviar` com
+aquela `autorizacao_id` como `nao_aplicavel`, mantém o histórico e cria
+notificação para os operadores da criadora. Revogada não volta a ativa;
+suspensa pode ser reativada.
+
+### D88 — Pedido avulso não é autorização
+
+O botão “Pedir ação” cria `pedido_acao` com origem, autor e data. O pedido não
+amplia escopo nem substitui o contrato. A resposta do operador volta como outro
+`pedido_acao` (origem `operador`) e aparece em “Precisa de você”.
+
+### D89 — Conferência manual do operador e lembrete de perfis
+
+O “código na bio” não existe neste projeto e não será criado. O perfil ganha
+`conferido_em`, `conferido_por` e `conferido_como`, preenchidos pelo operador na
+conferência manual. A criadora confirma os perfis a cada 30 dias (configurável);
+sem confirmação o operador recebe aviso, nada é bloqueado.
+
+### D90 — Auditoria append-only e retenção do contrato
+
+`auditoria_evento` ganhou gatilhos que recusam UPDATE e DELETE. A única
+alteração aceita é a anonimização do vínculo do ator na exclusão de conta (D52);
+ação, data e alvo permanecem. `purgar_auditoria` passou a limpar só tentativas
+de login. A retenção de 12 meses vale para o contrato: antes de apagar o PDF, o
+app exporta os metadados para `CONTRATOS_DIR/exportacoes` e registra o evento.

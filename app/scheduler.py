@@ -10,7 +10,7 @@ import os
 import time
 
 from app import db
-from app.core import agendamento, avisos, escada, reupload
+from app.core import agendamento, avisos, escada, representacao, reupload
 
 logger = logging.getLogger(__name__)
 INTERVALO = int(os.getenv("AGENDAMENTO_INTERVALO_SEGUNDOS", "30"))
@@ -43,6 +43,16 @@ def executar_ciclo() -> list[dict]:
             )
     except Exception:
         logger.exception("Falha na rotina de reupload")
+    try:
+        fase_r = representacao.rotina_diaria()
+        if fase_r["perfis_pendentes"]:
+            logger.info(
+                "Representação: %s perfil(is) sem confirmação e %s contrato(s) expirado(s)",
+                fase_r["perfis_pendentes"],
+                fase_r["contratos_expirados"],
+            )
+    except Exception:
+        logger.exception("Falha na rotina da representação")
     try:
         avisos.processar_resumos()
         avisos.enviar_pendentes()

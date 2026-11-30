@@ -19,10 +19,23 @@
 {% set status_fila = request.query_params.get("status") %}
 {% set em_remocoes = caminho.startswith("/revisao") and status_fila == "leaked" %}
 {% set itens_usuario = [
+  {"nome": "Precisa de você", "href": "/precisa-de-voce", "icone": "revisao", "ativo": caminho.startswith("/precisa-de-voce")},
   {"nome": "Meus dados", "href": "/configuracoes/perfis", "icone": "dados", "ativo": caminho.startswith("/configuracoes/perfis") or caminho.startswith("/onboarding")},
   {"nome": "Revisão", "href": "/revisao", "icone": "revisao", "ativo": caminho.startswith("/revisao") and not em_remocoes},
   {"nome": "Remoções", "href": "/remocao", "icone": "remocoes", "ativo": caminho.startswith("/remocao") or em_remocoes},
+  {"nome": "Autorização", "href": "/autorizacao", "icone": "escudo", "ativo": caminho.startswith("/autorizacao")},
   {"nome": "Configurações", "href": "/perfil-busca", "icone": "config", "ativo": caminho.startswith("/perfil-busca")}
+] %}
+{% set itens_barra = [
+  itens_usuario[1],
+  itens_usuario[2],
+  itens_usuario[3],
+  itens_usuario[5]
+] %}
+{% set itens_operador = [
+  {"nome": "Console do operador", "href": "/operador", "icone": "escudo", "ativo": caminho.startswith("/operador")},
+  {"nome": "Atribuições", "href": "/admin/atribuicoes", "icone": "usuarios", "ativo": caminho.startswith("/admin/atribuicoes")},
+  {"nome": "Minha conta", "href": "/configuracoes/conta", "icone": "usuarios", "ativo": caminho.startswith("/configuracoes/conta")}
 ] %}
 {% set itens_conta = [
   {"nome": "Busca na web", "href": "/busca-web", "icone": "busca", "ativo": caminho.startswith("/busca-web")},
@@ -32,6 +45,7 @@
   {"nome": "Painel admin", "href": "/admin", "icone": "escudo", "ativo": caminho.startswith("/admin")},
   {"nome": "Histórico", "href": "/execucoes", "icone": "historico", "ativo": caminho.startswith("/execucoes")},
   {"nome": "Usuários", "href": "/usuarios", "icone": "usuarios", "ativo": caminho.startswith("/usuarios")},
+  {"nome": "Atribuições", "href": "/admin/atribuicoes", "icone": "usuarios", "ativo": caminho.startswith("/admin/atribuicoes")},
   {"nome": "Domínios", "href": "/dominios", "icone": "dominios", "ativo": caminho.startswith("/dominios")},
   {"nome": "Contatos", "href": "/contatos-abuso", "icone": "dominios", "ativo": caminho.startswith("/contatos-abuso")},
   {"nome": "Análise", "href": "/analise", "icone": "analise", "ativo": caminho.startswith("/analise")},
@@ -83,7 +97,7 @@
       </a>
 
       <nav aria-label="Navegação principal" class="grid gap-1">
-        {% for item in itens_usuario + itens_conta %}
+        {% for item in (itens_operador if current_user.role == "operador" else itens_usuario + itens_conta) %}
           <a class="ds-nav-item" href="{{ item.href }}"{% if item.ativo %} aria-current="page"{% endif %}>{{ icone(item.icone) }}<span>{{ item.nome }}</span></a>
         {% endfor %}
       </nav>
@@ -100,7 +114,7 @@
       <div class="mt-auto grid gap-3 border-t border-borda pt-4">
         <p class="m-0 px-2 text-[0.8125rem] text-texto-suave">
           <span class="block font-semibold text-texto">{{ current_user.public_name or current_user.username }}</span>
-          {% if current_user.role == "admin" %}Administrador{% else %}Cliente{% endif %}
+          {% if current_user.role == "admin" %}Administrador{% elif current_user.role == "operador" %}Operador de representação{% else %}Cliente{% endif %}
         </p>
         <form method="post" action="/logout">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -120,7 +134,7 @@
           <summary class="ds-btn ds-btn--fantasma ds-btn--pequeno">{{ icone("mais") }}<span>Mais</span></summary>
           <div class="ds-nav-menu__painel">
             <p class="ds-nav-menu__titulo">Conta e ferramentas</p>
-            {% for item in itens_conta %}
+            {% for item in itens_usuario + itens_conta %}
               <a class="ds-nav-item" href="{{ item.href }}"{% if item.ativo %} aria-current="page"{% endif %}>{{ icone(item.icone) }}<span>{{ item.nome }}</span></a>
             {% endfor %}
             <form method="post" action="/logout" class="ds-nav-menu__sair">
@@ -164,7 +178,7 @@
 
 {% if current_user %}
     <nav class="ds-nav-inferior lg:hidden" data-nav="inferior" aria-label="Navegação principal no celular">
-      {% for item in itens_usuario %}
+      {% for item in (itens_operador if current_user.role == "operador" else itens_barra) %}
         <a class="ds-nav-item" data-nav-inferior-item href="{{ item.href }}"{% if item.ativo %} aria-current="page"{% endif %}>{{ icone(item.icone) }}<span>{{ item.nome }}</span></a>
       {% endfor %}
     </nav>

@@ -51,6 +51,7 @@ from app.core import (
     pontuacao,
     provedores_busca,
     remocao as remocao_core,
+    representacao as representacao_core,
     reupload as reupload_core,
     revisao as revisao_core,
     seguranca,
@@ -173,6 +174,40 @@ def _admin_csrf():
     return [Depends(exigir_admin), Depends(validar_csrf)]
 
 
+def exigir_operador(request: Request):
+    """Operador e admin entram no console; a criadora não."""
+    usuario = request.state.user
+    if not usuario or usuario["role"] not in {"operador", "admin"}:
+        raise HTTPException(
+            status_code=403, detail="Acesso restrito ao operador de representação."
+        )
+
+
+def _operador_csrf():
+    return [Depends(exigir_operador), Depends(validar_csrf)]
+
+
+def _ator_do_pedido(request: Request) -> dict:
+    usuario = request.state.user
+    return dict(usuario) if usuario else {}
+
+
+def _criadora_do_operador(request: Request, criadora_id: int):
+    """O operador só alcança as criadoras atribuídas a ele."""
+    atual = request.state.user
+    if atual["role"] == "admin":
+        alvo = db.obter_usuario_por_id(criadora_id)
+    elif not db.criadora_atribuida(atual["id"], criadora_id):
+        raise HTTPException(
+            status_code=403, detail="Esta criadora não está atribuída a você."
+        )
+    else:
+        alvo = db.obter_usuario_por_id(criadora_id)
+    if alvo is None:
+        raise HTTPException(status_code=404, detail="Criadora não encontrada.")
+    return alvo
+
+
 @app.get("/arquivos/{nome_arquivo}", dependencies=[Depends(exigir_admin)])
 def obter_arquivo_catalogo(nome_arquivo: str):
     if Path(nome_arquivo).name != nome_arquivo:
@@ -185,7 +220,23 @@ def obter_arquivo_catalogo(nome_arquivo: str):
 
 def _usuario_alvo_busca(request: Request, usuario_id: int = 0):
     atual = request.state.user
-    if atual["role"] != "admin":
+    if atual["role"] == "operador":
+        if not usuario_id:
+            atribuidas = db.criadoras_do_operador(atual["id"])
+            if len(atribuidas) == 1:
+                usuario_id = atribuidas[0]["id"]
+            elif not atribuidas:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Nenhuma criadora atribuída a você ainda.",
+                )
+            else:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Escolha a criadora no console do operador.",
+                )
+        _criadora_do_operador(request, usuario_id)
+    elif atual["role"] != "admin":
         if usuario_id and usuario_id != atual["id"]:
             raise HTTPException(
                 status_code=403,
@@ -1079,6 +1130,12 @@ def _contexto_perfis(request: Request, erro: str = "", mensagem: str = "") -> di
         "motivos": agendamento.MOTIVOS_FALHA,
         "erro": erro,
         "mensagem": mensagem,
+        "representacao": representacao_core.situacao_para_tela(criadora_id),
+        "perfis_para_confirmar": representacao_core.perfis_para_confirmar(
+            [dict(perfil) for perfil in dados["perfis"]]
+        ),
+        "lembrete_dias": db.dias_lembrete_perfis(),
+        "operadores": db.operadores_da_criadora(criadora_id),
     }
 
 
@@ -3629,6 +3686,10 @@ def detalhe_da_remocao(
             "aviso_repasse": escada_core.AVISO_REPASSE,
             "aviso_telegram": escada_core.AVISO_TELEGRAM,
             "aviso_modelo_escada": escada_core.AVISO_MODELO_ESCADA,
+            "representacao_painel": representacao_core.situacao_para_tela(
+                alvo["id"]
+            ),
+            "operadores_criadora": db.operadores_da_criadora(alvo["id"]),
             "dominio_reincidente": db.dominio_reincidente(
                 alvo["id"], pedido["dominio"]
             ),
@@ -4440,16 +4501,14 @@ def admin_auditoria(request: Request, acao: str = "", mensagem: str = ""):
 
 @app.post("/admin/auditoria/purgar", dependencies=_admin_csrf())
 def purgar_auditoria_admin(request: Request):
-    removidos = db.purgar_auditoria()
-    db.registrar_auditoria(
-        "auditoria_purgada",
-        actor=request.state.user,
-        detalhe=f"{removidos} evento(s) além de {db.dias_retencao_auditoria()} dias.",
-        ip=seguranca.ip_do_cliente(request),
-    )
+    """A trilha é append-only; a rotina só limpa tentativas de login antigas."""
+    db.purgar_auditoria()
     return RedirectResponse(
         "/admin/auditoria?mensagem="
-        + quote(f"Purga concluída: {removidos} evento(s) removido(s)."),
+        + quote(
+            "A trilha de auditoria é append-only: nada foi removido. "
+            "Só as tentativas de login antigas são limpas."
+        ),
         status_code=303,
     )
 
@@ -4616,4 +4675,849 @@ def exportar_linha_do_tempo_pdf(request: Request, target_user_id: int = 0):
                 f'attachment; filename="monitoramento-metadados-{alvo["id"]}.pdf"'
             )
         },
+    )
+
+# --- Fase R: autorizacao, console do operador e transparencia ---------------
+
+
+def _pasta_contratos() -> Path:
+    return Path(representacao_core.pasta_contratos())
+
+
+def _salvar_pdf_contrato(arquivo: UploadFile) -> tuple[str, str]:
+    """Guarda o PDF assinado na pasta privada do servidor.
+
+    Nunca vai para `/static`: só sai por rota autenticada da criadora, do
+    operador atribuído ou do admin.
+    """
+    if arquivo is None or not (arquivo.filename or "").strip():
+        return "", ""
+    nome = Path(arquivo.filename).name
+    conteudo = arquivo.file.read(representacao_core.TAMANHO_MAXIMO_CONTRATO + 1)
+    if len(conteudo) > representacao_core.TAMANHO_MAXIMO_CONTRATO:
+        raise ValueError("O PDF passa de 10 MB.")
+    if not conteudo.startswith(b"%PDF"):
+        raise ValueError("O arquivo enviado não é um PDF.")
+    destino = _pasta_contratos() / f"{uuid.uuid4().hex}.pdf"
+    destino.write_bytes(conteudo)
+    return destino.name, nome
+
+
+def _modos_do_formulario(formulario) -> dict:
+    return {
+        item["chave"]: str(formulario.get(f"modo_{item['chave']}") or "").strip()
+        for item in representacao_core.ESCOPOS
+    }
+
+
+def _autorizacao_da_criadora(request: Request, autorizacao_id: int):
+    criadora_id = request.state.user["id"]
+    autorizacao = db.obter_autorizacao(autorizacao_id, criadora_id)
+    if autorizacao is None:
+        raise HTTPException(status_code=404, detail="Autorização não encontrada.")
+    return autorizacao
+
+
+def _autorizacao_visivel(request: Request, autorizacao_id: int):
+    """Criadora dona, operador atribuído ou admin."""
+    usuario = request.state.user
+    if usuario["role"] == "admin":
+        autorizacao = db.obter_autorizacao(autorizacao_id)
+    elif usuario["role"] == "operador":
+        autorizacao = db.obter_autorizacao(autorizacao_id)
+        if autorizacao and not db.criadora_atribuida(
+            usuario["id"], autorizacao["criadora_id"]
+        ):
+            raise HTTPException(status_code=403, detail="Criadora não atribuída a você.")
+    else:
+        autorizacao = db.obter_autorizacao(autorizacao_id, usuario["id"])
+    if autorizacao is None:
+        raise HTTPException(status_code=404, detail="Autorização não encontrada.")
+    return autorizacao
+
+
+@app.get("/autorizacao", response_class=HTMLResponse)
+def autorizacao_da_criadora(request: Request, mensagem: str = "", erro: str = ""):
+    """Contrato de representação: escopos, perfis, PDF e linha do tempo."""
+    usuario = request.state.user
+    if usuario["role"] == "operador":
+        return RedirectResponse("/operador", status_code=303)
+    criadora_id = usuario["id"]
+    autorizacoes = db.listar_autorizacoes(criadora_id)
+    eventos = {
+        item["id"]: db.listar_eventos_autorizacao(item["id"]) for item in autorizacoes
+    }
+    return templates.TemplateResponse(
+        request,
+        "autorizacao.html",
+        {
+            "titulo": "Autorização de representação",
+            "autorizacoes": autorizacoes,
+            "eventos": eventos,
+            "escopos": representacao_core.ESCOPOS,
+            "modos": representacao_core.MODOS,
+            "modos_padrao": representacao_core.modos_padrao(),
+            "status_autorizacao": representacao_core.STATUS_AUTORIZACAO,
+            "situacao": representacao_core.situacao_para_tela(criadora_id),
+            "perfis": db.listar_perfis_monitorados(criadora_id),
+            "operadores": db.operadores_da_criadora(criadora_id),
+            "aviso_ciencia": representacao_core.AVISO_CIENCIA,
+            "aviso_anonimato": representacao_core.AVISO_ANONIMATO,
+            "aviso_contrato": representacao_core.AVISO_CONTRATO,
+            "retencao_meses": representacao_core.meses_retencao_contrato(),
+            "mensagem": mensagem,
+            "erro": erro,
+        },
+    )
+
+
+@app.post("/autorizacao", dependencies=_csrf())
+async def criar_autorizacao_da_criadora(request: Request):
+    usuario = request.state.user
+    if usuario["role"] == "operador":
+        raise HTTPException(status_code=403, detail="Só a criadora cria a autorização.")
+    formulario = await request.form()
+    criadora_id = usuario["id"]
+    escopo = formulario.getlist("escopo")
+    perfis = formulario.getlist("perfil")
+    versao = str(formulario.get("contrato_versao") or "").strip()
+    referencia = str(formulario.get("contrato_referencia") or "").strip()
+    if not escopo:
+        return RedirectResponse(
+            "/autorizacao?erro=" + quote("Ligue pelo menos um escopo."),
+            status_code=303,
+        )
+    if not versao:
+        return RedirectResponse(
+            "/autorizacao?erro=" + quote("Informe a versão do contrato."),
+            status_code=303,
+        )
+    autorizacao_id = db.criar_autorizacao(
+        criadora_id,
+        escopo,
+        perfis,
+        _modos_do_formulario(formulario),
+        contrato_versao=versao,
+        contrato_referencia=referencia,
+        criado_por=criadora_id,
+    )
+    arquivo = formulario.get("arquivo")
+    if getattr(arquivo, "filename", ""):
+        try:
+            caminho, nome = _salvar_pdf_contrato(arquivo)
+        except ValueError as falha:
+            return RedirectResponse(
+                f"/autorizacao?erro={quote(str(falha))}", status_code=303
+            )
+        db.anexar_contrato(
+            autorizacao_id,
+            criadora_id,
+            caminho,
+            nome,
+            contrato_versao=versao,
+            contrato_referencia=referencia,
+            ator=usuario,
+        )
+    db.registrar_auditoria(
+        "autorizacao_criada",
+        actor=usuario,
+        alvo_tipo="autorizacao",
+        alvo_id=autorizacao_id,
+        detalhe=(
+            "Escopos: "
+            + ", ".join(representacao_core.normalizar_escopo(escopo))
+        ),
+        ip=seguranca.ip_do_cliente(request),
+        em_nome_de=criadora_id,
+        autorizacao_id=autorizacao_id,
+        autorizacao_versao=versao,
+    )
+    return RedirectResponse(
+        f"/autorizacao?mensagem={quote('Autorização criada. Falta assinar para valer.')}",
+        status_code=303,
+    )
+
+
+@app.post("/autorizacao/{autorizacao_id}/escopo", dependencies=_csrf())
+async def salvar_escopo_da_autorizacao(request: Request, autorizacao_id: int):
+    usuario = request.state.user
+    autorizacao = _autorizacao_da_criadora(request, autorizacao_id)
+    formulario = await request.form()
+    try:
+        db.atualizar_escopo_autorizacao(
+            autorizacao_id,
+            usuario["id"],
+            formulario.getlist("escopo"),
+            formulario.getlist("perfil"),
+            _modos_do_formulario(formulario),
+            ator=usuario,
+        )
+    except ValueError as falha:
+        return RedirectResponse(
+            f"/autorizacao?erro={quote(str(falha))}", status_code=303
+        )
+    db.registrar_auditoria(
+        "autorizacao_escopo",
+        actor=usuario,
+        alvo_tipo="autorizacao",
+        alvo_id=autorizacao_id,
+        detalhe="Escopos, perfis e modos atualizados.",
+        ip=seguranca.ip_do_cliente(request),
+        em_nome_de=usuario["id"],
+        autorizacao_id=autorizacao_id,
+        autorizacao_versao=autorizacao.get("contrato_versao") or "",
+    )
+    return RedirectResponse(
+        f"/autorizacao?mensagem={quote('Escopos atualizados.')}", status_code=303
+    )
+
+
+@app.post("/autorizacao/{autorizacao_id}/contrato", dependencies=_csrf())
+async def anexar_contrato_assinado(request: Request, autorizacao_id: int):
+    usuario = request.state.user
+    autorizacao = _autorizacao_da_criadora(request, autorizacao_id)
+    formulario = await request.form()
+    arquivo = formulario.get("arquivo")
+    if not getattr(arquivo, "filename", ""):
+        return RedirectResponse(
+            "/autorizacao?erro=" + quote("Escolha o PDF assinado."), status_code=303
+        )
+    try:
+        caminho, nome = _salvar_pdf_contrato(arquivo)
+    except ValueError as falha:
+        return RedirectResponse(
+            f"/autorizacao?erro={quote(str(falha))}", status_code=303
+        )
+    db.anexar_contrato(
+        autorizacao_id,
+        usuario["id"],
+        caminho,
+        nome,
+        contrato_versao=str(formulario.get("contrato_versao") or ""),
+        contrato_referencia=str(formulario.get("contrato_referencia") or ""),
+        ator=usuario,
+    )
+    db.registrar_auditoria(
+        "autorizacao_contrato",
+        actor=usuario,
+        alvo_tipo="autorizacao",
+        alvo_id=autorizacao_id,
+        detalhe="PDF assinado anexado na pasta privada.",
+        ip=seguranca.ip_do_cliente(request),
+        em_nome_de=usuario["id"],
+        autorizacao_id=autorizacao_id,
+        autorizacao_versao=autorizacao.get("contrato_versao") or "",
+    )
+    return RedirectResponse(
+        f"/autorizacao?mensagem={quote('PDF assinado anexado.')}", status_code=303
+    )
+
+
+@app.post("/autorizacao/{autorizacao_id}/assinar", dependencies=_csrf())
+async def assinar_autorizacao_da_criadora(request: Request, autorizacao_id: int):
+    usuario = request.state.user
+    autorizacao = _autorizacao_da_criadora(request, autorizacao_id)
+    formulario = await request.form()
+    ciencia = str(formulario.get("ciencia") or "").strip().lower()
+    if ciencia not in {"1", "on", "true", "sim"}:
+        return RedirectResponse(
+            f"/autorizacao?erro={quote('Marque o aviso de ciência antes de assinar.')}",
+            status_code=303,
+        )
+    if not (
+        autorizacao.get("contrato_arquivo") or autorizacao.get("contrato_referencia")
+    ):
+        return RedirectResponse(
+            "/autorizacao?erro="
+            + quote("Anexe o PDF assinado ou informe a referência do contrato."),
+            status_code=303,
+        )
+    resultado = db.assinar_autorizacao(
+        autorizacao_id,
+        usuario["id"],
+        str(formulario.get("metodo_assinatura") or "upload_assinado"),
+        contrato_versao=str(formulario.get("contrato_versao") or ""),
+        contrato_referencia=str(formulario.get("contrato_referencia") or ""),
+        ator=usuario,
+    )
+    if resultado is None:
+        return RedirectResponse(
+            "/autorizacao?erro="
+            + quote("Só uma autorização pendente pode ser assinada."),
+            status_code=303,
+        )
+    db.registrar_auditoria(
+        "autorizacao_assinada",
+        actor=usuario,
+        alvo_tipo="autorizacao",
+        alvo_id=autorizacao_id,
+        detalhe="Aviso de ciência aceito e contrato assinado por fora do app.",
+        ip=seguranca.ip_do_cliente(request),
+        em_nome_de=usuario["id"],
+        autorizacao_id=autorizacao_id,
+        autorizacao_versao=resultado.get("contrato_versao") or "",
+    )
+    return RedirectResponse(
+        f"/autorizacao?mensagem={quote('Autorização ativa.')}", status_code=303
+    )
+
+
+def _mudar_status_autorizacao(
+    request: Request, autorizacao_id: int, novo_status: str, motivo: str
+):
+    usuario = dict(request.state.user)
+    autorizacao = _autorizacao_da_criadora(request, autorizacao_id)
+    resultado = db.mudar_status_autorizacao(
+        autorizacao_id, usuario["id"], novo_status, motivo, ator=usuario
+    )
+    if resultado is None:
+        raise HTTPException(status_code=404, detail="Autorização não encontrada.")
+    for operador in db.operadores_da_criadora(usuario["id"]):
+        db.criar_notificacao_operador(
+            operador["id"],
+            f"autorizacao_{novo_status}",
+            f"A criadora {usuario.get('username') or usuario['id']} mudou a autorização"
+            f" {autorizacao_id} para {novo_status}."
+            f" {resultado['canceladas']} ação(ões) na fila foram canceladas.",
+            usuario["id"],
+        )
+    db.registrar_auditoria(
+        f"autorizacao_{novo_status}",
+        actor=usuario,
+        alvo_tipo="autorizacao",
+        alvo_id=autorizacao_id,
+        detalhe=(
+            f"{resultado['canceladas']} ação(ões) cancelada(s)."
+            f" Motivo: {motivo or 'não informado'}."
+        ),
+        ip=seguranca.ip_do_cliente(request),
+        em_nome_de=usuario["id"],
+        autorizacao_id=autorizacao_id,
+        autorizacao_versao=autorizacao.get("contrato_versao") or "",
+        resultado=novo_status,
+    )
+    texto = (
+        "Autorização suspensa e fila cancelada."
+        if novo_status == "suspensa"
+        else "Autorização revogada e fila cancelada."
+    )
+    return RedirectResponse(
+        f"/autorizacao?mensagem={quote(texto)}", status_code=303
+    )
+
+
+@app.post("/autorizacao/{autorizacao_id}/suspender", dependencies=_csrf())
+def suspender_autorizacao(request: Request, autorizacao_id: int, motivo: str = Form("")):
+    return _mudar_status_autorizacao(request, autorizacao_id, "suspensa", motivo)
+
+
+@app.post("/autorizacao/{autorizacao_id}/reativar", dependencies=_csrf())
+def reativar_autorizacao(request: Request, autorizacao_id: int, motivo: str = Form("")):
+    usuario = dict(request.state.user)
+    resultado = db.mudar_status_autorizacao(
+        autorizacao_id, usuario["id"], "ativa", motivo, ator=usuario
+    )
+    if resultado is None:
+        raise HTTPException(status_code=404, detail="Autorização não encontrada.")
+    db.registrar_auditoria(
+        "autorizacao_reativada",
+        actor=usuario,
+        alvo_tipo="autorizacao",
+        alvo_id=autorizacao_id,
+        detalhe=motivo or "Suspensão levantada pela criadora.",
+        ip=seguranca.ip_do_cliente(request),
+        em_nome_de=usuario["id"],
+        autorizacao_id=autorizacao_id,
+    )
+    return RedirectResponse(
+        f"/autorizacao?mensagem={quote('Autorização reativada.')}", status_code=303
+    )
+
+
+@app.post("/autorizacao/{autorizacao_id}/revogar", dependencies=_csrf())
+def revogar_autorizacao(request: Request, autorizacao_id: int, motivo: str = Form("")):
+    return _mudar_status_autorizacao(request, autorizacao_id, "revogada", motivo)
+
+
+@app.get("/autorizacao/{autorizacao_id}/contrato.pdf")
+def baixar_contrato(request: Request, autorizacao_id: int):
+    autorizacao = _autorizacao_visivel(request, autorizacao_id)
+    if not autorizacao.get("contrato_arquivo"):
+        raise HTTPException(status_code=404, detail="Contrato não anexado.")
+    caminho = _pasta_contratos() / Path(autorizacao["contrato_arquivo"]).name
+    if not caminho.is_file():
+        raise HTTPException(status_code=404, detail="Arquivo do contrato não encontrado.")
+    db.registrar_auditoria(
+        "contrato_acesso",
+        actor=request.state.user,
+        alvo_tipo="autorizacao",
+        alvo_id=autorizacao_id,
+        detalhe="PDF assinado baixado.",
+        ip=seguranca.ip_do_cliente(request),
+        em_nome_de=autorizacao["criadora_id"],
+        autorizacao_id=autorizacao_id,
+        autorizacao_versao=autorizacao.get("contrato_versao") or "",
+    )
+    return FileResponse(caminho, media_type="application/pdf")
+
+
+@app.get("/autorizacao/{autorizacao_id}/exportar.csv")
+def exportar_autorizacao_csv(request: Request, autorizacao_id: int):
+    autorizacao = _autorizacao_visivel(request, autorizacao_id)
+    eventos = db.listar_eventos_autorizacao(autorizacao_id)
+    saida = io.StringIO()
+    escritor = csv.writer(saida)
+    escritor.writerow(["data", "tipo", "autor", "em_nome_de", "detalhe"])
+    for evento in eventos:
+        escritor.writerow(
+            [
+                evento.get("criado_em"),
+                evento.get("tipo"),
+                evento.get("ator_label"),
+                evento.get("em_nome_de"),
+                evento.get("detalhe"),
+            ]
+        )
+    db.registrar_auditoria(
+        "autorizacao_exportada",
+        actor=request.state.user,
+        alvo_tipo="autorizacao",
+        alvo_id=autorizacao_id,
+        detalhe="Exportação só de metadados (CSV).",
+        ip=seguranca.ip_do_cliente(request),
+        em_nome_de=autorizacao["criadora_id"],
+        autorizacao_id=autorizacao_id,
+    )
+    return Response(
+        content=saida.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="autorizacao-{autorizacao_id}.csv"'
+            )
+        },
+    )
+
+@app.get("/precisa-de-voce", response_class=HTMLResponse)
+def precisa_de_voce(request: Request, mensagem: str = "", erro: str = ""):
+    """Poucos itens: confirmar perfis, decidir mídia, aprovar e responder."""
+    usuario = request.state.user
+    criadora_id = usuario["id"]
+    perfis = [dict(item) for item in db.listar_perfis_monitorados(criadora_id)]
+    pendencias = db.contar_pendencias_criadora(criadora_id)
+    revisao = db.contar_painel_revisao(criadora_id, pontuacao.limiar_revisao())
+    aprovacoes = [
+        acao
+        for acao in db.listar_acoes_remocao(criadora_id)
+        if acao.get("status") == "a_enviar"
+        and acao.get("aprovacao_status") == "pendente"
+    ]
+    return templates.TemplateResponse(
+        request,
+        "precisa_de_voce.html",
+        {
+            "titulo": "Precisa de você",
+            "situacao": representacao_core.situacao_para_tela(criadora_id),
+            "perfis_para_confirmar": representacao_core.perfis_para_confirmar(perfis),
+            "lembrete_dias": db.dias_lembrete_perfis(),
+            "perfis": perfis,
+            "pendencias": pendencias,
+            "revisao": revisao,
+            "aprovacoes": aprovacoes,
+            "pedidos_operador": db.listar_pedidos_acao(
+                criadora_id, status="aberto", origem="operador"
+            ),
+            "pedidos_criadora": db.listar_pedidos_acao(
+                criadora_id, status="aberto", origem="criadora"
+            ),
+            "escopos_rotulos": {
+                item["chave"]: item["rotulo"] for item in representacao_core.ESCOPOS
+            },
+            "mensagem": mensagem,
+            "erro": erro,
+        },
+    )
+
+
+@app.post("/perfis/confirmar", dependencies=_csrf())
+def confirmar_perfis_da_criadora(request: Request):
+    criadora_id = request.state.user["id"]
+    confirmados = db.confirmar_perfis_criadora(
+        criadora_id, db.dias_lembrete_perfis()
+    )
+    db.registrar_auditoria(
+        "perfis_confirmados",
+        actor=request.state.user,
+        alvo_tipo="usuario",
+        alvo_id=criadora_id,
+        detalhe=f"{confirmados} perfil(is) confirmado(s) pela criadora.",
+        ip=seguranca.ip_do_cliente(request),
+        em_nome_de=criadora_id,
+    )
+    return RedirectResponse(
+        f"/precisa-de-voce?mensagem={quote('Perfis confirmados. O lembrete reiniciou.')}",
+        status_code=303,
+    )
+
+
+@app.post("/pedir-acao", dependencies=_csrf())
+def pedir_acao_ao_operador(
+    request: Request,
+    descricao: str = Form(...),
+    alvo_tipo: str = Form(""),
+    alvo_id: str = Form(""),
+    voltar_para: str = Form("/precisa-de-voce"),
+):
+    """Pedido avulso da criadora: registrado com data e autor, fora do escopo."""
+    criadora_id = request.state.user["id"]
+    if not descricao.strip():
+        raise HTTPException(status_code=400, detail="Descreva o pedido.")
+    db.criar_pedido_acao(
+        criadora_id, criadora_id, "criadora", descricao, alvo_tipo, alvo_id
+    )
+    db.notificar_operadores_da_criadora(
+        criadora_id,
+        "pedido_criadora",
+        "A criadora pediu uma ação avulsa. Veja em Precisa de você.",
+    )
+    db.registrar_auditoria(
+        "pedido_acao",
+        actor=request.state.user,
+        alvo_tipo=alvo_tipo or "usuario",
+        alvo_id=alvo_id or criadora_id,
+        detalhe=descricao.strip()[:500],
+        ip=seguranca.ip_do_cliente(request),
+        em_nome_de=criadora_id,
+    )
+    destino = voltar_para if voltar_para.startswith("/") else "/precisa-de-voce"
+    return RedirectResponse(
+        f"{destino}?mensagem={quote('Pedido registrado. O operador vai responder.')}",
+        status_code=303,
+    )
+
+
+@app.post("/pedido-acao/{pedido_id}/responder", dependencies=_operador_csrf())
+def responder_pedido_da_criadora(
+    request: Request,
+    pedido_id: int,
+    resposta: str = Form(""),
+    status: str = Form("atendido"),
+):
+    usuario = dict(request.state.user)
+    pedidos = [
+        item
+        for item in db.listar_pedidos_acao(status="aberto", limite=200)
+        if item["id"] == pedido_id
+    ]
+    if not pedidos:
+        raise HTTPException(status_code=404, detail="Pedido não encontrado.")
+    pedido = pedidos[0]
+    if usuario["role"] != "admin" and not db.criadora_atribuida(
+        usuario["id"], pedido["criadora_id"]
+    ):
+        raise HTTPException(status_code=403, detail="Criadora não atribuída a você.")
+    db.responder_pedido_acao(pedido_id, resposta, status)
+    db.criar_pedido_acao(
+        pedido["criadora_id"],
+        usuario["id"],
+        "operador",
+        f"Resposta ao pedido #{pedido_id}: {resposta}".strip(),
+        "pedido_acao",
+        pedido_id,
+    )
+    db.registrar_auditoria(
+        "pedido_acao_resposta",
+        actor=usuario,
+        alvo_tipo="pedido_acao",
+        alvo_id=pedido_id,
+        detalhe=(resposta or "")[:500],
+        ip=seguranca.ip_do_cliente(request),
+        em_nome_de=pedido["criadora_id"],
+    )
+    return RedirectResponse(
+        f"/operador?mensagem={quote('Resposta registrada.')}", status_code=303
+    )
+
+
+@app.post("/aprovacao/{acao_id}", dependencies=_csrf())
+def aprovar_acao_da_criadora(request: Request, acao_id: int):
+    """Aprovação explícita da criadora para as ações de maior impacto."""
+    criadora_id = request.state.user["id"]
+    acao = db.obter_acao_remocao(criadora_id, acao_id)
+    if acao is None:
+        raise HTTPException(status_code=404, detail="Ação não encontrada.")
+    pedido = db.obter_pedido_remocao(criadora_id, acao["pedido_id"])
+    if pedido is None:
+        raise HTTPException(status_code=404, detail="Pedido não encontrado.")
+    avaliacao = representacao_core.avaliacao_da_acao(
+        criadora_id,
+        acao["camada"],
+        urls=[item["url"] for item in pedido.get("itens") or []],
+    )
+    if not avaliacao["ok"]:
+        return RedirectResponse(
+            f"/precisa-de-voce?erro={quote(avaliacao['mensagem'])}", status_code=303
+        )
+    db.aprovar_acao(
+        criadora_id,
+        acao_id,
+        request.state.user,
+        avaliacao["autorizacao"],
+        nota="Aprovação explícita da criadora.",
+    )
+    db.registrar_auditoria(
+        "acao_aprovada",
+        actor=request.state.user,
+        alvo_tipo="acao",
+        alvo_id=acao_id,
+        detalhe=f"Aprovação de {acao['camada']} no pedido {acao['pedido_id']}.",
+        ip=seguranca.ip_do_cliente(request),
+        em_nome_de=criadora_id,
+        autorizacao_id=avaliacao["autorizacao"]["id"],
+        autorizacao_versao=avaliacao["autorizacao"].get("contrato_versao") or "",
+        camada=acao["camada"],
+        canal=acao.get("canal") or "",
+        resultado="aprovada",
+    )
+    return RedirectResponse(
+        f"/precisa-de-voce?mensagem={quote('Ação aprovada.')}", status_code=303
+    )
+
+
+@app.get("/operador", response_class=HTMLResponse)
+def console_do_operador(
+    request: Request,
+    criadora_id: int = 0,
+    mensagem: str = "",
+    erro: str = "",
+):
+    """Fila por criadora e prazo, com a trava visível item a item."""
+    usuario = request.state.user
+    if usuario["role"] == "admin":
+        criadoras = [
+            dict(item)
+            for item in db.listar_usuarios()
+            if item["role"] in {"cliente", "admin"}
+        ]
+        fila = db.listar_fila_operador(usuario["id"], todas=True)
+    else:
+        criadoras = db.criadoras_do_operador(usuario["id"])
+        fila = db.listar_fila_operador(usuario["id"])
+    linhas = []
+    for item in fila:
+        if criadora_id and item["criadora_id"] != criadora_id:
+            continue
+        pedido = db.obter_pedido_remocao(item["criadora_id"], item["pedido_id"])
+        urls = [parte["url"] for parte in (pedido or {}).get("itens") or []]
+        item["avaliacao"] = representacao_core.avaliacao_da_acao(
+            item["criadora_id"], item["camada"], urls=urls
+        )
+        item["pedido"] = pedido
+        linhas.append(item)
+    return templates.TemplateResponse(
+        request,
+        "operador_console.html",
+        {
+            "titulo": "Console do operador",
+            "criadoras": criadoras,
+            "criadora_id": criadora_id,
+            "linhas": linhas,
+            "indicadores": db.indicadores_operador(usuario["id"]),
+            "notificacoes": db.listar_notificacoes_operador(usuario["id"]),
+            "pedidos": db.listar_pedidos_acao(status="aberto", limite=200),
+            "escopos_rotulos": {
+                item["chave"]: item["rotulo"] for item in representacao_core.ESCOPOS
+            },
+            "status_escada": escada_core.STATUS,
+            "motivos_bloqueio": representacao_core.MOTIVOS_BLOQUEIO,
+            "mensagem": mensagem,
+            "erro": erro,
+        },
+    )
+
+
+@app.post("/operador/acao/{acao_id}/enviar", dependencies=_operador_csrf())
+def registrar_envio_do_operador(
+    request: Request, acao_id: int, resultado: str = Form("enviado"), nota: str = Form("")
+):
+    """Registra o envio que o operador fez por fora, com a trava reavaliada."""
+    usuario = dict(request.state.user)
+    criadora_id = 0
+    if usuario["role"] == "admin":
+        with db.conexao() as conn:
+            linha = conn.execute(
+                "SELECT criadora_id FROM acao_remocao WHERE id = ?", (acao_id,)
+            ).fetchone()
+        if linha:
+            criadora_id = linha["criadora_id"]
+    else:
+        for criadora in db.criadoras_do_operador(usuario["id"]):
+            if db.obter_acao_remocao(criadora["id"], acao_id):
+                criadora_id = criadora["id"]
+                break
+    if not criadora_id:
+        raise HTTPException(
+            status_code=404, detail="Ação não encontrada nas suas criadoras."
+        )
+    acao = db.obter_acao_remocao(criadora_id, acao_id)
+    pedido = db.obter_pedido_remocao(criadora_id, acao["pedido_id"])
+    if pedido is None:
+        raise HTTPException(status_code=404, detail="Pedido não encontrado.")
+    avaliacao = representacao_core.avaliacao_da_acao(
+        criadora_id,
+        acao["camada"],
+        urls=[item["url"] for item in pedido.get("itens") or []],
+    )
+    if not avaliacao["ok"]:
+        db.registrar_auditoria(
+            "envio_bloqueado",
+            actor=usuario,
+            alvo_tipo="acao",
+            alvo_id=acao_id,
+            detalhe=avaliacao["mensagem"],
+            ip=seguranca.ip_do_cliente(request),
+            em_nome_de=criadora_id,
+            camada=acao["camada"],
+            canal=acao.get("canal") or "",
+            resultado="bloqueado",
+        )
+        return RedirectResponse(
+            f"/operador?erro={quote(avaliacao['mensagem'])}", status_code=303
+        )
+    if avaliacao["exige_aprovacao"] and acao.get("aprovacao_status") != "aprovada":
+        return RedirectResponse(
+            f"/operador?erro={quote(representacao_core.MOTIVOS_BLOQUEIO['aprovacao'])}",
+            status_code=303,
+        )
+    db.marcar_acao_enviada_pelo_operador(
+        criadora_id, acao_id, usuario, avaliacao["autorizacao"], resultado, nota
+    )
+    db.registrar_auditoria(
+        "envio_representacao",
+        actor=usuario,
+        alvo_tipo="acao",
+        alvo_id=acao_id,
+        detalhe=(
+            f"Envio registrado para {acao['degrau']} ({acao.get('canal')})."
+            f" {nota}"
+        ).strip(),
+        ip=seguranca.ip_do_cliente(request),
+        em_nome_de=criadora_id,
+        autorizacao_id=avaliacao["autorizacao"]["id"],
+        autorizacao_versao=avaliacao["autorizacao"].get("contrato_versao") or "",
+        camada=acao["camada"],
+        canal=acao.get("canal") or "",
+        resultado=resultado,
+    )
+    return RedirectResponse(
+        f"/operador?mensagem={quote('Envio registrado em nome da criadora.')}",
+        status_code=303,
+    )
+
+
+@app.post("/operador/perfis/{perfil_id}/conferir", dependencies=_operador_csrf())
+def conferir_perfil_monitorado(
+    request: Request,
+    perfil_id: int,
+    criadora_id: int = Form(0),
+    como: str = Form("manual"),
+):
+    """Conferência manual do operador: data, como e quem. Sem código na bio."""
+    usuario = dict(request.state.user)
+    if not criadora_id:
+        raise HTTPException(status_code=400, detail="Informe a criadora.")
+    _criadora_do_operador(request, criadora_id)
+    db.registrar_conferencia_perfil(
+        perfil_id,
+        criadora_id,
+        usuario.get("username") or usuario.get("public_name") or "",
+        como,
+    )
+    db.registrar_auditoria(
+        "perfil_conferido",
+        actor=usuario,
+        alvo_tipo="perfil",
+        alvo_id=perfil_id,
+        detalhe="Conferência manual do operador.",
+        ip=seguranca.ip_do_cliente(request),
+        em_nome_de=criadora_id,
+        resultado=como,
+    )
+    return RedirectResponse(
+        f"/operador?mensagem={quote('Perfil conferido.')}", status_code=303
+    )
+
+
+@app.post("/operador/notificacoes/{notificacao_id}/ler", dependencies=_operador_csrf())
+def ler_notificacao_do_operador(request: Request, notificacao_id: int):
+    db.marcar_notificacao_lida(notificacao_id, request.state.user["id"])
+    return RedirectResponse("/operador", status_code=303)
+
+
+@app.get(
+    "/admin/atribuicoes",
+    response_class=HTMLResponse,
+    dependencies=[Depends(exigir_admin)],
+)
+def atribuicoes_do_operador(request: Request, mensagem: str = "", erro: str = ""):
+    return templates.TemplateResponse(
+        request,
+        "admin_atribuicoes.html",
+        {
+            "titulo": "Atribuições do operador",
+            "atribuicoes": db.listar_atribuicoes(),
+            "operadores": db.listar_operadores(),
+            "criadoras": [
+                dict(item)
+                for item in db.listar_usuarios()
+                if item["role"] in {"cliente", "admin"}
+            ],
+            "mensagem": mensagem,
+            "erro": erro,
+        },
+    )
+
+
+@app.post("/admin/atribuicoes", dependencies=_admin_csrf())
+def criar_atribuicao(
+    request: Request, operador_id: int = Form(...), criadora_id: int = Form(...)
+):
+    try:
+        criada = db.atribuir_operador(operador_id, criadora_id)
+    except ValueError as falha:
+        return RedirectResponse(
+            f"/admin/atribuicoes?erro={quote(str(falha))}", status_code=303
+        )
+    if criada:
+        db.registrar_auditoria(
+            "atribuicao_criada",
+            actor=request.state.user,
+            alvo_tipo="usuario",
+            alvo_id=criadora_id,
+            detalhe=f"Operador {operador_id} atribuído à criadora {criadora_id}.",
+            ip=seguranca.ip_do_cliente(request),
+            em_nome_de=criadora_id,
+        )
+    texto = "Atribuição salva." if criada else "Essa atribuição já existia."
+    return RedirectResponse(
+        f"/admin/atribuicoes?mensagem={quote(texto)}", status_code=303
+    )
+
+
+@app.post("/admin/atribuicoes/remover", dependencies=_admin_csrf())
+def excluir_atribuicao(
+    request: Request, operador_id: int = Form(...), criadora_id: int = Form(...)
+):
+    db.remover_atribuicao(operador_id, criadora_id)
+    db.registrar_auditoria(
+        "atribuicao_removida",
+        actor=request.state.user,
+        alvo_tipo="usuario",
+        alvo_id=criadora_id,
+        detalhe=f"Operador {operador_id} removido da criadora {criadora_id}.",
+        ip=seguranca.ip_do_cliente(request),
+        em_nome_de=criadora_id,
+    )
+    return RedirectResponse(
+        "/admin/atribuicoes?mensagem=" + quote("Atribuição removida."), status_code=303
     )
