@@ -2056,15 +2056,6 @@ def adicionar_pagina_oficial(criadora_id, url, dominio, origem="manual"):
         return registro["id"] if registro else None
 
 
-def excluir_pagina_oficial(pagina_id, criadora_id):
-    with conexao() as conn:
-        cur = conn.execute(
-            "DELETE FROM pagina_oficial WHERE id = ? AND criadora_id = ?",
-            (pagina_id, criadora_id),
-        )
-        return cur.rowcount > 0
-
-
 STATUS_CANDIDATO = {"pending", "leaked", "not_me", "official", "unsure"}
 SITUACOES_REMOCAO = {"no_ar", "em_remocao", "removido"}
 
@@ -3548,18 +3539,6 @@ def obter_criadora(criadora_id):
             """,
             (criadora_id,),
         ).fetchone()
-
-
-def atualizar_pagina_oficial(pagina_id, criadora_id, url, dominio):
-    with conexao() as conn:
-        cur = conn.execute(
-            """
-            UPDATE pagina_oficial SET url = ?, dominio = ?
-            WHERE id = ? AND criadora_id = ?
-            """,
-            (url, dominio, pagina_id, criadora_id),
-        )
-        return cur.rowcount > 0
 
 
 def adicionar_conteudo(criadora_id, tipo, arquivo, nome_original, phashes):

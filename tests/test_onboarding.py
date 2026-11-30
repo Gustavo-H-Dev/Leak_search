@@ -1,7 +1,7 @@
-"""Onboarding de 4 passos e perfis monitorados (fase 1).
+"""Onboarding de 3 passos e perfis monitorados (fase 1).
 
-Percorre o caminho HTTP real: a criadora salva perfis, variações e páginas,
-retoma pelo `?passo=` e dispara a primeira busca.
+Percorre o caminho HTTP real: a criadora salva perfis e variações, retoma pelo
+`?passo=` e dispara a primeira busca.
 """
 
 import os
@@ -62,12 +62,12 @@ def criadora(tmp_path):
             yield SimpleNamespace(cliente=cliente, id=user_id)
 
 
-def test_onboarding_abre_no_passo_1_com_quatro_etapas(criadora):
+def test_onboarding_abre_no_passo_1_com_tres_etapas(criadora):
     pagina = criadora.cliente.get("/onboarding")
     assert pagina.status_code == 200
-    assert "Passo 1 de 4" in pagina.text
+    assert "Passo 1 de 3" in pagina.text
     assert "aria-current=\"step\"" in pagina.text
-    for titulo in ("Perfis", "Variações", "Páginas oficiais", "Resumo"):
+    for titulo in ("Perfis", "Variações", "Resumo"):
         assert titulo in pagina.text
 
 
@@ -220,29 +220,20 @@ def test_passo_2_guarda_variacoes_e_desliga_as_nao_marcadas(criadora):
     assert "1 ligadas" in pagina
 
 
-def test_passo_3_normaliza_a_pagina_e_pode_ser_pulado(criadora):
+def test_nao_existe_cadastro_de_sites_oficiais(criadora):
+    for caminho in ("/configuracoes/perfis", "/onboarding?passo=3"):
+        pagina = criadora.cliente.get(caminho)
+        assert pagina.status_code == 200
+        assert "Páginas oficiais" not in pagina.text
+        assert "/onboarding/oficiais" not in pagina.text
+
     token = _csrf(criadora.cliente.get("/onboarding").text)
     resposta = criadora.cliente.post(
         "/onboarding/oficiais",
-        data={
-            "csrf_token": token,
-            "url": "https://www.Instagram.com/Marianax/?hl=pt",
-        },
-        follow_redirects=True,
-    )
-    assert "Página oficial adicionada." in resposta.text
-    paginas = db.listar_paginas_oficiais(criadora.id)
-    assert len(paginas) == 1
-    assert paginas[0]["dominio"] == "instagram.com"
-    assert paginas[0]["url"] == "https://instagram.com/Marianax"
-    assert paginas[0]["origem"] == "manual"
-
-    criadora.cliente.post(
-        "/onboarding/oficiais/pular",
-        data={"csrf_token": token},
+        data={"csrf_token": token, "url": "https://marianax.com"},
         follow_redirects=False,
     )
-    assert perfis_monitorados.estado(criadora.id)["pulou_oficiais"] is True
+    assert resposta.status_code == 404
 
 
 def test_dados_da_busca_usam_so_variantes_ativas_e_ignoram_oficiais(criadora):
@@ -252,7 +243,9 @@ def test_dados_da_busca_usam_so_variantes_ativas_e_ignoram_oficiais(criadora):
     )
     variantes = {v["texto"]: v["id"] for v in db.listar_variantes_nome(criadora.id)}
     db.atualizar_variante_nome(variantes["marianax"], criadora.id, False)
-    perfis_monitorados.salvar_pagina(criadora.id, "https://marianax.com/links")
+    db.adicionar_pagina_oficial(
+        criadora.id, "https://marianax.com/links", "marianax.com", origem="bio"
+    )
 
     arrobas, textos, paginas = fluxo_busca.dados_do_perfil(
         dict(db.obter_usuario_por_id(criadora.id))
@@ -282,7 +275,7 @@ def test_configuracoes_perfis_mostra_e_remove(criadora):
 
 def test_primeira_busca_sem_provedor_avisa_em_vez_de_quebrar(criadora):
     perfis_monitorados.salvar_perfil(criadora.id, "instagram", "marianax")
-    token = _csrf(criadora.cliente.get("/onboarding?passo=4").text)
+    token = _csrf(criadora.cliente.get("/onboarding?passo=3").text)
     resposta = criadora.cliente.post(
         "/onboarding/busca",
         data={"csrf_token": token},
@@ -290,7 +283,7 @@ def test_primeira_busca_sem_provedor_avisa_em_vez_de_quebrar(criadora):
     )
     assert resposta.status_code == 303
     destino = resposta.headers["location"]
-    assert destino.startswith("/onboarding?passo=4")
+    assert destino.startswith("/onboarding?passo=3")
     assert "erro=" in destino
     assert "SERPAPI_API_KEY" in destino
 
@@ -339,7 +332,7 @@ def test_usuario_criado_pelo_admin_passa_pelo_onboarding_no_primeiro_acesso(cria
 
             pagina = novo.get("/onboarding")
             assert pagina.status_code == 200
-            assert "Passo 1 de 4" in pagina.text
+            assert "Passo 1 de 3" in pagina.text
 
             # O aviso de primeiro acesso vale uma vez: depois segue o fluxo normal.
             token = _csrf(novo.get("/").text)

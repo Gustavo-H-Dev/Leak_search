@@ -12,7 +12,7 @@
       O que será monitorado
     </h1>
     <p class="ds-card__texto">
-      Passo {{ passo }} de 4 · só metadados são coletados, nunca o arquivo da mídia.
+      Passo {{ passo }} de {{ estado.passos|length }} · só metadados são coletados, nunca o arquivo da mídia.
     </p>
   </header>
 
@@ -49,14 +49,7 @@
     {% include "partials/variantes.html" %}
     <div class="flex flex-wrap items-center justify-between gap-2">
       <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/onboarding?passo=1">Voltar</a>
-      <a class="ds-btn ds-btn--primario" href="/onboarding?passo=3">Ir para páginas oficiais</a>
-    </div>
-
-  {% elif passo == 3 %}
-    {% include "partials/oficiais.html" %}
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/onboarding?passo=2">Voltar</a>
-      <a class="ds-btn ds-btn--primario" href="/onboarding?passo=4">Ver resumo</a>
+      <a class="ds-btn ds-btn--primario" href="/onboarding?passo=3">Ver resumo</a>
     </div>
 
   {% else %}
@@ -71,17 +64,11 @@
             {% else %}nenhum{% endif %}
           </dd>
         </div>
-        <div class="flex items-start justify-between gap-3 border-b border-borda pb-3">
+        <div class="flex items-start justify-between gap-3">
           <dt class="text-texto-suave">Variações ligadas</dt>
           <dd class="m-0 max-w-[60%] text-right text-texto">
             {% set ativas = estado.variantes|selectattr("ativo")|list %}
             {% if ativas %}{% for variante in ativas %}{{ variante.texto }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}nenhuma{% endif %}
-          </dd>
-        </div>
-        <div class="flex items-start justify-between gap-3">
-          <dt class="text-texto-suave">Páginas oficiais</dt>
-          <dd class="m-0 text-right text-texto">
-            {% if estado.paginas %}{{ estado.paginas|length }} cadastrada(s){% elif estado.pulou_oficiais %}etapa pulada{% else %}nenhuma{% endif %}
           </dd>
         </div>
       </dl>
@@ -111,7 +98,7 @@
     </section>
 
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/onboarding?passo=3">Voltar</a>
+      <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/onboarding?passo=2">Voltar</a>
       <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/">Ir para o painel</a>
     </div>
   {% endif %}

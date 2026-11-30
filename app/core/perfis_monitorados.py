@@ -1,4 +1,4 @@
-"""Perfis, variantes e paginas oficiais que a criadora configura.
+"""Perfis e variantes que a criadora configura, e as páginas oficiais automáticas.
 
 Este modulo so orquestra: validacao/normalizacao dos dados e o estado do
 onboarding. A persistencia fica em `app.db` e a geracao das variantes continua
@@ -54,8 +54,7 @@ _ARROBA_VALIDA = re.compile(r"^[a-z0-9](?:[a-z0-9._-]{0,29})[a-z0-9]$")
 PASSOS = (
     (1, "Perfis", "Arrobas monitorados em cada plataforma"),
     (2, "Variações", "Formas do seu nome que aparecem nos títulos"),
-    (3, "Páginas oficiais", "Páginas que devem ser ignoradas na pontuação"),
-    (4, "Resumo", "Confira e faça a primeira busca"),
+    (3, "Resumo", "Confira e faça a primeira busca"),
 )
 
 
@@ -162,16 +161,10 @@ def salvar_variantes(criadora_id: int, textos, origem: str = "gerada") -> int:
     return total
 
 
-def salvar_pagina(criadora_id: int, url: str, origem: str = "manual") -> bool:
+def salvar_pagina(criadora_id: int, url: str) -> None:
+    """Guarda uma página oficial descoberta sozinha (link da bio)."""
     normalizada, dominio = normalizar_pagina(url)
-    if len(db.listar_paginas_oficiais(criadora_id)) >= LIMITE_PAGINAS:
-        raise ValueError(
-            f"Você já cadastrou {LIMITE_PAGINAS} páginas oficiais, o máximo por conta."
-        )
-    return db.adicionar_pagina_oficial(criadora_id, normalizada, dominio, origem) is not None
-
-
-LIMITE_PAGINAS = 20
+    db.adicionar_pagina_oficial(criadora_id, normalizada, dominio, "bio")
 
 
 def variantes_para_pontuar(criadora_id: int) -> list[str]:
@@ -190,10 +183,6 @@ def estado(criadora_id: int) -> dict:
     """Progresso do onboarding derivado dos dados salvos (retomavel)."""
     perfis = db.listar_perfis_monitorados(criadora_id)
     variantes = db.listar_variantes_nome(criadora_id)
-    paginas = db.listar_paginas_oficiais(criadora_id)
-    pulou_oficiais = bool(
-        db.obter_configuracao(_chave_estado("onboarding_oficiais_puladas", criadora_id))
-    )
     variantes_vistas = bool(
         db.obter_configuracao(_chave_estado("onboarding_variantes_vistas", criadora_id))
     )
@@ -204,8 +193,7 @@ def estado(criadora_id: int) -> dict:
     status = {
         1: bool(perfis),
         2: bool(variantes) or variantes_vistas,
-        3: bool(paginas) or pulou_oficiais,
-        4: bool(concluido),
+        3: bool(concluido),
     }
     passos = [
         {
@@ -216,15 +204,13 @@ def estado(criadora_id: int) -> dict:
         }
         for numero, titulo, descricao in PASSOS
     ]
-    atual = next((numero for numero in (1, 2, 3, 4) if not status[numero]), 4)
+    atual = next((numero for numero, pronto in status.items() if not pronto), len(status))
     return {
         "passos": passos,
         "atual": atual,
         "concluido": bool(concluido),
         "perfis": perfis,
         "variantes": variantes,
-        "paginas": paginas,
-        "pulou_oficiais": pulou_oficiais,
     }
 
 
@@ -239,12 +225,6 @@ def marcar_variantes_vistas(criadora_id: int) -> None:
     """A etapa 2 e opcional: passar por ela ja conta como concluida."""
     db.salvar_configuracao(
         _chave_estado("onboarding_variantes_vistas", criadora_id), "1"
-    )
-
-
-def pular_oficiais(criadora_id: int) -> None:
-    db.salvar_configuracao(
-        _chave_estado("onboarding_oficiais_puladas", criadora_id), "1"
     )
 
 

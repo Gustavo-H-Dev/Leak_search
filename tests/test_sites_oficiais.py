@@ -133,7 +133,7 @@ class PaginasOficiaisTest(unittest.TestCase):
             "nao_oficial",
         )
 
-    def test_persiste_atualiza_e_remove_pagina_oficial(self):
+    def test_persiste_e_lista_pagina_oficial(self):
         with TemporaryDirectory() as diretorio:
             caminho_db = Path(diretorio) / "catalogo.db"
             with patch.object(db, "CAMINHO_DB", caminho_db):
@@ -141,10 +141,7 @@ class PaginasOficiaisTest(unittest.TestCase):
                 ana = db.criar_usuario(
                     "ana", "ana@example.com", "hash", "Ana", "ana"
                 )
-                bia = db.criar_usuario(
-                    "bia", "bia@example.com", "hash", "Bia", "bia"
-                )
-                pagina_id = db.adicionar_pagina_oficial(
+                db.adicionar_pagina_oficial(
                     ana, "https://exemplo.com/ana", "exemplo.com"
                 )
 
@@ -154,27 +151,6 @@ class PaginasOficiaisTest(unittest.TestCase):
                 self.assertEqual(
                     db.listar_todas_paginas_oficiais(ana)[0]["criadora_id"], ana
                 )
-                self.assertFalse(
-                    db.atualizar_pagina_oficial(
-                        pagina_id, bia, "https://exemplo.com/bia", "exemplo.com"
-                    )
-                )
-                self.assertFalse(db.excluir_pagina_oficial(pagina_id, bia))
-                self.assertTrue(
-                    db.atualizar_pagina_oficial(
-                        pagina_id,
-                        ana,
-                        "https://exemplo.com/ana-nova",
-                        "exemplo.com",
-                    )
-                )
-                self.assertEqual(
-                    db.listar_todas_paginas_oficiais()[0]["url"],
-                    "https://exemplo.com/ana-nova",
-                )
-                self.assertTrue(db.excluir_pagina_oficial(pagina_id, ana))
-                self.assertFalse(db.excluir_pagina_oficial(pagina_id, ana))
-                self.assertEqual(db.listar_todas_paginas_oficiais(), [])
 
     def test_migra_sites_oficiais_legados_para_pagina_oficial(self):
         with TemporaryDirectory() as diretorio:

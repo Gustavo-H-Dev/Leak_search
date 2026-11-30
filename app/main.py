@@ -1079,7 +1079,8 @@ def _contexto_perfis(request: Request, erro: str = "", mensagem: str = "") -> di
 @app.get("/onboarding", response_class=HTMLResponse)
 def onboarding(request: Request, passo: int = 0, erro: str = "", mensagem: str = ""):
     contexto = _contexto_perfis(request, erro, mensagem)
-    contexto["passo"] = passo if passo in (1, 2, 3, 4) else contexto["estado"]["atual"]
+    numeros = {numero for numero, _, _ in perfis_core.PASSOS}
+    contexto["passo"] = passo if passo in numeros else contexto["estado"]["atual"]
     return templates.TemplateResponse(request, "onboarding.html", contexto)
 
 
@@ -1303,46 +1304,11 @@ def excluir_variante_do_onboarding(
     return _redirecionar_com(destino, 2, "mensagem", "Variação removida.")
 
 
-@app.post("/onboarding/oficiais", dependencies=_csrf())
-def salvar_pagina_oficial_do_onboarding(
-    request: Request, url: str = Form(""), voltar_para: str = Form("")
-):
-    destino = _destino_do_formulario(voltar_para)
-    try:
-        criada = perfis_core.salvar_pagina(request.state.user["id"], url)
-    except ValueError as falha:
-        return _redirecionar_com(destino, 3, "erro", str(falha))
-    if not criada:
-        return _redirecionar_com(
-            destino, 3, "mensagem", "Essa página já estava na lista."
-        )
-    return _redirecionar_com(destino, 3, "mensagem", "Página oficial adicionada.")
-
-
-@app.post("/onboarding/oficiais/pular", dependencies=_csrf())
-def pular_paginas_oficiais(request: Request, voltar_para: str = Form("")):
-    perfis_core.pular_oficiais(request.state.user["id"])
-    destino = _destino_do_formulario(voltar_para)
-    return _redirecionar_com(
-        destino, 4, "mensagem", "Etapa de páginas oficiais marcada como pulada."
-    )
-
-
-@app.post("/onboarding/oficiais/{pagina_id}/excluir", dependencies=_csrf())
-def excluir_pagina_oficial_do_onboarding(
-    request: Request, pagina_id: int, voltar_para: str = Form("")
-):
-    destino = _destino_do_formulario(voltar_para)
-    if not db.excluir_pagina_oficial(pagina_id, request.state.user["id"]):
-        return _redirecionar_com(destino, 3, "erro", "Página não encontrada.")
-    return _redirecionar_com(destino, 3, "mensagem", "Página removida.")
-
-
 @app.post("/onboarding/concluir", dependencies=_csrf())
 def concluir_onboarding(request: Request):
     perfis_core.concluir(request.state.user["id"])
     return RedirectResponse(
-        "/onboarding?passo=4&mensagem="
+        "/onboarding?passo=3&mensagem="
         + quote("Configuração salva. Você pode ajustar isso depois em Configurações > Perfis."),
         status_code=303,
     )
@@ -1357,7 +1323,7 @@ def primeira_busca_do_onboarding(request: Request, tarefas: BackgroundTasks):
     arrobas = perfis_core.arrobas_monitoradas(criadora_id)
     if not arrobas and not (alvo["public_handle"] or "").strip():
         return _redirecionar_com(
-            destino, 4, "erro", "Adicione ao menos um perfil antes de buscar."
+            destino, 3, "erro", "Adicione ao menos um perfil antes de buscar."
         )
     provedor = next(
         (
@@ -1370,7 +1336,7 @@ def primeira_busca_do_onboarding(request: Request, tarefas: BackgroundTasks):
     if not provedor:
         return _redirecionar_com(
             destino,
-            4,
+            3,
             "erro",
             "Configure SERPAPI_API_KEY ou TINYFISH_API_KEY no servidor para rodar a busca.",
         )
@@ -1379,7 +1345,7 @@ def primeira_busca_do_onboarding(request: Request, tarefas: BackgroundTasks):
         time.time() - atual.get("iniciado", 0) < TEMPO_MAXIMO_BUSCA_VAZAMENTO
     ):
         return _redirecionar_com(
-            destino, 4, "erro", "Já existe uma busca em andamento para esta conta."
+            destino, 3, "erro", "Já existe uma busca em andamento para esta conta."
         )
     termos, sites = _config_vazamentos()
     limite = _limite_consultas_busca()
@@ -1392,7 +1358,7 @@ def primeira_busca_do_onboarding(request: Request, tarefas: BackgroundTasks):
     )
     if not consultas:
         return _redirecionar_com(
-            destino, 4, "erro", "Cadastre ao menos um termo ou site para pesquisar."
+            destino, 3, "erro", "Cadastre ao menos um termo ou site para pesquisar."
         )
     _salvar_status_vazamento(
         criadora_id,
@@ -1417,7 +1383,7 @@ def primeira_busca_do_onboarding(request: Request, tarefas: BackgroundTasks):
     perfis_core.concluir(criadora_id)
     return _redirecionar_com(
         destino,
-        4,
+        3,
         "mensagem",
         "Primeira busca iniciada em segundo plano. Os candidatos aparecem na Revisão.",
     )
@@ -1629,90 +1595,6 @@ def excluir_usuario(request: Request, usuario_id: int):
     )
 
 
-def _usuario_da_criadora(criadora_id: int):
-    """Conta dona da criadora do catalogo (pagina_oficial usa users.id)."""
-    criadora = db.obter_criadora(criadora_id)
-    if criadora is None or criadora["user_id"] is None:
-        return None
-    return criadora["user_id"]
-
-
-@app.post("/paginas-oficiais", dependencies=_admin_csrf())
-def nova_pagina_oficial(criadora_id: int = Form(...), url: str = Form(...)):
-    usuario_id = _usuario_da_criadora(criadora_id)
-    if usuario_id is None:
-        return _voltar_ao_formulario_edicao(
-            criadora_id, "Vincule uma conta antes de cadastrar páginas oficiais."
-        )
-    try:
-        criada = perfis_core.salvar_pagina(usuario_id, url, origem="catalogo")
-    except ValueError as erro:
-        return _voltar_ao_formulario_edicao(criadora_id, str(erro))
-    if not criada:
-        return _voltar_ao_formulario_edicao(
-            criadora_id, "Essa página já está na lista da criadora."
-        )
-    return RedirectResponse(
-        f"/criadoras/{criadora_id}/editar?mensagem="
-        + quote("Página oficial cadastrada."),
-        status_code=303,
-    )
-
-
-@app.post("/paginas-oficiais/{pagina_id}/editar", dependencies=_admin_csrf())
-def editar_pagina_oficial(
-    pagina_id: int,
-    criadora_id: int = Form(...),
-    url: str = Form(...),
-):
-    usuario_id = _usuario_da_criadora(criadora_id)
-    if usuario_id is None:
-        return _voltar_ao_formulario_edicao(
-            criadora_id, "Vincule uma conta antes de editar páginas oficiais."
-        )
-    try:
-        normalizada, dominio = perfis_core.normalizar_pagina(url)
-    except ValueError as erro:
-        return _voltar_ao_formulario_edicao(criadora_id, str(erro))
-    try:
-        atualizada = db.atualizar_pagina_oficial(
-            pagina_id, usuario_id, normalizada, dominio
-        )
-    except db.INTEGRITY_ERRORS:
-        return _voltar_ao_formulario_edicao(
-            criadora_id, "Essa URL já está na lista da criadora."
-        )
-    if not atualizada:
-        return _voltar_ao_formulario_edicao(
-            criadora_id, "Página oficial não encontrada."
-        )
-    return RedirectResponse(
-        f"/criadoras/{criadora_id}/editar?mensagem="
-        + quote("Página oficial atualizada."),
-        status_code=303,
-    )
-
-
-@app.post("/paginas-oficiais/{pagina_id}/excluir", dependencies=_admin_csrf())
-def excluir_pagina_oficial_admin(
-    pagina_id: int, criadora_id: int = Form(...)
-):
-    usuario_id = _usuario_da_criadora(criadora_id)
-    if usuario_id is None:
-        return _voltar_ao_formulario_edicao(
-            criadora_id, "Vincule uma conta antes de remover páginas oficiais."
-        )
-    if not db.excluir_pagina_oficial(pagina_id, usuario_id):
-        return _voltar_ao_formulario_edicao(
-            criadora_id, "Página oficial não encontrada."
-        )
-    return RedirectResponse(
-        f"/criadoras/{criadora_id}/editar?mensagem="
-        + quote("Página oficial removida."),
-        status_code=303,
-    )
-
-
 @app.post("/criadoras/{criadora_id}/editar", dependencies=_admin_csrf())
 def editar_criadora(
     criadora_id: int,
@@ -1783,11 +1665,6 @@ def editar_criadora_formulario(
     conteudos = db.listar_conteudos_criadora(criadora_id)
     criadora = dict(criadora)
     criadora["conteudos"] = conteudos
-    criadora["paginas_oficiais"] = (
-        db.listar_todas_paginas_oficiais(criadora["user_id"])
-        if criadora["user_id"]
-        else []
-    )
     return templates.TemplateResponse(
         request,
         "criadora_form.html",

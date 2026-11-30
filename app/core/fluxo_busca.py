@@ -47,7 +47,7 @@ def registrar_perfil_instagram(criadora_id: int, handle: str, perfil: dict) -> l
     # Os links da bio entram em pagina_oficial: a pontuacao le uma fonte so.
     for link in links:
         try:
-            perfis_monitorados.salvar_pagina(criadora_id, link, origem="bio")
+            perfis_monitorados.salvar_pagina(criadora_id, link)
         except ValueError:
             continue
     db.salvar_snapshot_busca(
@@ -114,7 +114,7 @@ def _passo_instagram(criadora: dict) -> tuple[str, bool]:
 
 
 def dados_do_perfil(criadora: dict) -> tuple[list[str], list[str], list[str]]:
-    """Arrobas, variantes e paginas oficiais configurados pela criadora.
+    """Arrobas e variantes da criadora, mais as paginas oficiais automaticas.
 
     Contas que ainda nao passaram pelo onboarding continuam usando o @ do
     cadastro e os arrobas descobertos, para a busca delas nao quebrar.
