@@ -1,0 +1,35 @@
+name: Recompilar CSS da landing
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  css:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Aplicar o CSS da landing
+        run: |
+          patch --batch --forward -l -p1 < tmp-landing/entrada.patch
+          echo "53332857e73b0604761adc7e4a38f1cf05172018e8439e124630e0f3d78b94f6  assets/tailwind/entrada.css" | sha256sum -c -
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Recompilar o app.css
+        run: npm ci && npm run css
+
+      - name: Commitar o resultado
+        run: |
+          rm -rf tmp-landing .github/workflows/recompilar-css.yml
+          git config user.name "gustavo"
+          git config user.email "gustavohdesouza548@gmail.com"
+          git add -A
+          git commit -m "Recompila o app.css com os estilos da landing"
+          git push

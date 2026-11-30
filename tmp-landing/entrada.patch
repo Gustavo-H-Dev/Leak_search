@@ -1,0 +1,261 @@
+diff --git a/assets/tailwind/entrada.css b/assets/tailwind/entrada.css
+index 4486e86..42c860c 100644
+--- a/assets/tailwind/entrada.css
++++ b/assets/tailwind/entrada.css
+@@ -1175,6 +1175,10 @@
+     counter-reset: lp-passo;
+   }
+ 
++  .lp-steps--3 {
++    grid-template-columns: repeat(3, minmax(0, 1fr));
++  }
++
+   .lp-step {
+     position: relative;
+     padding: 1.15rem 1.1rem 1.2rem;
+@@ -1224,6 +1228,10 @@
+     gap: 1rem;
+   }
+ 
++  .lp-safety--3 {
++    grid-template-columns: repeat(3, minmax(0, 1fr));
++  }
++
+   .lp-safety__item {
+     padding: 1.4rem;
+     border: 1px solid var(--color-borda);
+@@ -1346,6 +1354,86 @@
+     color: var(--color-texto-suave);
+   }
+ 
++  /* ---------- Planos ---------- */
++  .lp-plans {
++    display: grid;
++    grid-template-columns: repeat(3, minmax(0, 1fr));
++    gap: 1rem;
++    align-items: stretch;
++  }
++
++  .lp-plan {
++    display: flex;
++    flex-direction: column;
++    gap: 0.45rem;
++    padding: 1.5rem;
++    border: 1px solid var(--color-borda);
++    border-radius: var(--radius-cartao);
++    background: var(--color-superficie);
++  }
++
++  .lp-plan--destaque {
++    border-color: rgb(240 120 173 / 55%);
++    background: linear-gradient(160deg, rgb(240 120 173 / 10%), transparent 62%),
++      var(--color-superficie);
++    box-shadow: 0 22px 55px rgb(0 0 0 / 32%);
++  }
++
++  .lp-plan__nome {
++    margin: 0;
++    font-size: 0.6875rem;
++    font-weight: 700;
++    letter-spacing: 0.14em;
++    text-transform: uppercase;
++    color: var(--color-primaria-clara);
++  }
++
++  .lp-plan__preco {
++    margin: 0;
++    font-size: clamp(1.5rem, 3vw, 1.85rem);
++    font-weight: 700;
++    letter-spacing: -0.02em;
++    line-height: 1.1;
++    color: var(--color-texto);
++  }
++
++  .lp-plan__desc {
++    margin: 0;
++    font-size: 0.85rem;
++    line-height: 1.55;
++    color: var(--color-texto-suave);
++  }
++
++  .lp-plan__lista {
++    display: grid;
++    gap: 0.45rem;
++    margin: 0.5rem 0 1.15rem;
++    padding: 0;
++    list-style: none;
++    font-size: 0.8375rem;
++    line-height: 1.45;
++    color: var(--color-texto-suave);
++  }
++
++  .lp-plan__lista li {
++    display: flex;
++    align-items: flex-start;
++    gap: 0.5rem;
++  }
++
++  .lp-plan__lista svg {
++    flex: 0 0 auto;
++    width: 0.85rem;
++    height: 0.85rem;
++    margin-top: 0.2rem;
++    color: var(--color-sucesso);
++  }
++
++  .lp-plan .ds-btn {
++    margin-top: auto;
++    justify-content: center;
++  }
++
+   /* ---------- CTA final ---------- */
+   .lp-cta {
+     padding: clamp(2rem, 5vw, 3.25rem) clamp(1.25rem, 4vw, 2.5rem);
+@@ -1366,6 +1454,53 @@
+   }
+ 
+   /* ---------- Rodapé ---------- */
++  .lp-rodape {
++    display: grid;
++    gap: 1.5rem;
++    width: 100%;
++    max-width: 72rem;
++    margin: clamp(3rem, 6vw, 4.5rem) auto 0;
++  }
++
++  .lp-suporte {
++    display: grid;
++    grid-template-columns: minmax(0, 1fr) auto;
++    gap: 1.5rem;
++    align-items: center;
++    padding: clamp(1.25rem, 3vw, 1.75rem);
++    border: 1px solid rgb(240 120 173 / 28%);
++    border-radius: 1.25rem;
++    background: linear-gradient(150deg, rgb(240 120 173 / 8%), transparent 65%),
++      var(--color-superficie);
++  }
++
++  .lp-suporte .lp-h2 {
++    margin: 0.35rem 0;
++    font-size: clamp(1.15rem, 2.4vw, 1.5rem);
++  }
++
++  .lp-suporte .lp-sub {
++    font-size: 0.875rem;
++    max-width: 34rem;
++  }
++
++  .lp-suporte__acoes {
++    display: flex;
++    flex-wrap: wrap;
++    gap: 0.5rem;
++    align-items: center;
++    justify-content: flex-end;
++  }
++
++  .lp-suporte__dados {
++    width: 100%;
++    margin: 0.35rem 0 0;
++    font-size: 0.75rem;
++    text-align: right;
++    overflow-wrap: anywhere;
++    color: var(--color-texto-suave);
++  }
++
+   .lp-foot {
+     display: flex;
+     flex-wrap: wrap;
+@@ -1405,8 +1540,43 @@
+     color: var(--color-primaria-clara);
+   }
+ 
++  .lp-foot__contatos {
++    display: grid;
++    gap: 0.4rem;
++  }
++
++  .lp-foot__rotulo {
++    margin: 0 0 0.2rem;
++    font-size: 0.6875rem;
++    font-weight: 700;
++    letter-spacing: 0.14em;
++    text-transform: uppercase;
++    color: var(--color-texto-suave);
++  }
++
++  .lp-foot__contatos a {
++    display: inline-flex;
++    align-items: center;
++    gap: 0.45rem;
++    font-size: 0.8125rem;
++    color: var(--color-texto-suave);
++    text-decoration: none;
++    overflow-wrap: anywhere;
++  }
++
++  .lp-foot__contatos svg {
++    flex: 0 0 auto;
++    width: 0.95rem;
++    height: 0.95rem;
++    color: var(--color-primaria-clara);
++  }
++
++  .lp-foot__contatos a:hover {
++    color: var(--color-primaria-clara);
++  }
++
+   .lp-disclaimer {
+-    margin: -2.5rem 0 0;
++    margin: 0;
+     font-size: 0.75rem;
+     line-height: 1.6;
+     color: color-mix(in srgb, var(--color-texto-suave) 80%, transparent);
+@@ -1426,6 +1596,18 @@
+     .lp-never ul {
+       grid-template-columns: repeat(2, minmax(0, 1fr));
+     }
++
++    .lp-suporte {
++      grid-template-columns: 1fr;
++    }
++
++    .lp-suporte__acoes {
++      justify-content: flex-start;
++    }
++
++    .lp-suporte__dados {
++      text-align: left;
++    }
+   }
+ 
+   @media (max-width: 900px) {
+@@ -1437,6 +1619,11 @@
+     .lp-panel {
+       max-width: 32rem;
+     }
++
++    .lp-plans {
++      grid-template-columns: 1fr;
++      max-width: 34rem;
++    }
+   }
+ 
+   @media (max-width: 720px) {
+@@ -1448,13 +1635,14 @@
+       grid-template-columns: 1fr;
+     }
+ 
+-    .lp-never ul {
++    .lp-safety--3 {
+       grid-template-columns: 1fr;
+     }
+ 
+-    .lp-disclaimer {
+-      margin-top: -1.5rem;
++    .lp-never ul {
++      grid-template-columns: 1fr;
+     }
++
+   }
+ 
+   @media (max-width: 420px) {
