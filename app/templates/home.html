@@ -1,94 +1,529 @@
 {% extends "base.html" %}
-{% block titulo %}Início | Monitoramento{% endblock %}
+{% block titulo %}Monitoramento de vazamentos para criadores de conteúdo{% endblock %}
+
+{% macro icone_lp(nome) -%}
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+  {%- if nome == "olho" -%}
+  <path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>
+  {%- elif nome == "escudo" -%}
+  <path d="M12 3l7 3v5.5c0 4.3-2.9 7.8-7 9.5-4.1-1.7-7-5.2-7-9.5V6z"/><path d="M9.2 11.8l1.9 1.9 3.6-3.8"/>
+  {%- elif nome == "busca" -%}
+  <circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>
+  {%- elif nome == "camadas" -%}
+  <path d="M12 3l8 4.5-8 4.5-8-4.5L12 3z"/><path d="M4 12l8 4.5 8-4.5"/><path d="M4 16.5L12 21l8-4.5"/>
+  {%- elif nome == "relogio" -%}
+  <circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 1.8"/>
+  {%- elif nome == "email" -%}
+  <rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5L12 13l8.5-6.5"/>
+  {%- elif nome == "documento" -%}
+  <path d="M7 3h6l4 4v14H7z"/><path d="M13 3v4h4"/><path d="M9.5 12h5M9.5 16h5"/>
+  {%- elif nome == "trava" -%}
+  <rect x="4.5" y="10" width="15" height="10" rx="2"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10"/>
+  {%- elif nome == "usuario" -%}
+  <circle cx="12" cy="8.5" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>
+  {%- elif nome == "check" -%}
+  <path d="M4 12.5l5 5L20 6.5"/>
+  {%- elif nome == "seta" -%}
+  <path d="M5 12h14"/><path d="M13 6l6 6-6 6"/>
+  {%- else -%}
+  <circle cx="12" cy="12" r="8"/>
+  {%- endif -%}
+</svg>
+{%- endmacro %}
+
 {% block conteudo %}
-<section class="hero">
-  <div class="hero-copy">
-    <span class="eyebrow"><span class="status-dot"></span> Monitoramento visual</span>
-    <h1>Mais controle sobre sua <span>presença digital.</span></h1>
-    <p class="hero-description">
-      Organize imagens oficiais e compare arquivos suspeitos em um só lugar,
-      com um fluxo simples e direto.
+{% if current_user %}
+
+<div class="mx-auto grid w-full max-w-4xl gap-6 py-2">
+  <header>
+    <span class="ds-eyebrow">Painel de operação</span>
+    <h1 class="mb-2 mt-2 text-[clamp(1.7rem,5vw,2.4rem)] font-bold leading-tight tracking-tight text-texto">
+      Visão do administrador
+    </h1>
+    <p class="ds-card__texto">
+      Atalhos para o que pede ação agora e o checklist das contas que ainda não
+      conseguem gerar resultado.
     </p>
-    <div class="hero-actions">
-      <a class="button button-primary" href="/busca-web">Abrir busca</a>
-    </div>
-  </div>
+  </header>
 
-  <aside class="hero-panel" aria-label="Etapas do monitoramento">
-    <div class="panel-topline">
-      <span class="panel-label">SEU ESPAÇO DE TRABALHO</span>
-      <span class="panel-indicator">● ATIVO</span>
-    </div>
-    <div class="scan-visual" aria-hidden="true">
-      <div class="scan-frame">
-        <span class="scan-corner corner-top-left"></span>
-        <span class="scan-corner corner-top-right"></span>
-        <span class="scan-corner corner-bottom-left"></span>
-        <span class="scan-corner corner-bottom-right"></span>
-        <span class="scan-orbit orbit-one"></span>
-        <span class="scan-orbit orbit-two"></span>
-        <span class="scan-core"></span>
-        <span class="scan-line"></span>
-      </div>
-    </div>
-    <div class="panel-caption">
+  <section aria-label="Atalhos de operação" class="grid gap-3 sm:grid-cols-3">
+    <a class="ds-card no-underline" href="/admin">
+      <p class="ds-card__titulo mb-1">Painel admin</p>
+      <p class="ds-card__texto mb-0">Sinais de abuso, uso do dia e últimas ações.</p>
+    </a>
+    <a class="ds-card no-underline" href="/busca-web">
+      <p class="ds-card__titulo mb-1">Busca na web</p>
+      <p class="ds-card__texto mb-0">Rodar uma busca e revisar os resultados.</p>
+    </a>
+    <a class="ds-card no-underline" href="/usuarios">
+      <p class="ds-card__titulo mb-1">Usuários</p>
+      <p class="ds-card__texto mb-0">Contas, papéis e permissões.</p>
+    </a>
+  </section>
+
+  {% if pendencias is defined and pendencias %}
+  <section aria-labelledby="pendencias-title" class="ds-card">
+    <header class="ds-card__cabecalho">
       <div>
-        <strong>Fluxo de análise</strong>
-        <p>Seu próximo passo começa aqui.</p>
+        <span class="ds-eyebrow">PRÓXIMOS PASSOS</span>
+        <h2 class="ds-card__titulo mt-1" id="pendencias-title">
+          O que falta arrumar ({{ pendencias|length }})
+        </h2>
+        <p class="ds-card__texto">Contas que ainda não conseguem gerar resultado com o botão de busca.</p>
       </div>
-      <span class="panel-arrow" aria-hidden="true">↗</span>
-    </div>
-  </aside>
-</section>
+    </header>
+    <ul class="ds-lista">
+      {% for pendencia in pendencias %}
+      <li class="ds-lista__item">
+        <div>
+          <p class="ds-lista__titulo">{{ pendencia.usuario }}</p>
+          <p class="ds-lista__texto">{{ pendencia.texto }}</p>
+        </div>
+        <a class="ds-btn ds-btn--secundario ds-btn--pequeno" href="{{ pendencia.link }}">{{ pendencia.acao }}</a>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+</div>
 
-<section class="workflows" aria-labelledby="workflows-title">
-  <div class="section-heading">
+{% else %}
+
+<div class="lp">
+
+  <section class="lp-hero" aria-labelledby="lp-titulo">
     <div>
-      <span class="eyebrow">COMECE POR AQUI</span>
-      <h2 id="workflows-title">O que você quer fazer?</h2>
+      <span class="lp-badge">Monitoramento de conteúdo vazado</span>
+      <h1 class="lp-title" id="lp-titulo">
+        Seu conteúdo vazou.
+        <em>Agora você tem um plano.</em>
+      </h1>
+      <p class="lp-lead">
+        O Monitoramento procura links com o seu nome e os seus perfis, organiza o
+        que precisa da sua decisão e prepara cada pedido de remoção — site, CDN,
+        hospedagem e registrador — <strong>com texto pronto, prazo e histórico.</strong>
+      </p>
+      <div class="lp-actions">
+        <a class="ds-btn ds-btn--primario" href="/cadastro">
+          Criar conta grátis
+          {{ icone_lp("seta") }}
+        </a>
+        <a class="ds-btn ds-btn--secundario" href="#como-funciona">Ver como funciona</a>
+      </div>
+      <ul class="lp-trust">
+        <li>{{ icone_lp("check") }} Nenhum acesso ao site do vazamento</li>
+        <li>{{ icone_lp("check") }} Nada é enviado sem a sua autorização</li>
+        <li>{{ icone_lp("check") }} Exclusão de conta apaga seus dados</li>
+      </ul>
     </div>
-    <p>Acesse rapidamente as ferramentas do seu espaço.</p>
-  </div>
 
-  <div class="workflow-grid">
-    {% if current_user and current_user.role == "admin" %}
-    <a class="workflow-card" href="/usuarios">
-      <span class="card-icon" aria-hidden="true">01</span>
-      <span class="card-link" aria-hidden="true">↗</span>
-      <h3>Usuários</h3>
-      <p>Cadastre usuários e gerencie suas permissões.</p>
-      <span class="card-action">Gerenciar usuários <span aria-hidden="true">→</span></span>
-    </a>
-    {% endif %}
-    <a class="workflow-card" href="/busca-web">
-      <span class="card-icon" aria-hidden="true">02</span>
-      <span class="card-link" aria-hidden="true">↗</span>
-      <h3>Busca na web</h3>
-      <p>Pesquise por nome ou foto usando SerpApi.</p>
-      <span class="card-action">Abrir busca na web <span aria-hidden="true">→</span></span>
-    </a>
-  </div>
-</section>
+    <aside class="lp-panel" aria-label="Ilustração da fila de revisão">
+      <div class="lp-panel__top">
+        <span class="lp-panel__label">Fila de revisão</span>
+        <span class="lp-panel__live">3 NOVOS</span>
+      </div>
+      <ul class="lp-queue">
+        <li class="lp-queue__item">
+          <span class="lp-score">92</span>
+          <div>
+            <p class="lp-queue__titulo">Álbum com 24 arquivos</p>
+            <p class="lp-queue__meta">files-exemplo.net · nome + @ no título</p>
+          </div>
+          <span class="ds-badge ds-badge--perigo">Vazamento</span>
+        </li>
+        <li class="lp-queue__item">
+          <span class="lp-score">74</span>
+          <div>
+            <p class="lp-queue__titulo">Vídeo indexado</p>
+            <p class="lp-queue__meta">album-exemplo.org · domínio observado</p>
+          </div>
+          <span class="ds-badge ds-badge--alerta">Revisar</span>
+        </li>
+        <li class="lp-queue__item">
+          <span class="lp-score lp-score--baixo">31</span>
+          <div>
+            <p class="lp-queue__titulo">Página de busca</p>
+            <p class="lp-queue__meta">buscador-exemplo.com · abaixo do corte</p>
+          </div>
+          <span class="ds-badge ds-badge--neutro">Indefinido</span>
+        </li>
+      </ul>
+      <div class="lp-queue__acoes" aria-hidden="true">
+        <span class="lp-chip">É meu</span>
+        <span class="lp-chip">Não é</span>
+        <span class="lp-chip">Não sei</span>
+      </div>
+      <p class="lp-panel__nota">Você decide cada item. O app não decide por você.</p>
+    </aside>
+  </section>
 
-{% if pendencias is defined and pendencias %}
-<section class="workflows" aria-labelledby="pendencias-title">
-  <div class="section-heading">
+  <section class="lp-section" aria-labelledby="lp-problema">
+    <div class="lp-head">
+      <span class="lp-kicker">O problema</span>
+      <h2 class="lp-h2" id="lp-problema">O vazamento aparece. E você descobre no susto.</h2>
+      <p class="lp-sub">
+        Sem um processo, cada link vira uma decisão improvisada: abrir o site (e o
+        risco), descobrir quem hospeda, escrever um e-mail e torcer. Enquanto isso,
+        o conteúdo se espalha em cópias e espelhos.
+      </p>
+    </div>
+    <div class="lp-problems">
+      <article class="lp-card">
+        <span class="lp-card__num">01</span>
+        <h3>Descoberta tardia</h3>
+        <p>O conteúdo circula em índices, álbuns e espelhos que não aparecem quando você digita seu nome no Google.</p>
+      </article>
+      <article class="lp-card">
+        <span class="lp-card__num">02</span>
+        <h3>Pedido no lugar errado</h3>
+        <p>Sem saber quem responde pelo domínio, o pedido chega a quem não pode agir — e o link continua no ar.</p>
+      </article>
+      <article class="lp-card">
+        <span class="lp-card__num">03</span>
+        <h3>Nada fica registrado</h3>
+        <p>Sem datas, respostas e reincidências, é impossível saber o que funcionou ou repetir o que deu certo.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="lp-section" id="como-funciona" aria-labelledby="lp-como">
+    <div class="lp-head">
+      <span class="lp-kicker">Como funciona</span>
+      <h2 class="lp-h2" id="lp-como">Da denúncia à decisão, em quatro passos.</h2>
+      <p class="lp-sub">
+        A busca faz o trabalho repetitivo. Você fica com o que só você pode fazer:
+        confirmar o que é seu e decidir o próximo passo.
+      </p>
+    </div>
+    <ol class="lp-steps">
+      <li class="lp-step">
+        <span class="lp-step__num">1</span>
+        <h3>Confirme seus perfis</h3>
+        <p>Instagram, TikTok, OnlyFans, Privacy, X, YouTube e Telegram, entre outras plataformas, com @ conferido e variações do seu nome. Suas páginas oficiais ficam fora dos resultados.</p>
+      </li>
+      <li class="lp-step">
+        <span class="lp-step__num">2</span>
+        <h3>Agende a varredura</h3>
+        <p>Diária ou semanal, no horário que você escolher e dentro do limite do seu plano. Cada resultado recebe nota, motivos e classificação por regras — sem achismo.</p>
+      </li>
+      <li class="lp-step">
+        <span class="lp-step__num">3</span>
+        <h3>Revise com contexto</h3>
+        <p>Um card por grupo, com domínio, título, nota e o que a busca viu. É meu, Não é ou Não sei, com desfazer e a opção de abrir o site só se quiser.</p>
+      </li>
+      <li class="lp-step">
+        <span class="lp-step__num">4</span>
+        <h3>Peça a remoção</h3>
+        <p>Texto com seus links e dados, contato do site e, quando não resolve, a escada: CDN, hospedagem, registrador, Google, Bing e Telegram — com prazos a cumprir.</p>
+      </li>
+    </ol>
+    <p class="lp-note">
+      O app não envia nada sozinho. Você revisa, copia e envia. Com autorização
+      assinada, um operador de confiança pode agir em seu nome dentro do escopo
+      aprovado — e cada envio fica registrado.
+    </p>
+  </section>
+
+  <section class="lp-section" aria-labelledby="lp-recursos">
+    <div class="lp-head">
+      <span class="lp-kicker">O que está incluído</span>
+      <h2 class="lp-h2" id="lp-recursos">Do primeiro sinal ao link fora do ar.</h2>
+      <p class="lp-sub">
+        Um fluxo completo, não uma lista de links. Cada etapa deixa rastro para você
+        — e para quem te representa.
+      </p>
+    </div>
+    <div class="lp-features">
+      <article class="lp-card">
+        <span class="lp-icon">{{ icone_lp("busca") }}</span>
+        <h3>Busca em 15 plataformas</h3>
+        <p>Nome, @ e variações combinados com domínios e termos de vazamento, em consultas agendadas.</p>
+      </article>
+      <article class="lp-card">
+        <span class="lp-icon">{{ icone_lp("olho") }}</span>
+        <h3>Nota com motivos</h3>
+        <p>Cada resultado mostra por que foi sinalizado: @ na URL, domínio de vazamento, padrão de álbum. Nada de caixa-preta.</p>
+      </article>
+      <article class="lp-card">
+        <span class="lp-icon">{{ icone_lp("camadas") }}</span>
+        <h3>Cadeia do domínio</h3>
+        <p>Site, CDN, hospedagem e registrador identificados por DNS e RDAP, com contato de abuso e origem do dado.</p>
+      </article>
+      <article class="lp-card">
+        <span class="lp-icon">{{ icone_lp("documento") }}</span>
+        <h3>Pedidos em PT e EN</h3>
+        <p>Modelos editáveis por camada, com os seus links preenchidos. Marcados para revisão do seu advogado.</p>
+      </article>
+      <article class="lp-card">
+        <span class="lp-icon">{{ icone_lp("relogio") }}</span>
+        <h3>Escada de escalonamento</h3>
+        <p>Dia 0: site, hospedagem, Google e Bing. Dia 4: reenvio e DMCA. Dia 8: registrador, índices e Telegram.</p>
+      </article>
+      <article class="lp-card">
+        <span class="lp-icon">{{ icone_lp("escudo") }}</span>
+        <h3>Monitor de reupload</h3>
+        <p>Depois da remoção, o mesmo conteúdo é vigiado por 8 semanas em outros links, álbuns e domínios.</p>
+      </article>
+      <article class="lp-card">
+        <span class="lp-icon">{{ icone_lp("email") }}</span>
+        <h3>Avisos que não expõem</h3>
+        <p>E-mail com contagem, domínio e título — sem trecho, imagem ou URL do site. O link do aviso exige login.</p>
+      </article>
+      <article class="lp-card">
+        <span class="lp-icon">{{ icone_lp("documento") }}</span>
+        <h3>Linha do tempo e exportação</h3>
+        <p>Detectado, revisado, enviado e removido, link por link. CSV e PDF só com metadados, para levar ao advogado.</p>
+      </article>
+      <article class="lp-card">
+        <span class="lp-icon">{{ icone_lp("usuario") }}</span>
+        <h3>Representação autorizada</h3>
+        <p>Contrato com escopos, vigência e aprovação item a item nas ações de maior impacto. Revogável em um toque.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="lp-section" aria-labelledby="lp-controle">
+    <div class="lp-head">
+      <span class="lp-kicker">Você no controle</span>
+      <h2 class="lp-h2" id="lp-controle">Uma ferramenta que trabalha para você — não no seu lugar.</h2>
+      <p class="lp-sub">
+        Remoção de conteúdo envolve o seu nome, a sua imagem e decisões jurídicas.
+        Por isso o produto é construído para ampliar o seu controle, não para tirá-lo.
+      </p>
+    </div>
+    <div class="lp-control">
+      <article class="lp-card lp-card--linha">
+        <h3>Nada é enviado pelo app</h3>
+        <p>Ele prepara o texto, o destino e o prazo. O envio é seu, no seu tempo e no seu canal.</p>
+      </article>
+      <article class="lp-card lp-card--linha">
+        <h3>A palavra final é sua</h3>
+        <p>“É meu” não é decidido por algoritmo. A busca sugere; quem confirma o vazamento é você.</p>
+      </article>
+      <article class="lp-card lp-card--linha">
+        <h3>Aprovação item a item</h3>
+        <p>Em domínio, advogado ou envio em nome de terceiros, o operador não decide: você aprova cada ação.</p>
+      </article>
+      <article class="lp-card lp-card--linha">
+        <h3>Contrato com escopo</h3>
+        <p>Autorização com escopos ligáveis, vigência e aviso de ciência. Suspender ou revogar é imediato.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="lp-section" id="seguranca" aria-labelledby="lp-seguranca">
+    <div class="lp-head">
+      <span class="lp-kicker">Segurança e privacidade</span>
+      <h2 class="lp-h2" id="lp-seguranca">Segurança não é um recurso extra. É o ponto de partida.</h2>
+      <p class="lp-sub">
+        Quem trabalha com conteúdo íntimo precisa de uma ferramenta que não aumente
+        o risco. O Monitoramento foi desenhado para reduzir exposição — inclusive a
+        sua.
+      </p>
+    </div>
+
+    <div class="lp-safety">
+      <article class="lp-safety__item">
+        <span class="lp-icon">{{ icone_lp("olho") }}</span>
+        <h3>O site do vazamento nunca é aberto</h3>
+        <p>
+          A identificação de quem responde pelo link usa apenas DNS e RDAP. O app não
+          faz requisição HTTP ao site infrator, não baixa mídia e não compara imagens.
+          Os dados vêm do buscador e dos registros públicos de domínio.
+        </p>
+      </article>
+      <article class="lp-safety__item">
+        <span class="lp-icon">{{ icone_lp("trava") }}</span>
+        <h3>Sua senha nunca é guardada</h3>
+        <p>
+          Senhas são armazenadas como hash Argon2, com mínimo de 12 caracteres. As
+          sessões duram 14 dias, ficam no banco apenas como hash e são revogadas ao
+          sair, trocar a senha ou o e-mail. Após 5 tentativas erradas em 15 minutos, o
+          login é bloqueado.
+        </p>
+      </article>
+      <article class="lp-safety__item">
+        <span class="lp-icon">{{ icone_lp("escudo") }}</span>
+        <h3>Sessão e navegador protegidos</h3>
+        <p>
+          Cookie <code>HttpOnly</code>, <code>SameSite=Lax</code> e <code>Secure</code>,
+          token CSRF em cada formulário, política de conteúdo (CSP), bloqueio de frame,
+          <code>nosniff</code>, <code>Referrer-Policy</code>, <code>Permissions-Policy</code>,
+          COOP e HSTS. Páginas autenticadas não ficam em cache.
+        </p>
+      </article>
+      <article class="lp-safety__item">
+        <span class="lp-icon">{{ icone_lp("documento") }}</span>
+        <h3>Trilha que não pode ser reescrita</h3>
+        <p>
+          A auditoria é append-only no banco: não aceita edição nem exclusão. Cada ação
+          sensível guarda ator, alvo, data e resultado — nunca senha, token ou trecho
+          do site.
+        </p>
+      </article>
+      <article class="lp-safety__item">
+        <span class="lp-icon">{{ icone_lp("usuario") }}</span>
+        <h3>Seus dados, a sua decisão</h3>
+        <p>
+          A exclusão da conta exige senha e a palavra EXCLUIR, apaga candidatos,
+          perfis, pedidos e fotos, e anonimiza a auditoria, que fica por 12 meses e
+          depois é purgada. Nada de segredo no código: tudo em variável de ambiente.
+        </p>
+      </article>
+      <article class="lp-safety__item">
+        <span class="lp-icon">{{ icone_lp("email") }}</span>
+        <h3>Avisos sem conteúdo sensível</h3>
+        <p>
+          O e-mail leva só a contagem, o domínio e o título dos três resultados de maior
+          nota. Sem trecho, miniatura ou URL do site. O link para a fila exige login e
+          não carrega dados.
+        </p>
+      </article>
+    </div>
+
+    <div class="lp-never">
+      <h3>O que o Monitoramento nunca faz</h3>
+      <ul>
+        <li>{{ icone_lp("check") }} Abrir a página do vazamento</li>
+        <li>{{ icone_lp("check") }} Baixar ou processar mídia</li>
+        <li>{{ icone_lp("check") }} Enviar pedidos sozinho</li>
+        <li>{{ icone_lp("check") }} Decidir o que é seu por você</li>
+        <li>{{ icone_lp("check") }} Expor conteúdo nos avisos</li>
+        <li>{{ icone_lp("check") }} Guardar segredos no repositório</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="lp-section" aria-labelledby="lp-quem">
+    <div class="lp-head">
+      <span class="lp-kicker">Para quem é</span>
+      <h2 class="lp-h2" id="lp-quem">Feito para quem vive da própria imagem.</h2>
+    </div>
+    <div class="lp-problems">
+      <article class="lp-card">
+        <span class="lp-icon">{{ icone_lp("usuario") }}</span>
+        <h3>Criadores independentes</h3>
+        <p>Você cuida dos seus perfis, das suas vendas e da sua carreira. Aqui, o vazamento deixa de ser uma emergência sem processo.</p>
+      </article>
+      <article class="lp-card">
+        <span class="lp-icon">{{ icone_lp("camadas") }}</span>
+        <h3>Estúdios e agências</h3>
+        <p>Cada conta vê apenas os seus dados. A operação acompanha o que foi detectado, pedido e removido, sem misturar criadoras.</p>
+      </article>
+      <article class="lp-card">
+        <span class="lp-icon">{{ icone_lp("escudo") }}</span>
+        <h3>Quem representa criadoras</h3>
+        <p>Operador com acesso só às contas atribuídas, contrato de representação e trava de envio: sem autorização ativa, nada sai em nome dela.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="lp-section" aria-labelledby="lp-faq">
+    <div class="lp-head">
+      <span class="lp-kicker">Perguntas frequentes</span>
+      <h2 class="lp-h2" id="lp-faq">Antes de criar sua conta.</h2>
+    </div>
+    <div class="lp-faq">
+      <details>
+        <summary>O Monitoramento remove o conteúdo por mim?</summary>
+        <p>
+          Não automaticamente. Ele encontra, pontua, organiza e prepara o pedido com
+          texto, contato e prazo. O envio é feito por você. Se você autorizar um
+          operador por contrato, ele pode agir em seu nome dentro do escopo aprovado — e
+          cada envio fica registrado na auditoria.
+        </p>
+      </details>
+      <details>
+        <summary>O app abre o site do vazamento?</summary>
+        <p>
+          Não. A presença do link é medida pela busca, e a identificação de CDN,
+          hospedagem e registrador usa apenas DNS e RDAP. Nenhuma requisição HTTP vai
+          ao site, nenhuma mídia é baixada e nenhuma imagem é comparada.
+        </p>
+      </details>
+      <details>
+        <summary>Preciso de advogado?</summary>
+        <p>
+          Os modelos de pedido são pontos de partida, marcados na interface como
+          “modelo a ser revisado por advogado”. O app não cita base legal nem promete
+          prazo jurídico: esses trechos são preenchidos por você ou pelo seu advogado.
+        </p>
+      </details>
+      <details>
+        <summary>A busca encontra tudo?</summary>
+        <p>
+          Não existe busca com cobertura total. O Monitoramento trabalha com os
+          resultados que os buscadores devolvem e mostra nota e motivos para você
+          revisar. Ele não garante que todo conteúdo existente será encontrado.
+        </p>
+      </details>
+      <details>
+        <summary>Quais plataformas posso monitorar?</summary>
+        <p>
+          Instagram, TikTok, Bluesky, X, YouTube, Snapchat, Telegram, Linktree, Twitch,
+          Kick, Facebook, OnlyFans, Privacy, Fansly e Threads. O @ de cada perfil passa
+          por uma confirmação antes de ser salvo, e o cadastro avisa quando a plataforma
+          não permite conferência automática.
+        </p>
+      </details>
+      <details>
+        <summary>Quanto custa?</summary>
+        <p>
+          Você começa com uma conta gratuita. Os limites de perfis monitorados e de
+          varreduras por dia do seu plano aparecem no painel, e não há cobrança
+          automática. Se um dia houver plano pago, ele será contratado por você, com
+          valor e condições explícitos.
+        </p>
+      </details>
+      <details>
+        <summary>Meus dados ficam seguros?</summary>
+        <p>
+          Além da proteção de senha e sessão, cada conta acessa apenas os próprios
+          dados, com CSRF em todos os formulários e auditoria de ações sensíveis. Você
+          pode excluir a conta e os dados a qualquer momento, com confirmação por senha.
+        </p>
+      </details>
+    </div>
+  </section>
+
+  <section class="lp-cta" aria-labelledby="lp-final">
+    <span class="lp-badge">Conta gratuita</span>
+    <h2 class="lp-h2" id="lp-final">Comece pelo que está ao seu alcance hoje.</h2>
+    <p class="lp-lead lp-lead--centro">
+      Confirme seus perfis e deixe a próxima varredura procurar por você. Se
+      encontrar algo, você terá o texto, o destino e o prazo na mão — e não mais
+      uma madrugada de decisões no escuro.
+    </p>
+    <div class="lp-actions lp-actions--centro">
+      <a class="ds-btn ds-btn--primario" href="/cadastro">
+        Criar conta grátis
+        {{ icone_lp("seta") }}
+      </a>
+      <a class="ds-btn ds-btn--secundario" href="/login">Já tenho conta</a>
+    </div>
+    <p class="lp-note lp-note--centro">
+      Sem cobrança automática · Você exclui sua conta e seus dados quando quiser.
+    </p>
+  </section>
+
+  <footer class="lp-foot">
     <div>
-      <span class="eyebrow">PRÓXIMOS PASSOS</span>
-      <h2 id="pendencias-title">O que falta arrumar ({{ pendencias|length }})</h2>
+      <p class="lp-foot__marca">Monitoramento</p>
+      <p class="lp-foot__texto">Monitoramento de vazamentos para criadores de conteúdo.</p>
     </div>
-    <p>Contas que ainda não conseguem gerar resultado com o botão de busca.</p>
-  </div>
-  <div class="workflow-grid">
-    {% for pendencia in pendencias %}
-    <a class="workflow-card" href="{{ pendencia.link }}">
-      <span class="card-link" aria-hidden="true">↗</span>
-      <h3>{{ pendencia.usuario }}</h3>
-      <p>{{ pendencia.texto }}</p>
-      <span class="card-action">{{ pendencia.acao }} <span aria-hidden="true">→</span></span>
-    </a>
-    {% endfor %}
-  </div>
-</section>
+    <nav aria-label="Links do rodapé" class="lp-foot__links">
+      <a href="#como-funciona">Como funciona</a>
+      <a href="#seguranca">Segurança</a>
+      <a href="/login">Entrar</a>
+      <a href="/cadastro">Criar conta</a>
+    </nav>
+  </footer>
+  <p class="lp-disclaimer">
+    O Monitoramento não hospeda, não exibe e não reproduz conteúdo vazado. Os modelos
+    de pedido são pontos de partida e devem ser revisados por um advogado antes do envio.
+  </p>
+
+</div>
+
 {% endif %}
 {% endblock %}
