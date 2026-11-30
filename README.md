@@ -370,6 +370,54 @@ aceitação de Google/Bing). **Baixar CSV** (`/remocao-metricas.csv`) sai só co
 metadados: domínio, camada, degrau, status, datas e dias até a remoção — sem
 URL, título, trecho ou destinatário.
 
+### Monitor de reupload e domínios reincidentes (fase 5D)
+
+Depois que um link é marcado como **removido**, a Fase 5D vigia se o mesmo
+conteúdo reaparece em outro link, álbum ou domínio. Tudo é feito com metadados
+que a busca já devolveu — título, trecho, URL, domínio, número de arquivos e
+tamanho extraídos por regex ("25 files", "25 arquivos", "2.63 GB"). O app
+**não abre a página do site, não baixa mídia e não compara imagem ou hash**.
+
+As regras ficam em `app/core/reupload_regras.yaml` (similaridade de título,
+palavras genéricas, tolerância de tamanho, 8 semanas de vigilância semanal,
+limite de consultas por rodada, N ocasiões para reincidência e o degrau em que
+a reincidência entra, por padrão o dia 4). A similaridade usa `difflib` do
+próprio Python: o projeto não instala `pg_trgm` nem exige privilégio de
+extensão no PostgreSQL.
+
+- `impressao_candidato` guarda título normalizado, tokens, tipo de página
+  (`album`, `pasta`, `arquivo`, `pagina`), nº de arquivos, tamanho, domínio e
+  nome-base casado. É gerada ao salvar e ao atualizar o candidato.
+- `detectar_reuploads(execucao_id)` roda no fim de cada busca: compara os
+  candidatos **novos daquela execução** com os itens da **mesma criadora** com
+  status `leaked` (confirmado/removido). Mesmo título + mesmos arquivos + outro
+  domínio é confiança **alta**; título diferente com mesmos arquivos e tamanho
+  é **média**; título só de palavras genéricas ou sem o nome/variação da
+  criadora não gera alerta. Um alerta por `chave_grupo` (debounce).
+- `possivel_reupload` é a fila da criadora, com nível, nota, motivos e status
+  (`novo`, `confirmado`, `descartado`, `nao_sei`). A tela **Revisão** ganhou o
+  cartão "Possível reupload de item removido em DATA", comparação lado a lado
+  só de metadados e os botões **É reupload**, **Não é** e **Não sei**.
+- **É reupload** cria um pedido novo com anotação `reincidência` e já abre a
+  ação no degrau configurado (dia 4), não no dia 0; o candidato vira `leaked` e
+  entra na escada 5C. O contador **Possíveis reuploads** aparece no painel.
+- `vigilancia` nasce quando uma ação vira `removido` (8 semanas, semanal) e
+  reconsulta os modelos M1/M2 do `consulta_log` que acharam o item. Cada
+  consulta grava `vigilancia_consulta`; provedor sem cota/chave é **pulado com
+  aviso** e os demais seguem. Ao fim do prazo o status vira `encerrada` e nada
+  mais é enfileirado. Com Redis, a vigilância usa a mesma fila das buscas; sem
+  Redis, o scheduler roda a consulta no ciclo diário.
+- `dominio_suspeito.n_reuploads` (global) e `dominio_reincidencia` (por
+  criadora) alimentam o selo **domínio reincidente** na revisão, na escada e
+  nas sugestões de ação do domínio. As métricas de `/remocao` somam taxa de
+  reaparição por domínio e por hospedagem, dias entre remoção e reaparição,
+  reuploads confirmados e cota gasta por provedor.
+- Os avisos usam a caixa de saída e as preferências da Fase 6 (`email_scan`),
+  sem canal novo; o e-mail leva só domínio, título e a contagem de possíveis
+  reuploads — nunca trecho ou imagem.
+
+Testes da fase: `python -m pytest tests/test_reupload.py`.
+
 ### Domínios suspeitos (revisão humana)
 
 A lista de domínios usada pela pontuação e pelas consultas M2 fica na tabela

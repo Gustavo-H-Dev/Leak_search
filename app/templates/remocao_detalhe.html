@@ -17,7 +17,23 @@
       <span class="ds-badge ds-badge--{% if pedido.status == 'removido' %}sucesso{% elif pedido.status == 'recusado' %}perigo{% elif pedido.status == 'a_enviar' %}alerta{% elif pedido.status == 'enviado' %}info{% else %}neutro{% endif %}">
         {{ status_nomes.get(pedido.status, pedido.status) }}
       </span>
+      {% if dominio_reincidente %}
+      <span class="ds-badge ds-badge--perigo">domínio reincidente</span>
+      {% endif %}
     </p>
+    {% if dominio_reincidente %}
+    <p class="ds-alerta ds-alerta--erro mt-2" role="note">
+      Este domínio teve {{ dominio_reincidente.n_reuploads }} reupload(s) confirmado(s)
+      em {{ dominio_reincidente.n_reincidencias }} ocasião(ões). Vale uma ação no
+      nível do domínio (registrador ou índice), além dos links individuais.
+    </p>
+    {% endif %}
+    {% if reuploads_pedido %}
+    <p class="ds-alerta ds-alerta--alerta mt-2" role="status">
+      {{ reuploads_pedido|length }} possível(is) reupload(s) deste domínio esperando revisão.
+      <a class="text-primaria-clara" href="/revisao?target_user_id={{ target_user_id }}#reuploads">Revisar</a>.
+    </p>
+    {% endif %}
   </header>
 
   {% if mensagem %}

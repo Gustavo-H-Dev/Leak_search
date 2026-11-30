@@ -110,6 +110,111 @@
     </form>
   </div>
 
+  {% if reuploads %}
+  <section class="grid gap-3" id="reuploads" aria-labelledby="reuploads-titulo">
+    <header>
+      <span class="ds-eyebrow">Monitor de reupload</span>
+      <h2 class="ds-card__titulo" id="reuploads-titulo">
+        Possíveis reuploads ({{ reuploads|length }})
+      </h2>
+      <p class="ds-card__texto">
+        Um link novo com metadados parecidos com um item já confirmado ou
+        removido. Só título, domínio, número de arquivos e tamanho: o app não
+        abre o site nem compara imagem. Quem decide é você.
+      </p>
+    </header>
+    {% for item in reuploads %}
+    <article class="ds-card min-w-0" aria-labelledby="reupload-{{ item.id }}">
+      <header class="ds-card__cabecalho">
+        <div class="min-w-0">
+          <p class="ds-lista__texto m-0">
+            <span class="ds-badge ds-badge--alerta">Possível reupload</span>
+            {% if item.novo_dominio in dominios_reincidentes %}
+            <span class="ds-badge ds-badge--perigo">domínio reincidente</span>
+            {% endif %}
+          </p>
+          <h3 class="ds-card__titulo mt-1 break-words" id="reupload-{{ item.id }}">
+            {{ item.novo_titulo|truncate(140) }}
+          </h3>
+          <p class="ds-lista__texto mt-1">
+            Possível reupload de item removido em
+            {{ ((item.origem_removido_em or item.origem_leak_removido_em or "data não registrada")|string)[:10] }}
+          </p>
+        </div>
+        <span class="ds-badge ds-badge--{% if item.nivel == 'alta' %}perigo{% elif item.nivel == 'media' %}alerta{% else %}neutro{% endif %} shrink-0">
+          Confiança {{ item.nivel }} · {{ item.nota }}/100
+        </span>
+      </header>
+
+      <div class="overflow-x-auto">
+        <table class="ds-tabela">
+          <thead>
+            <tr><th>Metadado</th><th>Item removido</th><th>Possível reupload</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td data-rotulo="Metadado">Título</td>
+              <td data-rotulo="Item removido" class="break-words">{{ item.origem_titulo|truncate(90) }}</td>
+              <td data-rotulo="Possível reupload" class="break-words">{{ item.novo_titulo|truncate(90) }}</td>
+            </tr>
+            <tr>
+              <td data-rotulo="Metadado">Domínio</td>
+              <td data-rotulo="Item removido">{{ item.origem_dominio }}</td>
+              <td data-rotulo="Possível reupload">{{ item.novo_dominio }}</td>
+            </tr>
+            <tr>
+              <td data-rotulo="Metadado">Arquivos</td>
+              <td data-rotulo="Item removido">{{ item.origem_n_arquivos or "—" }}</td>
+              <td data-rotulo="Possível reupload">{{ item.novo_n_arquivos or "—" }}</td>
+            </tr>
+            <tr>
+              <td data-rotulo="Metadado">Tamanho</td>
+              <td data-rotulo="Item removido">{% if item.origem_tamanho %}{{ "%.1f"|format(item.origem_tamanho / 1048576) }} MB{% else %}—{% endif %}</td>
+              <td data-rotulo="Possível reupload">{% if item.novo_tamanho %}{{ "%.1f"|format(item.novo_tamanho / 1048576) }} MB{% else %}—{% endif %}</td>
+            </tr>
+            <tr>
+              <td data-rotulo="Metadado">Primeira vez</td>
+              <td data-rotulo="Item removido">{{ item.origem_removido_em or "—" }}</td>
+              <td data-rotulo="Possível reupload">{{ (item.criado_em|string)[:16]|replace("T", " ") }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      {% if item.motivos %}
+      <details class="mt-3">
+        <summary class="cursor-pointer text-sm font-semibold text-primaria-clara">
+          Por que o app marcou isto
+        </summary>
+        <ul class="m-0 mt-2 grid gap-1 pl-5 text-sm text-texto-suave">
+          {% for motivo in item.motivos %}<li>{{ motivo }}</li>{% endfor %}
+        </ul>
+      </details>
+      {% endif %}
+
+      <div class="mt-3 flex flex-wrap gap-2">
+        {% if item.pedido_origem_id %}
+        <a class="ds-btn ds-btn--fantasma ds-btn--pequeno"
+           href="/remocao/{{ item.pedido_origem_id }}?target_user_id={{ target_user_id }}">
+          Histórico da remoção
+        </a>
+        {% endif %}
+      </div>
+
+      <form class="mt-3 flex flex-wrap gap-2" method="post"
+            action="/revisao/reupload/{{ item.id }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
+        {% for valor, rotulo, variante in reupload_decisoes %}
+        <button type="submit" name="decisao" value="{{ valor }}"
+                class="ds-btn ds-btn--{{ variante }} ds-btn--pequeno">{{ rotulo }}</button>
+        {% endfor %}
+      </form>
+    </article>
+    {% endfor %}
+  </section>
+  {% endif %}
+
   <div id="revisao-desfazer" class="ds-card" role="status" hidden>
     <p class="ds-card__texto m-0" id="revisao-desfazer-texto">Revisão salva.</p>
     <form class="mt-3 flex flex-wrap gap-2" method="post" action="/revisao/desfazer" id="revisao-desfazer-form">

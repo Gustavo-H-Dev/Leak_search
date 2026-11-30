@@ -1,0 +1,88 @@
+# Monitor de reupload (Fase 5D).
+#
+# Tudo aqui e metadado: titulo, trecho, URL, dominio, numero de arquivos e
+# tamanho. Nenhuma regra abre a pagina do site, baixa arquivo ou compara
+# imagem/hash de midia.
+#
+# Similaridade de titulo e medida em Python (difflib). O PostgreSQL nao usa
+# pg_trgm: a extensao nao esta instalada no projeto e nao vale exigir privilegio
+# de superusuario para uma comparacao que roda em milissegundos.
+
+versao: 1
+
+titulo:
+  # Titulos menores que isso nunca geram alerta: "videos 25 files" nao identifica
+  # ninguem.
+  minimo_caracteres: 12
+  # Limiares de similaridade (0 a 1) entre o titulo novo e o do item removido.
+  alta: 0.80
+  media: 0.50
+  baixa: 0.30
+  # Diferenca aceita entre os dois tamanhos, em fracao (0.10 = 10%).
+  tolerancia_tamanho: 0.10
+
+# Palavras que, sozinhas, nao identificam conteudo. Se o titulo inteiro for
+# feito delas, nao ha alerta mesmo com o mesmo numero de arquivos.
+genericas:
+  - videos
+  - video
+  - fotos
+  - foto
+  - photos
+  - album
+  - albuns
+  - solo
+  - leaked
+  - leak
+  - vazado
+  - vazada
+  - download
+  - pack
+  - completo
+  - completo
+  - hd
+  - full
+  - novo
+  - nova
+  - atualizado
+  - collection
+  - colecao
+
+# Tipo da pagina pela URL. A ordem importa: o primeiro padrao que casar vence.
+tipos_pagina:
+  album:
+    - "/a/[A-Za-z0-9_-]+"
+    - "/album/"
+    - "/albums/"
+    - "/a/s/"
+  pasta:
+    - "/folder/"
+    - "/folders/"
+    - "/f/[A-Za-z0-9_-]+"
+    - "/dir/"
+  arquivo:
+    - "\\.(?:jpe?g|png|webp|gif|bmp|mp4|mov|mkv|avi|webm|zip|rar|7z)$"
+
+# Vigilancia pos-remocao: por quantas semanas a origem e consultada de novo.
+vigilancia:
+  semanas: 8
+  frequencia_dias: 7
+  # Teto de consultas por vigilancia em cada rodada (cota do provedor).
+  limite_consultas: 6
+  # So os modelos que acharam o item original entram na vigilancia.
+  modelos:
+    - M1
+    - M2
+
+# Dominio reincidente: N dias distintos com reupload confirmado dentro da
+# janela. O numero de ocasioes e configuravel.
+reincidencia:
+  ocasioes: 3
+  dias: 30
+  # Degrau em que a nova acao de uma reincidencia entra (dia 4 da escada 5C,
+  # em vez do dia 0: o conteudo ja foi removido uma vez).
+  degrau: hospedagem_reenvio
+
+# Cotas por provedor. Provedor listado aqui e pulado com aviso; os demais
+# seguem. Vazio usa apenas a checagem de chave configurada.
+provedores_sem_cota: []

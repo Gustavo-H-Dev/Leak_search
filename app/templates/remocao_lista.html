@@ -141,7 +141,12 @@
       {% for item in sugestoes_dominio %}
       <li class="ds-lista__item">
         <div class="min-w-0">
-          <p class="ds-lista__titulo break-words">{{ item.dominio }}</p>
+          <p class="ds-lista__titulo break-words">
+            {{ item.dominio }}
+            {% if item.dominio in dominios_reincidentes %}
+            <span class="ds-badge ds-badge--perigo">reincidente</span>
+            {% endif %}
+          </p>
           <p class="ds-lista__texto">
             {{ item.pendentes }} pendente(s) · {{ item.enviadas }} aviso(s) enviado(s)
             {% if item.tempo_medio_dias is not none %}· tempo médio {{ "%.1f"|format(item.tempo_medio_dias) }} dia(s){% endif %}
@@ -185,6 +190,66 @@
       Google {{ "%.0f"|format((metricas_escada.buscadores.google.taxa_remocao if metricas_escada.buscadores.google else 0) * 100) }}% ·
       Bing {{ "%.0f"|format((metricas_escada.buscadores.bing.taxa_remocao if metricas_escada.buscadores.bing else 0) * 100) }}% de aceitação.
     </p>
+  </section>
+  {% endif %}
+
+  {% if metricas_reupload.confirmados or metricas_reupload.dominios %}
+  <section class="ds-card" aria-labelledby="metricas-reupload">
+    <h2 class="ds-card__titulo" id="metricas-reupload">Reuploads e reincidência</h2>
+    <p class="ds-card__texto">
+      {{ metricas_reupload.confirmados }} reupload(s) confirmado(s) pela criadora.
+      {% if metricas_reupload.dias_medio is not none %}
+      Em média {{ "%.1f"|format(metricas_reupload.dias_medio) }} dia(s) entre a remoção e a reaparição.
+      {% endif %}
+    </p>
+    {% if metricas_reupload.dominios %}
+    <div class="overflow-x-auto">
+      <table class="ds-tabela">
+        <thead>
+          <tr><th>Domínio</th><th>Removidos</th><th>Reuploads</th><th>Taxa</th><th>Dias (média)</th></tr>
+        </thead>
+        <tbody>
+          {% for item in metricas_reupload.dominios %}
+          <tr>
+            <td data-rotulo="Domínio" class="break-words">{{ item.dominio }}</td>
+            <td data-rotulo="Removidos">{{ item.removidos }}</td>
+            <td data-rotulo="Reuploads">{{ item.confirmados }}</td>
+            <td data-rotulo="Taxa">{{ "%.0f"|format(item.taxa * 100) }}%</td>
+            <td data-rotulo="Dias (média)">{% if item.dias_medio is not none %}{{ "%.1f"|format(item.dias_medio) }}{% else %}—{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+    {% if metricas_reupload.hospedagens %}
+    <h3 class="ds-card__titulo mt-4">Por hospedagem</h3>
+    <div class="overflow-x-auto">
+      <table class="ds-tabela">
+        <thead>
+          <tr><th>Hospedagem</th><th>Removidos</th><th>Reuploads</th><th>Taxa</th></tr>
+        </thead>
+        <tbody>
+          {% for item in metricas_reupload.hospedagens %}
+          <tr>
+            <td data-rotulo="Hospedagem" class="break-words">{{ item.hospedagem }}</td>
+            <td data-rotulo="Removidos">{{ item.removidos }}</td>
+            <td data-rotulo="Reuploads">{{ item.confirmados }}</td>
+            <td data-rotulo="Taxa">{{ "%.0f"|format(item.taxa * 100) }}%</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+    {% if metricas_reupload.cota %}
+    <p class="ds-dica mt-3">
+      Cota da vigilância por provedor:
+      {% for item in metricas_reupload.cota %}
+      {{ item.provedor }} {{ item.executadas }} consulta(s){% if item.puladas %}, {{ item.puladas }} pulada(s){% endif %}{% if not loop.last %} · {% endif %}
+      {% endfor %}
+    </p>
+    {% endif %}
   </section>
   {% endif %}
 

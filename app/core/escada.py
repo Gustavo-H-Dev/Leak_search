@@ -180,8 +180,22 @@ def calcular_prazos(
     regras = regras or carregar_regras()
     base = data_de_referencia(pedido, agora)
     hoje_ = agora or hoje()
+    # Reincidencia (5D): o pedido nasce num degrau mais alto (dia 4 por padrao)
+    # e a escada nao mostra os degraus anteriores, que ja foram cumpridos no
+    # pedido original.
+    inicial = str((pedido or {}).get("degrau_inicial") or "").strip().lower()
+    dia_inicial = next(
+        (
+            item["dia"]
+            for item in regras.get("degraus") or []
+            if item["chave"] == inicial
+        ),
+        None,
+    )
     prazos = []
     for degrau in regras.get("degraus") or []:
+        if dia_inicial is not None and degrau["dia"] < dia_inicial:
+            continue
         vence = base + timedelta(days=degrau["dia"])
         prazos.append(
             {

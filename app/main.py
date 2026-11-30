@@ -51,6 +51,7 @@ from app.core import (
     pontuacao,
     provedores_busca,
     remocao as remocao_core,
+    reupload as reupload_core,
     revisao as revisao_core,
     seguranca,
     serpapi,
@@ -818,6 +819,9 @@ def home(request: Request):
             {
                 "titulo": "Painel",
                 "contadores": db.contar_painel_revisao(usuario["id"], limiar),
+                "possiveis_reuploads": db.contar_possiveis_reuploads(
+                    usuario["id"]
+                ),
                 "agendamento": agendamento.estado(usuario["id"]),
                 "limiar": limiar,
             },
@@ -1923,8 +1927,46 @@ def revisao(
             "situacoes": db.situacoes_leaks(alvo["id"]),
             "abaixo": db.contar_candidatos_abaixo_do_limiar(alvo["id"], limiar),
             "filtro_abaixo": filtro_abaixo,
+            "reuploads": db.listar_possiveis_reuploads(alvo["id"], "novo"),
+            "reupload_decisoes": reupload_core.DECISOES,
+            "reupload_status": reupload_core.STATUS,
+            "dominios_reincidentes": db.dominios_reincidentes(alvo["id"]),
         },
     )
+
+
+@app.post("/revisao/reupload/{reupload_id}", dependencies=_csrf())
+def decidir_reupload(
+    request: Request,
+    reupload_id: int,
+    decisao: str = Form(...),
+    target_user_id: int = Form(0),
+):
+    """A criadora decide se um alerta de reupload e confirmado ou nao."""
+    alvo = _usuario_alvo_busca(request, target_user_id)
+    try:
+        resultado = reupload_core.revisar_reupload(
+            alvo["id"], reupload_id, decisao, request.state.user["id"]
+        )
+    except ValueError as falha:
+        return RedirectResponse(
+            f"/revisao?target_user_id={alvo['id']}&mensagem={quote(str(falha))}",
+            status_code=303,
+        )
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Possível reupload não encontrado.")
+    mensagem = "Reupload descartado."
+    if decisao == "confirmado":
+        mensagem = "Reupload confirmado. O pedido e o degrau de reincidência foram criados."
+    elif decisao == "nao_sei":
+        mensagem = "Marcado como não sei; segue em revisão."
+    destino = f"/revisao?target_user_id={alvo['id']}&mensagem={quote(mensagem)}"
+    if resultado.get("pedido_id"):
+        destino = (
+            f"/remocao/{resultado['pedido_id']}?target_user_id={alvo['id']}"
+            f"&mensagem={quote(mensagem)}"
+        )
+    return RedirectResponse(destino, status_code=303)
 
 
 def _resposta_revisao(request: Request, dados: dict, destino: str):
@@ -3346,6 +3388,8 @@ def lista_de_remocoes(
             "escada_rotulos": escada_core.ROTULOS_CAMADA,
             "escada_status": escada_core.STATUS,
             "escada_limiar": escada_core.limiar_dominio(),
+            "metricas_reupload": reupload_core.metricas(alvo["id"]),
+            "dominios_reincidentes": db.dominios_reincidentes(alvo["id"]),
         },
     )
 
@@ -3585,6 +3629,14 @@ def detalhe_da_remocao(
             "aviso_repasse": escada_core.AVISO_REPASSE,
             "aviso_telegram": escada_core.AVISO_TELEGRAM,
             "aviso_modelo_escada": escada_core.AVISO_MODELO_ESCADA,
+            "dominio_reincidente": db.dominio_reincidente(
+                alvo["id"], pedido["dominio"]
+            ),
+            "reuploads_pedido": [
+                item
+                for item in db.listar_possiveis_reuploads(alvo["id"], "novo")
+                if (item.get("novo_dominio") or "") == pedido["dominio"]
+            ],
             **detalhes,
         },
     )

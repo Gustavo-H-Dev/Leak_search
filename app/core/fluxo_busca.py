@@ -340,6 +340,17 @@ def executar(
     resumo["novos"] = novos
     resumo["atualizados"] = atualizados
 
+    # Fase 5D: gera a impressao de metadados e compara os candidatos novos com
+    # os itens ja confirmados/removidos da mesma criadora. Nada e enviado.
+    try:
+        from app.core import reupload
+
+        reupload.garantir_impressoes(criadora_id, execucao_id=execucao_id)
+        resumo["possiveis_reuploads"] = reupload.detectar_reuploads(execucao_id)
+    except Exception:
+        logger.exception("Falha ao detectar possiveis reuploads")
+        resumo["possiveis_reuploads"] = 0
+
     # Sugere dominios novos para revisao humana; nunca aprova sozinho.
     try:
         resumo["dominios_sugeridos"] = len(

@@ -24,6 +24,7 @@ TIPOS = {
     "novos": "Novos resultados",
     "resumo_diario": "Resumo diário",
     "resumo_semanal": "Resumo semanal",
+    "reupload": "Possíveis reuploads",
 }
 
 
@@ -130,6 +131,80 @@ def montar_email_resumo(usuario, tipo, total, top):
     return assunto, _texto_base(nome, total, top, link, periodo), _html_base(
         nome, total, top, link, periodo
     )
+
+
+def montar_email_reuploads(usuario, itens):
+    """Aviso sem trecho: so dominio, titulo e a contagem de reuploads."""
+    total = len(itens)
+    assunto = f"{total} possível(is) reupload(s) de conteúdo removido"
+    link = url_da_fila()
+    nome = _nome(usuario)
+    linhas = [
+        f"- {item.get('novo_dominio') or item.get('dominio') or 'site'} — "
+        f"{_titulo_curto(item.get('novo_titulo'))}"
+        for item in itens[:5]
+    ]
+    texto = (
+        f"Olá, {nome}.\n\n"
+        f"{total} possível(is) reupload(s) de conteúdo removido para revisar.\n\n"
+        "Só site e título, sem trecho nem imagem:\n"
+        + ("\n".join(linhas) if linhas else "- nenhum")
+        + f"\n\nAbrir a revisão: {link}\n"
+        "\nO aviso leva apenas domínio, título e a contagem de possíveis "
+        "reuploads. Nenhum trecho, imagem ou endereço do site vai neste e-mail.\n"
+        "\nVocê recebe este aviso porque ativou as notificações em "
+        "Configurações. Dá para desligar a qualquer momento.\n"
+    )
+    itens_html = "".join(
+        "<li><strong>{}</strong> — {}</li>".format(
+            html.escape(item.get("novo_dominio") or item.get("dominio") or "site"),
+            html.escape(_titulo_curto(item.get("novo_titulo"))),
+        )
+        for item in itens[:5]
+    ) or "<li>nenhum</li>"
+    corpo_html = f"""<!doctype html>
+<html lang="pt-br"><body style="font-family:Arial,sans-serif;color:#1a1a1a">
+<p>Olá, {html.escape(nome)}.</p>
+<p><strong>{total} possível(is) reupload(s)</strong> de conteúdo removido para revisar.</p>
+<p>Só site e título, sem trecho nem imagem:</p>
+<ul>{itens_html}</ul>
+<p><a href="{html.escape(link)}">Abrir a revisão</a></p>
+<p style="color:#555;font-size:12px">
+O aviso leva apenas domínio, título e a contagem de possíveis reuploads.
+Nenhum trecho, imagem ou endereço do site vai neste e-mail.
+</p>
+</body></html>"""
+    return assunto, texto, corpo_html
+
+
+def notificar_reuploads(criadora_id, itens=None):
+    """Enfileira um aviso por possivel reupload novo, usando as preferencias."""
+    preferencias = db.obter_preferencia_aviso(criadora_id)
+    if not int(preferencias.get("email_scan") or 0):
+        return 0
+    usuario = db.obter_usuario_por_id(criadora_id)
+    if usuario is None or not (usuario["email"] or "").strip():
+        return 0
+    itens = itens if itens is not None else db.listar_possiveis_reuploads(
+        criadora_id, "novo"
+    )
+    if not itens:
+        return 0
+    assunto, texto, corpo_html = montar_email_reuploads(usuario, itens)
+    criados = 0
+    for item in itens:
+        if db.criar_aviso(
+            criadora_id,
+            "reupload",
+            f"reupload:{criadora_id}:{item['id']}",
+            assunto,
+            texto,
+            corpo_html,
+        ):
+            criados += 1
+    if criados:
+        enviar_pendentes()
+    return criados
 
 
 def enviar_email(destino, assunto, texto, corpo_html) -> None:

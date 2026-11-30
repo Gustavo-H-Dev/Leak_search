@@ -57,3 +57,20 @@ def enfileirar(criadora_id: int, execucao_id: int, provedor: str) -> dict:
             ),
         }
     return {"ok": True, "mensagem": "Busca na fila."}
+
+
+def enfileirar_vigilancia(vigilancia_id: int) -> bool:
+    """Enfileira a vigilancia de reupload na mesma fila das buscas."""
+    if not configurada():
+        return False
+    try:
+        obter_fila().enqueue(
+            "app.worker.executar_vigilancia_agendada",
+            vigilancia_id,
+            job_timeout=TEMPO_MAXIMO_JOB,
+            failure_ttl=7 * 24 * 3600,
+        )
+    except Exception:
+        logger.exception("Falha ao enfileirar a vigilância %s", vigilancia_id)
+        return False
+    return True

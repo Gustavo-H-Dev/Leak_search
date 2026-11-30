@@ -4,7 +4,7 @@ import os
 import re
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -103,6 +103,7 @@ def iniciar_banco():
         _migrar_candidatos_revisao()
         _migrar_plano_usuario()
         _migrar_escada_declaracao()
+        _migrar_reupload()
         _semear_planos()
         purgar_auditoria()
         try:
@@ -504,6 +505,7 @@ def iniciar_banco():
         except Exception:
             pass
         _criar_tabelas_dominios(conn)
+        _criar_tabelas_reupload(conn)
     _migrar_paginas_oficiais_legadas()
     _migrar_usuarios()
     _migrar_criadoras()
@@ -512,6 +514,7 @@ def iniciar_banco():
     _migrar_leak_reports()
     _migrar_candidatos_revisao()
     _migrar_plano_usuario()
+    _migrar_reupload()
     _semear_planos()
     _semear_dominios_iniciais()
     purgar_auditoria()
@@ -980,6 +983,7 @@ def _iniciar_banco_postgresql():
         for comando in comandos:
             conn.execute(comando)
         _criar_tabelas_dominios(conn)
+        _criar_tabelas_reupload(conn)
 
 
 COLUNAS_BUSCA_PROVEDORES = {
@@ -1238,6 +1242,148 @@ def _criar_tabelas_dominios(conn):
     )
 
 
+def _criar_tabelas_reupload(conn):
+    """Fase 5D: impressao de metadados, alertas, vigilancia e reincidencia."""
+    pg = usando_postgresql()
+    tipo_json = "JSONB" if pg else "TEXT"
+    id_tipo = "BIGINT" if pg else "INTEGER"
+    pk = "BIGSERIAL PRIMARY KEY" if pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    conn.execute(
+        f"""
+        CREATE TABLE IF NOT EXISTS impressao_candidato (
+            candidato_id {id_tipo} PRIMARY KEY,
+            criadora_id {id_tipo} NOT NULL,
+            titulo_normalizado TEXT NOT NULL DEFAULT '',
+            tokens {tipo_json} NOT NULL DEFAULT '[]',
+            tipo_pagina TEXT NOT NULL DEFAULT 'pagina',
+            n_arquivos INTEGER,
+            tamanho_bytes BIGINT,
+            dominio TEXT NOT NULL DEFAULT '',
+            nome_base_casado TEXT NOT NULL DEFAULT '',
+            criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS impressao_candidato_criadora"
+        " ON impressao_candidato (criadora_id)"
+    )
+    conn.execute(
+        f"""
+        CREATE TABLE IF NOT EXISTS possivel_reupload (
+            id {pk},
+            criadora_id {id_tipo} NOT NULL,
+            candidato_novo_id {id_tipo} NOT NULL,
+            candidato_origem_id {id_tipo} NOT NULL,
+            nivel TEXT NOT NULL DEFAULT 'baixa',
+            nota INTEGER NOT NULL DEFAULT 0,
+            motivos {tipo_json} NOT NULL DEFAULT '[]',
+            status TEXT NOT NULL DEFAULT 'novo',
+            chave_grupo TEXT NOT NULL DEFAULT '',
+            dominio TEXT NOT NULL DEFAULT '',
+            acao_id {id_tipo},
+            criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            revisado_em TEXT,
+            revisado_por {id_tipo},
+            UNIQUE (criadora_id, candidato_novo_id, candidato_origem_id)
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS possivel_reupload_status"
+        " ON possivel_reupload (criadora_id, status, criado_em)"
+    )
+    conn.execute(
+        f"""
+        CREATE TABLE IF NOT EXISTS vigilancia (
+            id {pk},
+            criadora_id {id_tipo} NOT NULL,
+            acao_id {id_tipo} NOT NULL UNIQUE,
+            pedido_id {id_tipo},
+            dominio TEXT NOT NULL DEFAULT '',
+            url TEXT NOT NULL DEFAULT '',
+            comeca_em TEXT NOT NULL,
+            termina_em TEXT NOT NULL,
+            frequencia_dias INTEGER NOT NULL DEFAULT 7,
+            proxima_em TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'ativa',
+            criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS vigilancia_ativa"
+        " ON vigilancia (status, proxima_em)"
+    )
+    conn.execute(
+        f"""
+        CREATE TABLE IF NOT EXISTS vigilancia_consulta (
+            id {pk},
+            vigilancia_id {id_tipo} NOT NULL,
+            provedor TEXT NOT NULL DEFAULT '',
+            modelo TEXT NOT NULL DEFAULT '',
+            consulta_exata TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'executada',
+            resultados INTEGER NOT NULL DEFAULT 0,
+            motivo TEXT NOT NULL DEFAULT '',
+            criada_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS vigilancia_consulta_vigilancia"
+        " ON vigilancia_consulta (vigilancia_id, id)"
+    )
+    conn.execute(
+        f"""
+        CREATE TABLE IF NOT EXISTS dominio_reincidencia (
+            criadora_id {id_tipo} NOT NULL,
+            dominio TEXT NOT NULL,
+            n_reuploads INTEGER NOT NULL DEFAULT 0,
+            n_reincidencias INTEGER NOT NULL DEFAULT 0,
+            primeira_em TEXT,
+            ultima_em TEXT,
+            reincidente INTEGER NOT NULL DEFAULT 0,
+            atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (criadora_id, dominio)
+        )
+        """
+    )
+
+
+def _migrar_reupload():
+    """Colunas novas da Fase 5D, sem reescrever as tabelas existentes."""
+    with conexao() as conn:
+        if usando_postgresql():
+            conn.execute(
+                "ALTER TABLE dominio_suspeito ADD COLUMN IF NOT EXISTS"
+                " n_reuploads INTEGER NOT NULL DEFAULT 0"
+            )
+            conn.execute(
+                "ALTER TABLE pedido_remocao ADD COLUMN IF NOT EXISTS"
+                " degrau_inicial TEXT NOT NULL DEFAULT ''"
+            )
+            return
+        colunas = {
+            coluna["name"] for coluna in conn.execute("PRAGMA table_info(dominio_suspeito)")
+        }
+        if "n_reuploads" not in colunas:
+            conn.execute(
+                "ALTER TABLE dominio_suspeito ADD COLUMN"
+                " n_reuploads INTEGER NOT NULL DEFAULT 0"
+            )
+        colunas = {
+            coluna["name"] for coluna in conn.execute("PRAGMA table_info(pedido_remocao)")
+        }
+        if "degrau_inicial" not in colunas:
+            conn.execute(
+                "ALTER TABLE pedido_remocao ADD COLUMN"
+                " degrau_inicial TEXT NOT NULL DEFAULT ''"
+            )
+
+
 def _semear_dominios_iniciais():
     """Aplica o seed e o historico de buscas; falha nunca impede o boot.
 
@@ -1303,7 +1449,7 @@ def obter_dominio_suspeito(dominio):
             """
             SELECT dominio, tipo, status, origem, n_aparicoes,
                    n_execucoes_distintas, n_criadoras_distintas, n_confirmados,
-                   n_falsos, motivos, exemplo_url, primeira_vez_em,
+                   n_falsos, n_reuploads, motivos, exemplo_url, primeira_vez_em,
                    ultima_vez_em, observacao
             FROM dominio_suspeito WHERE dominio = ?
             """,
@@ -4132,8 +4278,13 @@ def criar_pedido_remocao(
     provedor,
     itens,
     notas="",
+    degrau_inicial="",
 ):
-    """Cria um pedido que pode cobrir varios links do mesmo dominio."""
+    """Cria um pedido que pode cobrir varios links do mesmo dominio.
+
+    `degrau_inicial` existe para a reincidencia da Fase 5D: a escada comeca no
+    degrau configurado (dia 4 por padrao), nao no dia 0.
+    """
     urls = [item["url"] for item in itens]
     if not urls:
         raise ValueError("Escolha pelo menos um link para o pedido.")
@@ -4143,9 +4294,10 @@ def criar_pedido_remocao(
             """
             INSERT INTO pedido_remocao (
                 user_id, dominio, status, modelo, texto, contato_email,
-                contato_url, provedor, notas, criado_em, atualizado_em
+                contato_url, provedor, notas, degrau_inicial, criado_em,
+                atualizado_em
             )
-            VALUES (?, ?, 'a_enviar', ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, 'a_enviar', ?, ?, ?, ?, ?, ?, ?, ?, ?)
             RETURNING id
             """,
             (
@@ -4157,6 +4309,7 @@ def criar_pedido_remocao(
                 (contato_url or "").strip(),
                 (provedor or "serpapi").strip(),
                 (notas or "").strip(),
+                (degrau_inicial or "").strip().lower(),
                 agora,
                 agora,
             ),
@@ -4221,7 +4374,7 @@ def listar_pedidos_remocao(user_id, status=""):
         "SELECT id, user_id, dominio, status, modelo, contato_email,"
         " contato_url, provedor, notas, criado_em, atualizado_em, enviado_em,"
         " removido_em, checagem_em, checagem_resultado, proxima_checagem_em,"
-        " sugestao_removido FROM pedido_remocao WHERE user_id = ?"
+        " sugestao_removido, degrau_inicial FROM pedido_remocao WHERE user_id = ?"
     )
     parametros = [user_id]
     if status:
@@ -4242,7 +4395,8 @@ def obter_pedido_remocao(user_id, pedido_id):
             SELECT id, user_id, dominio, status, modelo, texto, contato_email,
                    contato_url, provedor, notas, criado_em, atualizado_em,
                    enviado_em, removido_em, checagem_em, checagem_resultado,
-                   checagem_json, proxima_checagem_em, sugestao_removido
+                   checagem_json, proxima_checagem_em, sugestao_removido,
+                   degrau_inicial
             FROM pedido_remocao WHERE user_id = ? AND id = ?
             """,
             (user_id, pedido_id),
@@ -5238,6 +5392,7 @@ def criar_acao_remocao(
     prazo_dias=4,
     contato_id=None,
     proximo_passo_em="",
+    anotacoes="",
 ):
     """Cria um degrau da escada. Devolve None quando ele ja existe."""
     agora = _agora_utc()
@@ -5252,10 +5407,10 @@ def criar_acao_remocao(
             """
             INSERT INTO acao_remocao (
                 criadora_id, pedido_id, dominio, url, camada, degrau, contato_id,
-                destino, canal, status, texto, prazo_dias, proximo_passo_em,
-                criado_em, atualizado_em
+                destino, canal, status, texto, anotacoes, prazo_dias,
+                proximo_passo_em, criado_em, atualizado_em
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'a_enviar', ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'a_enviar', ?, ?, ?, ?, ?, ?)
             RETURNING id
             """,
             (
@@ -5269,6 +5424,7 @@ def criar_acao_remocao(
                 (destino or "").strip()[:500],
                 (canal or "formulario").strip().lower(),
                 (texto or "")[:20000],
+                (anotacoes or "")[:4000],
                 max(1, int(prazo_dias or 4)),
                 (proximo_passo_em or "").strip(),
                 agora,
@@ -5276,10 +5432,13 @@ def criar_acao_remocao(
             ),
         )
         acao_id = cur.fetchone()["id"]
+        nota_criacao = "Degrau criado; nada foi enviado pelo app."
+        if (anotacoes or "").strip():
+            nota_criacao = f"{nota_criacao} {(anotacoes or '').strip()[:500]}"
         conn.execute(
             "INSERT INTO acao_remocao_evento (acao_id, status, nota)"
             " VALUES (?, 'criado', ?)",
-            (acao_id, "Degrau criado; nada foi enviado pelo app."),
+            (acao_id, nota_criacao),
         )
     return acao_id
 
@@ -5387,6 +5546,14 @@ def atualizar_status_acao(criadora_id, acao_id, status, nota="", proximo_passo_e
             "INSERT INTO acao_remocao_evento (acao_id, status, nota) VALUES (?, ?, ?)",
             (acao_id, status, (nota or "").strip()[:4000]),
         )
+    if status == "removido":
+        # Fase 5D: a remocao abre a vigilancia de reupload do link.
+        try:
+            from app.core import reupload
+
+            reupload.iniciar_vigilancia(criadora_id, acao_id)
+        except Exception:
+            logger.exception("Falha ao abrir a vigilância da ação %s", acao_id)
     return obter_acao_remocao(criadora_id, acao_id)
 
 
@@ -5455,7 +5622,7 @@ def listar_pedidos_com_escada(somente_ativas=False, limite=0):
         " p.contato_email, p.contato_url, p.provedor, p.notas, p.criado_em,"
         " p.atualizado_em, p.enviado_em, p.removido_em, p.checagem_em,"
         " p.checagem_resultado, p.checagem_json, p.proxima_checagem_em,"
-        " p.sugestao_removido"
+        " p.sugestao_removido, p.degrau_inicial"
         " FROM pedido_remocao p JOIN acao_remocao a ON a.pedido_id = p.id"
     )
     parametros = []
@@ -5483,6 +5650,668 @@ def reservar_rotina_diaria(nome, valor):
             ((nome or "").strip(), str(valor)),
         )
     return cur.rowcount > 0
+
+
+# --- Reupload e vigilancia (Fase 5D) ---------------------------------------
+
+
+def obter_impressao_candidato(candidato_id):
+    with conexao() as conn:
+        linha = conn.execute(
+            """
+            SELECT candidato_id, criadora_id, titulo_normalizado, tokens,
+                   tipo_pagina, n_arquivos, tamanho_bytes, dominio,
+                   nome_base_casado, criado_em, atualizado_em
+            FROM impressao_candidato WHERE candidato_id = ?
+            """,
+            (candidato_id,),
+        ).fetchone()
+    if linha is None:
+        return None
+    item = dict(linha)
+    tokens = item.get("tokens")
+    if not isinstance(tokens, list):
+        try:
+            tokens = json.loads(tokens or "[]")
+        except (TypeError, ValueError):
+            tokens = []
+    item["tokens"] = tokens
+    return item
+
+
+def salvar_impressao_candidato(
+    criadora_id,
+    candidato_id,
+    *,
+    titulo_normalizado="",
+    tokens=None,
+    tipo_pagina="pagina",
+    n_arquivos=None,
+    tamanho_bytes=None,
+    dominio="",
+    nome_base_casado="",
+):
+    agora = _agora_utc()
+    with conexao() as conn:
+        conn.execute(
+            """
+            INSERT INTO impressao_candidato (
+                candidato_id, criadora_id, titulo_normalizado, tokens,
+                tipo_pagina, n_arquivos, tamanho_bytes, dominio,
+                nome_base_casado, criado_em, atualizado_em
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (candidato_id) DO UPDATE SET
+                criadora_id = excluded.criadora_id,
+                titulo_normalizado = excluded.titulo_normalizado,
+                tokens = excluded.tokens,
+                tipo_pagina = excluded.tipo_pagina,
+                n_arquivos = excluded.n_arquivos,
+                tamanho_bytes = excluded.tamanho_bytes,
+                dominio = excluded.dominio,
+                nome_base_casado = excluded.nome_base_casado,
+                atualizado_em = excluded.atualizado_em
+            """,
+            (
+                candidato_id,
+                criadora_id,
+                titulo_normalizado or "",
+                _valor_json(list(tokens or [])),
+                tipo_pagina or "pagina",
+                n_arquivos,
+                tamanho_bytes,
+                dominio or "",
+                nome_base_casado or "",
+                agora,
+                agora,
+            ),
+        )
+    return True
+
+
+def obter_candidato_por_id(candidato_id):
+    with conexao() as conn:
+        linha = conn.execute(
+            f"SELECT {_COLUNAS_CANDIDATO} FROM search_candidates WHERE id = ?",
+            (candidato_id,),
+        ).fetchone()
+    return dict(linha) if linha else None
+
+
+def listar_candidatos_completos_da_execucao(execucao_id):
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                f"SELECT {_COLUNAS_CANDIDATO} FROM search_candidates"
+                " WHERE execucao_id = ? ORDER BY id",
+                (execucao_id,),
+            ).fetchall()
+        ]
+
+
+def listar_candidatos_novos_da_execucao(execucao_id):
+    """Candidatos vistos pela primeira vez nesta execucao.
+
+    `novo_para_criadora` sozinho nao serve: duas consultas da mesma execucao
+    podem atualizar a mesma URL e apagar o sinal. A data da primeira aparicao
+    comparada com a criacao da execucao e estavel.
+    """
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                "SELECT c.* FROM search_candidates c"
+                " JOIN busca_execucao e ON e.id = c.execucao_id"
+                " WHERE c.execucao_id = ?"
+                "   AND c.primeira_vez_em >= e.criada_em"
+                " ORDER BY c.id",
+                (execucao_id,),
+            ).fetchall()
+        ]
+
+
+def listar_candidatos_origem(criadora_id, limite=500):
+    """Itens confirmados/removidos da criadora que servem de comparacao."""
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                f"SELECT {_COLUNAS_CANDIDATO} FROM search_candidates"
+                " WHERE user_id = ? AND status = 'leaked'"
+                " ORDER BY COALESCE(reviewed_at, created_at) DESC, id DESC"
+                " LIMIT ?",
+                (criadora_id, max(1, int(limite))),
+            ).fetchall()
+        ]
+
+
+def ids_candidatos_por_urls(criadora_id, urls):
+    urls = [url for url in dict.fromkeys(urls or []) if url]
+    if not urls:
+        return []
+    marcadores = ", ".join("?" for _ in urls)
+    with conexao() as conn:
+        return [
+            linha["id"]
+            for linha in conn.execute(
+                f"SELECT id FROM search_candidates WHERE user_id = ?"
+                f" AND url IN ({marcadores}) ORDER BY id",
+                (criadora_id, *urls),
+            ).fetchall()
+        ]
+
+
+def existe_alerta_reupload(criadora_id, chave_grupo):
+    with conexao() as conn:
+        return (
+            conn.execute(
+                """
+                SELECT 1 FROM possivel_reupload
+                WHERE criadora_id = ? AND chave_grupo = ?
+                  AND status IN ('novo', 'nao_sei', 'confirmado')
+                """,
+                (criadora_id, chave_grupo or ""),
+            ).fetchone()
+            is not None
+        )
+
+
+def criar_possivel_reupload(
+    criadora_id,
+    candidato_novo_id,
+    candidato_origem_id,
+    nivel,
+    nota,
+    motivos,
+    chave_grupo,
+    dominio="",
+):
+    agora = _agora_utc()
+    with conexao() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO possivel_reupload (
+                criadora_id, candidato_novo_id, candidato_origem_id, nivel,
+                nota, motivos, status, chave_grupo, dominio, criado_em
+            )
+            VALUES (?, ?, ?, ?, ?, ?, 'novo', ?, ?, ?)
+            ON CONFLICT (criadora_id, candidato_novo_id, candidato_origem_id)
+            DO NOTHING
+            RETURNING id
+            """,
+            (
+                criadora_id,
+                candidato_novo_id,
+                candidato_origem_id,
+                nivel or "baixa",
+                max(0, min(100, int(nota or 0))),
+                _valor_json(list(motivos or [])),
+                chave_grupo or "",
+                _normalizar_dominio(dominio),
+                agora,
+            ),
+        )
+        linha = cur.fetchone()
+        return linha["id"] if linha else None
+
+
+def _reupload_detalhado(linha) -> dict:
+    item = dict(linha)
+    motivos = item.get("motivos")
+    if not isinstance(motivos, list):
+        try:
+            motivos = json.loads(motivos or "[]")
+        except (TypeError, ValueError):
+            motivos = []
+    item["motivos"] = motivos
+    return item
+
+
+def _sql_reuploads_detalhados(filtro: str) -> str:
+    return f"""
+        SELECT pr.id, pr.criadora_id, pr.candidato_novo_id,
+               pr.candidato_origem_id, pr.nivel, pr.nota, pr.motivos,
+               pr.status, pr.chave_grupo, pr.dominio, pr.acao_id,
+               pr.criado_em, pr.revisado_em, pr.revisado_por,
+               cn.title AS novo_titulo, cn.url AS novo_url,
+               cn.dominio AS novo_dominio, cn.snippet AS novo_trecho,
+               io.n_arquivos AS novo_n_arquivos,
+               io.tamanho_bytes AS novo_tamanho, io.tipo_pagina AS novo_tipo,
+               co.title AS origem_titulo, co.url AS origem_url,
+               co.dominio AS origem_dominio,
+               io2.n_arquivos AS origem_n_arquivos,
+               io2.tamanho_bytes AS origem_tamanho,
+               io2.tipo_pagina AS origem_tipo,
+               (SELECT MAX(a.removido_em) FROM acao_remocao a
+                 JOIN pedido_remocao_item i ON i.pedido_id = a.pedido_id
+                WHERE a.criadora_id = pr.criadora_id AND i.url = co.url
+                  AND a.status = 'removido') AS origem_removido_em,
+               (SELECT MAX(l.situacao_em) FROM leak_reports l
+                 WHERE l.user_id = pr.criadora_id AND l.url = co.url
+                   AND l.situacao = 'removido') AS origem_leak_removido_em,
+               (SELECT MAX(p.id) FROM pedido_remocao_item i
+                 JOIN pedido_remocao p ON p.id = i.pedido_id
+                WHERE p.user_id = pr.criadora_id AND i.url = co.url)
+                 AS pedido_origem_id
+        FROM possivel_reupload pr
+        JOIN search_candidates cn
+          ON cn.id = pr.candidato_novo_id AND cn.user_id = pr.criadora_id
+        JOIN search_candidates co
+          ON co.id = pr.candidato_origem_id AND co.user_id = pr.criadora_id
+        LEFT JOIN impressao_candidato io ON io.candidato_id = cn.id
+        LEFT JOIN impressao_candidato io2 ON io2.candidato_id = co.id
+        WHERE {filtro}
+    """
+
+
+def obter_possivel_reupload(criadora_id, reupload_id):
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT * FROM possivel_reupload WHERE criadora_id = ? AND id = ?",
+            (criadora_id, reupload_id),
+        ).fetchone()
+    return _reupload_detalhado(linha) if linha else None
+
+
+def obter_possivel_reupload_detalhado(criadora_id, reupload_id):
+    consulta = _sql_reuploads_detalhados("pr.criadora_id = ? AND pr.id = ?")
+    with conexao() as conn:
+        linha = conn.execute(
+            f"{consulta} ORDER BY pr.criado_em DESC, pr.id DESC",
+            (criadora_id, reupload_id),
+        ).fetchone()
+    return _reupload_detalhado(linha) if linha else None
+
+
+def listar_possiveis_reuploads(criadora_id, status="novo"):
+    filtro = "pr.criadora_id = ?"
+    parametros = [criadora_id]
+    if status:
+        filtro += " AND pr.status = ?"
+        parametros.append(status)
+    consulta = _sql_reuploads_detalhados(filtro)
+    with conexao() as conn:
+        return [
+            _reupload_detalhado(linha)
+            for linha in conn.execute(
+                f"{consulta} ORDER BY pr.criado_em DESC, pr.id DESC",
+                tuple(parametros),
+            ).fetchall()
+        ]
+
+
+def listar_possiveis_reuploads_novos(limite=100):
+    consulta = _sql_reuploads_detalhados("pr.status = 'novo'")
+    with conexao() as conn:
+        return [
+            _reupload_detalhado(linha)
+            for linha in conn.execute(
+                f"{consulta} ORDER BY pr.criado_em DESC, pr.id DESC LIMIT ?",
+                (max(1, int(limite)),),
+            ).fetchall()
+        ]
+
+
+def contar_possiveis_reuploads(criadora_id):
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT COUNT(*) AS total FROM possivel_reupload"
+            " WHERE criadora_id = ? AND status IN ('novo', 'nao_sei')",
+            (criadora_id,),
+        ).fetchone()
+    return int(linha["total"] or 0) if linha else 0
+
+
+def revisar_possivel_reupload(
+    criadora_id, reupload_id, status, autor_id, acao_id=None
+):
+    if status not in {"novo", "confirmado", "descartado", "nao_sei"}:
+        raise ValueError("Status de reupload inválido.")
+    agora = _agora_utc()
+    with conexao() as conn:
+        cur = conn.execute(
+            """
+            UPDATE possivel_reupload
+               SET status = ?, revisado_em = ?, revisado_por = ?,
+                   acao_id = COALESCE(?, acao_id)
+             WHERE criadora_id = ? AND id = ?
+            """,
+            (status, agora, autor_id, acao_id, criadora_id, reupload_id),
+        )
+    return cur.rowcount > 0
+
+
+def criar_vigilancia(
+    criadora_id,
+    acao_id,
+    pedido_id,
+    dominio,
+    url,
+    comeca_em,
+    termina_em,
+    frequencia_dias,
+    proxima_em,
+):
+    agora = _agora_utc()
+    with conexao() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO vigilancia (
+                criadora_id, acao_id, pedido_id, dominio, url, comeca_em,
+                termina_em, frequencia_dias, proxima_em, status, criado_em,
+                atualizado_em
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ativa', ?, ?)
+            ON CONFLICT (acao_id) DO NOTHING
+            RETURNING id
+            """,
+            (
+                criadora_id,
+                acao_id,
+                pedido_id,
+                _normalizar_dominio(dominio),
+                (url or "").strip(),
+                comeca_em,
+                termina_em,
+                max(1, int(frequencia_dias or 7)),
+                proxima_em,
+                agora,
+                agora,
+            ),
+        )
+        linha = cur.fetchone()
+        if linha:
+            return linha["id"]
+        existente = conn.execute(
+            "SELECT id FROM vigilancia WHERE acao_id = ?", (acao_id,)
+        ).fetchone()
+        return existente["id"] if existente else None
+
+
+def obter_vigilancia_da_acao(criadora_id, acao_id):
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT * FROM vigilancia WHERE criadora_id = ? AND acao_id = ?",
+            (criadora_id, acao_id),
+        ).fetchone()
+    return dict(linha) if linha else None
+
+
+def obter_vigilancia(vigilancia_id):
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT * FROM vigilancia WHERE id = ?", (vigilancia_id,)
+        ).fetchone()
+    return dict(linha) if linha else None
+
+
+def listar_vigilancias_ativas():
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                "SELECT * FROM vigilancia WHERE status = 'ativa'"
+                " ORDER BY proxima_em, id"
+            ).fetchall()
+        ]
+
+
+def listar_acoes_removidas_sem_vigilancia():
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                """
+                SELECT a.id, a.criadora_id, a.pedido_id, a.dominio, a.url
+                FROM acao_remocao a
+                LEFT JOIN vigilancia v ON v.acao_id = a.id
+                WHERE a.status = 'removido' AND v.id IS NULL
+                ORDER BY a.id
+                """
+            ).fetchall()
+        ]
+
+
+def agendar_vigilancia(vigilancia_id, proxima_em):
+    with conexao() as conn:
+        conn.execute(
+            "UPDATE vigilancia SET proxima_em = ?, atualizado_em = ? WHERE id = ?",
+            (proxima_em, _agora_utc(), vigilancia_id),
+        )
+
+
+def encerrar_vigilancia(vigilancia_id):
+    with conexao() as conn:
+        conn.execute(
+            "UPDATE vigilancia SET status = 'encerrada', atualizado_em = ?"
+            " WHERE id = ?",
+            (_agora_utc(), vigilancia_id),
+        )
+
+
+def registrar_vigilancia_consulta(
+    vigilancia_id, provedor, modelo, consulta, status, resultados=0, motivo=""
+):
+    with conexao() as conn:
+        conn.execute(
+            """
+            INSERT INTO vigilancia_consulta (
+                vigilancia_id, provedor, modelo, consulta_exata, status,
+                resultados, motivo, criada_em
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                vigilancia_id,
+                (provedor or "")[:40],
+                (modelo or "")[:10],
+                (consulta or "")[:1000],
+                status or "executada",
+                int(resultados or 0),
+                (motivo or "")[:300],
+                _agora_utc(),
+            ),
+        )
+
+
+def consultas_origem_vigilancia(criadora_id, url, modelos=("M1", "M2")):
+    """Logs M1/M2 em que o item apareceu, com o provedor de cada execucao.
+
+    A busca fica no `consulta_log` (posicoes_json guarda todas as URLs da
+    consulta). Lemos as execucoes da criadora e filtramos a URL em Python para
+    funcionar igual no SQLite e no PostgreSQL.
+    """
+    modelos = [item for item in modelos if item]
+    if not modelos or not url:
+        return []
+    marcadores = ", ".join("?" for _ in modelos)
+    with conexao() as conn:
+        linhas = conn.execute(
+            f"""
+            SELECT l.modelo, l.consulta_exata, l.posicoes_json,
+                   COALESCE(e.provedor, '') AS provedor
+            FROM busca_execucao e
+            JOIN consulta_log l ON l.execucao_id = e.id
+            WHERE e.criadora_id = ? AND l.modelo IN ({marcadores})
+            ORDER BY l.id DESC
+            LIMIT 200
+            """,
+            (criadora_id, *modelos),
+        ).fetchall()
+    consultas = []
+    vistos = set()
+    for linha in linhas:
+        try:
+            posicoes = json.loads(linha["posicoes_json"] or "[]")
+        except (TypeError, ValueError):
+            continue
+        urls = {
+            item.get("url")
+            for item in posicoes
+            if isinstance(item, dict) and item.get("url")
+        }
+        if url not in urls:
+            continue
+        chave = (
+            linha["provedor"] or "",
+            linha["modelo"] or "",
+            linha["consulta_exata"] or "",
+        )
+        if chave in vistos:
+            continue
+        vistos.add(chave)
+        consultas.append(
+            {
+                "provedor": linha["provedor"] or "",
+                "modelo": linha["modelo"] or "",
+                "consulta_exata": linha["consulta_exata"] or "",
+            }
+        )
+    return consultas
+
+
+def contar_consultas_vigilancia(criadora_id):
+    with conexao() as conn:
+        linhas = conn.execute(
+            """
+            SELECT vc.provedor,
+                   SUM(CASE WHEN vc.status = 'executada' THEN 1 ELSE 0 END)
+                     AS executadas,
+                   SUM(CASE WHEN vc.status = 'pulada' THEN 1 ELSE 0 END)
+                     AS puladas
+            FROM vigilancia_consulta vc
+            JOIN vigilancia v ON v.id = vc.vigilancia_id
+            WHERE v.criadora_id = ?
+            GROUP BY vc.provedor
+            ORDER BY vc.provedor
+            """,
+            (criadora_id,),
+        ).fetchall()
+    return [
+        {
+            "provedor": linha["provedor"] or "desconhecido",
+            "executadas": int(linha["executadas"] or 0),
+            "puladas": int(linha["puladas"] or 0),
+        }
+        for linha in linhas
+    ]
+
+
+def registrar_reupload_confirmado(
+    criadora_id, dominio, quando, ocasioes=3, janela_dias=30
+):
+    """Soma o reupload no dominio (global e por criadora) e marca reincidente."""
+    dominio = _normalizar_dominio(dominio)
+    if not dominio:
+        return None
+    agora = _agora_utc()
+    with conexao() as conn:
+        conn.execute(
+            """
+            INSERT INTO dominio_suspeito (
+                dominio, status, origem, n_reuploads, primeira_vez_em,
+                ultima_vez_em, motivos
+            )
+            VALUES (?, 'observado', 'reupload', 1, ?, ?, '{}')
+            ON CONFLICT (dominio) DO UPDATE SET
+                n_reuploads = dominio_suspeito.n_reuploads + 1,
+                ultima_vez_em = excluded.ultima_vez_em
+            """,
+            (dominio, quando, quando),
+        )
+        conn.execute(
+            """
+            INSERT INTO dominio_reincidencia (
+                criadora_id, dominio, n_reuploads, n_reincidencias,
+                primeira_em, ultima_em, reincidente, atualizado_em
+            )
+            VALUES (?, ?, 1, 0, ?, ?, 0, ?)
+            ON CONFLICT (criadora_id, dominio) DO UPDATE SET
+                n_reuploads = dominio_reincidencia.n_reuploads + 1,
+                ultima_em = excluded.ultima_em,
+                atualizado_em = excluded.atualizado_em
+            """,
+            (criadora_id, dominio, quando, quando, agora),
+        )
+        limite = (date.fromisoformat(str(quando)[:10]) - timedelta(days=janela_dias)).isoformat()
+        linha = conn.execute(
+            """
+            SELECT COUNT(DISTINCT SUBSTR(revisado_em, 1, 10)) AS total
+            FROM possivel_reupload
+            WHERE criadora_id = ? AND dominio = ? AND status = 'confirmado'
+              AND revisado_em >= ?
+            """,
+            (criadora_id, dominio, limite),
+        ).fetchone()
+        total = int(linha["total"] or 0) if linha else 0
+        reincidente = 1 if total >= int(ocasioes) else 0
+        conn.execute(
+            """
+            UPDATE dominio_reincidencia
+               SET n_reincidencias = ?, reincidente = ?, atualizado_em = ?
+             WHERE criadora_id = ? AND dominio = ?
+            """,
+            (total, reincidente, agora, criadora_id, dominio),
+        )
+        registro = conn.execute(
+            "SELECT * FROM dominio_reincidencia"
+            " WHERE criadora_id = ? AND dominio = ?",
+            (criadora_id, dominio),
+        ).fetchone()
+    return dict(registro) if registro else None
+
+
+def dominio_reincidente(criadora_id, dominio):
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT * FROM dominio_reincidencia"
+            " WHERE criadora_id = ? AND dominio = ? AND reincidente = 1",
+            (criadora_id, _normalizar_dominio(dominio)),
+        ).fetchone()
+    return dict(linha) if linha else None
+
+
+def dominios_reincidentes(criadora_id):
+    with conexao() as conn:
+        return {
+            linha["dominio"]: dict(linha)
+            for linha in conn.execute(
+                "SELECT * FROM dominio_reincidencia"
+                " WHERE criadora_id = ? AND reincidente = 1",
+                (criadora_id,),
+            ).fetchall()
+        }
+
+
+def listar_reuploads_confirmados(criadora_id):
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                """
+                SELECT pr.id, pr.criadora_id, pr.criado_em, pr.revisado_em,
+                       pr.dominio, co.url AS origem_url,
+                       co.dominio AS origem_dominio,
+                       (SELECT MAX(a.removido_em) FROM acao_remocao a
+                         JOIN pedido_remocao_item i ON i.pedido_id = a.pedido_id
+                        WHERE a.criadora_id = pr.criadora_id
+                          AND i.url = co.url AND a.status = 'removido')
+                         AS removido_em,
+                       (SELECT MAX(l.situacao_em) FROM leak_reports l
+                         WHERE l.user_id = pr.criadora_id AND l.url = co.url
+                           AND l.situacao = 'removido')
+                         AS origem_removido_em
+                FROM possivel_reupload pr
+                JOIN search_candidates co
+                  ON co.id = pr.candidato_origem_id
+                 AND co.user_id = pr.criadora_id
+                WHERE pr.criadora_id = ? AND pr.status = 'confirmado'
+                ORDER BY pr.id
+                """,
+                (criadora_id,),
+            ).fetchall()
+        ]
 
 
 def registrar_confirmacao_acao(criadora_id, acao_id, no_ar, nota=""):

@@ -127,6 +127,14 @@ def executar_busca_agendada(criadora_id: int, execucao_id: int, provedor: str = 
     }
 
 
+def executar_vigilancia_agendada(vigilancia_id: int):
+    """Job da Fase 5D: consulta a origem de uma acao removida."""
+    from app.core import reupload
+
+    logger.info("Vigilância de reupload %s", vigilancia_id)
+    return reupload.executar_vigilancia(vigilancia_id)
+
+
 def main() -> None:
     from rq import Worker
 

@@ -818,3 +818,55 @@ gravado. A opção por declarar **a cada texto gerado**, e não uma vez por cont
 mantém o rastro ao lado de cada aviso que leva o nome da criadora; o custo é um
 clique por camada. O texto do pedido da Fase 5 não passa por esse checkbox
 porque já existia desde a fase anterior.
+
+### D75 — Reupload é comparação de metadados, não de mídia
+
+`impressao_candidato` guarda só título normalizado, tokens, tipo de página,
+nº de arquivos, tamanho, domínio e nome-base casado. O casamento usa `difflib`
+(sem `pg_trgm` e sem dependência nova): mesmo título com mesmos arquivos em
+outro domínio é **alta**; título diferente com mesmos arquivos e tamanho é
+**média**; título só com palavras genéricas, curto demais ou sem o nome da
+criadora não gera alerta. Nada abre a página, baixa arquivo ou compara
+imagem/hash.
+
+### D76 — Só candidato novo, sempre da mesma criadora
+
+`detectar_reuploads` pega os candidatos cuja `primeira_vez_em` é da execução
+corrente (não o flag `novo_para_criadora`, que duas consultas da mesma execução
+podem apagar) e compara apenas com `status = 'leaked'` do mesmo `user_id`.
+Criadoras diferentes nunca entram na mesma comparação. Um alerta por
+`chave_grupo` e `UNIQUE (criadora_id, candidato_novo_id, candidato_origem_id)`
+evitam duplicata quando a próxima busca vê o mesmo link.
+
+### D77 — Vigilância pós-remoção sem abrir o site
+
+Ao marcar uma `acao_remocao` como `removido`, nasce `vigilancia` (8 semanas,
+consulta semanal, ajustável). Ela reconsulta os modelos M1/M2 do `consulta_log`
+que acharam o item, grava cada tentativa em `vigilancia_consulta` e encerra ao
+fim do prazo sem enfileirar mais nada. Provedor sem chave ou listado em
+`REUPLOAD_PROVEDORES_SEM_COTA`/YAML é pulado com aviso e os demais continuam;
+TinyFish continua passando pelo limite global de requisições por minuto.
+
+### D78 — Reincidência entra no degrau do dia 4
+
+O pedido criado por "É reupload" nasce com `degrau_inicial` configurado
+(`hospedagem_reenvio`, dia 4). `calcular_prazos` esconde os degraus anteriores
+do dia 0, então a escada não repete o que já foi feito no pedido original. A
+ação nasce preenchida com anotação `reincidência`, sem texto: o texto continua
+dependendo da declaração de titularidade da Fase 5C.
+
+### D79 — Domínio reincidente é contado por ocasião
+
+Cada confirmação soma `dominio_suspeito.n_reuploads` (global) e
+`dominio_reincidencia.n_reuploads` (por criadora). `n_reincidencias` conta os
+**dias distintos** com reupload confirmado dentro da janela
+(`reincidencia.dias`, padrão 30); o selo **reincidente** aparece quando esse
+número atinge `reincidencia.ocasioes` (padrão 3). O selo aparece na revisão, na
+escada do pedido e na sugestão de ação do domínio.
+
+### D80 — Aviso de reupload usa o canal existente
+
+Nada de canal novo: `notificar_reuploads` usa `preferencia_aviso.email_scan` e a
+mesma caixa `aviso_email`, com chave única por alerta. O texto leva só domínio,
+título e a contagem — nunca trecho, miniatura ou URL do site. Sem SMTP
+configurado o aviso fica na caixa, como nas outras fases.

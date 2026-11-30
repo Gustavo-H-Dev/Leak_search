@@ -10,7 +10,7 @@ import os
 import time
 
 from app import db
-from app.core import agendamento, avisos, escada
+from app.core import agendamento, avisos, escada, reupload
 
 logger = logging.getLogger(__name__)
 INTERVALO = int(os.getenv("AGENDAMENTO_INTERVALO_SEGUNDOS", "30"))
@@ -33,6 +33,16 @@ def executar_ciclo() -> list[dict]:
             )
     except Exception:
         logger.exception("Falha na rotina da escada")
+    try:
+        reupload_dia = reupload.rotina_diaria()
+        if reupload_dia["executada"]:
+            logger.info(
+                "Reupload: %s vigilância(s) aberta(s) e %s consultada(s)",
+                reupload_dia["abertas"],
+                reupload_dia["consultas"],
+            )
+    except Exception:
+        logger.exception("Falha na rotina de reupload")
     try:
         avisos.processar_resumos()
         avisos.enviar_pendentes()
