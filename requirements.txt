@@ -6,6 +6,7 @@ pillow
 imagehash
 google-cloud-vision
 httpx
+dnspython
 argon2-cffi
 email-validator
 itsdangerous

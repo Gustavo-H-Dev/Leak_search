@@ -130,6 +130,145 @@
     {% endif %}
   </section>
 
+  <section class="ds-card" aria-labelledby="cadeia-dominio">
+    <header class="ds-card__cabecalho">
+      <div>
+        <h2 class="ds-card__titulo" id="cadeia-dominio">Quem pode agir sobre este site</h2>
+        <p class="ds-card__texto">
+          Site → CDN → hospedagem → registrador, identificados só por DNS e
+          RDAP. Nada aqui abre, baixa ou acessa a página do site.
+        </p>
+      </div>
+      <form method="post" action="/remocao/{{ pedido.id }}/cadeia" class="shrink-0">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
+        <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Atualizar</button>
+      </form>
+    </header>
+
+    {% if not cadeia %}
+    <p class="ds-alerta" role="status">
+      A cadeia deste domínio ainda não foi consultada. Use <strong>Atualizar</strong>
+      para consultar DNS e RDAP agora.
+    </p>
+    {% else %}
+    <p class="ds-dica">
+      Consultado em {{ fuso_consulta }} UTC
+      {% if cadeia_vencida %}· vencido, será reconsultado na próxima abertura{% endif %}.
+      {% if cadeia.erro %}<br>Pendência na consulta: {{ cadeia.erro }}{% endif %}
+    </p>
+    <ol class="mt-2 grid gap-0">
+      {% for camada in camadas %}
+      <li class="ds-lista__item">
+        <div class="min-w-0">
+          <p class="ds-lista__titulo">
+            {{ loop.index }}. {{ camada.rotulo }}
+            {% if camada.origem == "RDAP" %}
+            <span class="ds-badge ds-badge--alerta">não verificado</span>
+            {% endif %}
+          </p>
+          <p class="ds-lista__texto break-words">{{ camada.nome }}</p>
+          {% if camada.detalhe %}
+          <p class="ds-dica">{{ camada.detalhe }}</p>
+          {% endif %}
+          {% if camada.contato %}
+          <p class="ds-lista__texto break-all">{{ camada.contato }}</p>
+          {% else %}
+          <p class="ds-lista__texto">Cadastre o contato.
+            {% if current_user.role == "admin" %}
+            <a class="text-primaria-clara" href="/contatos-abuso?dominio={{ pedido.dominio }}">Cadastrar contato</a>.
+            {% endif %}
+          </p>
+          {% endif %}
+          {% if camada.origem %}
+          <p class="ds-dica">Origem: {{ camada.origem }}.</p>
+          {% endif %}
+          {% if camada.divergencia %}
+          <p class="ds-dica">Também: {{ camada.divergencia }}.</p>
+          {% endif %}
+          {% if camada.observacao %}
+          <p class="ds-dica">Observação: {{ camada.observacao }}</p>
+          {% endif %}
+        </div>
+        <a class="ds-btn ds-btn--fantasma ds-btn--pequeno shrink-0"
+           href="/remocao/{{ pedido.id }}?target_user_id={{ target_user_id }}&camada={{ camada.chave }}#texto-camada">
+          Gerar texto para esta camada
+        </a>
+      </li>
+      {% endfor %}
+    </ol>
+
+    <form class="mt-3 grid gap-2" method="post" action="/remocao/{{ pedido.id }}/cadeia/host">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="host-informado">Hospedagem informada pela CDN</label>
+        <input class="ds-input" id="host-informado" name="host" maxlength="200"
+               value="{{ cadeia.host_informado_pela_cdn or '' }}"
+               placeholder="Ex.: nome da empresa que a CDN indicou">
+        <p class="ds-dica">
+          Preencha depois que a CDN responder: passa a valer como hospedagem,
+          com a origem "informado pela CDN". Deixar vazio apaga o campo.
+          {% if cadeia.host_informado_em %}
+          Salvo em {{ (cadeia.host_informado_em|string)[:10] }}.
+          {% endif %}
+        </p>
+      </div>
+      <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Salvar hospedagem informada</button>
+    </form>
+
+    {% if historico_cadeia|length > 1 %}
+    <details class="mt-3">
+      <summary class="text-sm font-semibold text-primaria-clara">
+        Histórico da cadeia ({{ historico_cadeia|length }} consultas registradas)
+      </summary>
+      <ul class="ds-lista mt-2">
+        {% for item in historico_cadeia %}
+        <li class="ds-lista__item">
+          <div class="min-w-0">
+            <p class="ds-lista__titulo">{{ (item.resolvido_em|string)[:16]|replace("T", " ") }} UTC</p>
+            <p class="ds-lista__texto break-words">
+              CDN: {{ item.resumo.cdn or "—" }} ·
+              Hospedagem: {{ item.resumo.host_nome or "—" }} ·
+              Registrador: {{ item.resumo.registrador_nome or "—" }}
+            </p>
+            {% if item.resumo.erro %}
+            <p class="ds-dica">Pendência: {{ item.resumo.erro }}</p>
+            {% endif %}
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+    {% endif %}
+  </section>
+
+  {% if camada_ativa %}
+  <section class="ds-card" aria-labelledby="texto-camada" id="texto-camada">
+    <header class="ds-card__cabecalho">
+      <div>
+        <h2 class="ds-card__titulo" id="texto-camada">Texto para {{ camada_ativa.rotulo }}</h2>
+        <p class="ds-card__texto">
+          Mesmo modelo do pedido, com uma linha dizendo a quem ele vai:
+          {{ camada_ativa.nome }}{% if camada_ativa.contato %} — {{ camada_ativa.contato }}{% endif %}.
+        </p>
+      </div>
+      <span class="ds-badge ds-badge--alerta shrink-0">{{ aviso_modelo }}</span>
+    </header>
+    <p class="ds-alerta" role="status">
+      Revise e aprove este texto antes de enviar. Nada é enviado pelo app.
+    </p>
+    <textarea class="ds-input mt-2 font-mono text-xs" id="texto-camada-area" rows="14">{{ texto_camada }}</textarea>
+    <div class="mt-2 flex flex-wrap gap-2">
+      <button type="button" class="ds-btn ds-btn--primario ds-btn--pequeno"
+              data-copiar="#texto-camada-area">Copiar texto</button>
+      <a class="ds-btn ds-btn--fantasma ds-btn--pequeno"
+         href="/remocao/{{ pedido.id }}?target_user_id={{ target_user_id }}#cadeia-dominio">Fechar</a>
+    </div>
+  </section>
+  {% endif %}
+
   <section class="ds-card" aria-labelledby="google">
     <h2 class="ds-card__titulo" id="google">Pedido ao Google</h2>
     <p class="ds-card__texto">

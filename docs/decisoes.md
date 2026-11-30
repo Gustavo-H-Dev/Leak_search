@@ -675,3 +675,61 @@ catálogo do admin edita a mesma lista da criadora, pelas rotas
 identificada pela URL (o domínio fica guardado para exibição).
 `scripts/migrar_sqlite_para_postgres.py` faz a mesma fusão ao copiar um banco
 SQLite antigo.
+
+## Fase 5B — Cadeia do domínio (30/11/2026)
+
+### D61 — Só DNS e RDAP; o site do link nunca é acessado
+
+Para saber quem pode agir sobre um link, o app resolve A/AAAA e NS (dnspython) e
+consulta RDAP pelo bootstrap oficial da IANA (`data.iana.org/rdap/dns.json`,
+`ipv4.json`, `ipv6.json`). Nenhuma requisição HTTP vai ao site infrator: sem
+página, sem download, sem imagem. Timeout curto e falha tratada; o que falha
+entra em `cadeia_dominio.erro` e a tela Remover abre do mesmo jeito.
+
+### D62 — Regras de CDN em arquivo, com fonte oficial
+
+A detecção não está no código: `app/core/cdn_regras.yaml` guarda, por provedor,
+os sufixos de nameserver e as faixas de IP publicadas, mais a URL da
+documentação oficial conferida. Começa com Cloudflare (`<nome>.ns.cloudflare.com`,
+Foundation DNS e a lista de `cloudflare.com/ips-v4|ips-v6`, conferidas em
+30/11/2026). O YAML traz uma cópia das faixas para funcionar sem rede; o botão
+**Atualizar** relê as URLs oficiais e, se elas falharem, mantém a cópia.
+Acrescentar outra CDN é acrescentar um bloco, sem tocar em Python.
+
+### D63 — Cache de 7 dias, histórico só quando muda
+
+`cadeia_dominio` guarda a última consulta e `expira_em` (padrão 7 dias, por
+`CADEIA_DIAS_CACHE` ou `app_settings.cadeia_dias_cache`). Dentro do prazo a tela
+lê o banco, sem rede; **Atualizar** força a consulta. Falha sem nenhum dado é
+reconsultada em 1 hora para não martelar RDAP. `cadeia_historico` só ganha linha
+quando CDN, hospedagem, registrador ou IPs mudam — é o registro do "salto de
+domínio" (troca de hospedagem/CDN). Onde há CDN, a hospedagem fica
+"desconhecida; a CDN encaminha o aviso e informa a hospedagem" e o RDAP do IP
+nem é consultado.
+
+### D64 — Contato com origem visível e prioridade do manual
+
+Cada camada (Site → CDN → Hospedagem → Registrador) mostra nome, contato,
+origem e se é verificado. `contato_abuso_dominio` (manual) tem prioridade sobre
+o RDAP; quando os dois divergem, os dois aparecem. O que veio do RDAP é marcado
+como **não verificado**; nada é inventado e camada sem contato mostra "cadastre
+o contato". Só entram nome de organização, nome de registrador/hospedagem e
+e-mail de abuso. `rdap_bruto` guarda a resposta crua **saneada**: entidade
+`registrant` de pessoa física é descartada e a de organização fica só com
+`kind` e `fn`, então nome e e-mail do titular não são persistidos (há teste que
+falha se aparecerem). O campo manual `host_informado_pela_cdn`
+(texto + data) passa a valer como hospedagem, com origem "informado pela CDN".
+
+### D65 — Texto por camada reaproveita o modelo da Fase 5
+
+"Gerar texto para esta camada" usa o mesmo `gerar_texto` da Fase 5 e insere uma
+linha `Enviado para: <camada> — <contato>` logo depois do assunto. Nenhum
+trecho jurídico é acrescentado; a tela pede revisão antes do envio e o aviso de
+modelo a ser revisado por advogado continua. Nada é enviado pelo app.
+
+### D66 — Limite de RDAP por minuto
+
+`CADEIA_RDAP_POR_MINUTO` (padrão 20, também por
+`app_settings.cadeia_rdap_por_minuto`) usa janela deslizante em memória. Sem
+vaga, a consulta daquela rodada é pulada com aviso na tela em vez de segurar a
+requisição; a próxima abertura tenta de novo.

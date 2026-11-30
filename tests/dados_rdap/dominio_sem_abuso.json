@@ -1,0 +1,23 @@
+{
+  "objectClassName": "domain",
+  "handle": "EXEMPLO-COM",
+  "ldhName": "site-exemplo.example",
+  "status": ["active"],
+  "entities": [
+    {
+      "objectClassName": "entity",
+      "handle": "REG-2",
+      "roles": ["registrar"],
+      "vcardArray": [
+        "vcard",
+        [
+          ["version", {}, "text", "4.0"],
+          ["fn", {}, "text", "Registro Sem Abuso"]
+        ]
+      ]
+    }
+  ],
+  "events": [
+    {"eventAction": "expiration", "eventDate": "2028-05-04T00:00:00Z"}
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "objectClassName": "ip network",
+  "handle": "191.6.0.0 - 191.6.255.255",
+  "startAddress": "191.6.0.0",
+  "endAddress": "191.6.255.255",
+  "ipVersion": "v4",
+  "name": "HOSPEDAGEM EXEMPLO LTDA",
+  "type": "ALLOCATION",
+  "country": "BR",
+  "cidr0_cidrs": [{"v4prefix": "191.6.0.0", "length": 16}],
+  "entities": [
+    {
+      "objectClassName": "entity",
+      "roles": ["abuse"],
+      "vcardArray": [
+        "vcard",
+        [
+          ["version", {}, "text", "4.0"],
+          ["fn", {}, "text", "Abuso da Hospedagem"],
+          ["email", {}, "text", "abuso@hospedagem.example"]
+        ]
+      ]
+    }
+  ]
+}

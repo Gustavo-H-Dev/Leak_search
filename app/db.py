@@ -216,6 +216,35 @@ def iniciar_banco():
                 observacao TEXT NOT NULL DEFAULT '',
                 atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
+            -- Fase 5B: quem pode agir sobre o dominio (site, CDN, hospedagem,
+            -- registrador). So DNS e RDAP preenchem estas tabelas.
+            CREATE TABLE IF NOT EXISTS cadeia_dominio (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                dominio TEXT NOT NULL UNIQUE,
+                resolvido_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                expira_em TEXT,
+                ips TEXT NOT NULL DEFAULT '[]',
+                nameservers TEXT NOT NULL DEFAULT '[]',
+                cdn TEXT NOT NULL DEFAULT '',
+                host_nome TEXT NOT NULL DEFAULT '',
+                host_abuse_email TEXT NOT NULL DEFAULT '',
+                host_origem TEXT NOT NULL DEFAULT '',
+                registrador_nome TEXT NOT NULL DEFAULT '',
+                registrador_abuse_email TEXT NOT NULL DEFAULT '',
+                rdap_bruto TEXT NOT NULL DEFAULT '{}',
+                erro TEXT NOT NULL DEFAULT '',
+                host_informado_pela_cdn TEXT NOT NULL DEFAULT '',
+                host_informado_em TEXT,
+                atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS cadeia_historico (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                dominio TEXT NOT NULL,
+                resolvido_em TEXT NOT NULL,
+                resumo TEXT NOT NULL DEFAULT '{}'
+            );
+            CREATE INDEX IF NOT EXISTS cadeia_historico_dominio
+            ON cadeia_historico (dominio, resolvido_em);
             CREATE TABLE IF NOT EXISTS pedido_remocao (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -572,6 +601,36 @@ def _iniciar_banco_postgresql():
             atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
         """,
+        """
+        CREATE TABLE IF NOT EXISTS cadeia_dominio (
+            id BIGSERIAL PRIMARY KEY,
+            dominio TEXT NOT NULL UNIQUE,
+            resolvido_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            expira_em TEXT,
+            ips JSONB NOT NULL DEFAULT '[]'::jsonb,
+            nameservers JSONB NOT NULL DEFAULT '[]'::jsonb,
+            cdn TEXT NOT NULL DEFAULT '',
+            host_nome TEXT NOT NULL DEFAULT '',
+            host_abuse_email TEXT NOT NULL DEFAULT '',
+            host_origem TEXT NOT NULL DEFAULT '',
+            registrador_nome TEXT NOT NULL DEFAULT '',
+            registrador_abuse_email TEXT NOT NULL DEFAULT '',
+            rdap_bruto JSONB NOT NULL DEFAULT '{}'::jsonb,
+            erro TEXT NOT NULL DEFAULT '',
+            host_informado_pela_cdn TEXT NOT NULL DEFAULT '',
+            host_informado_em TEXT,
+            atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS cadeia_historico (
+            id BIGSERIAL PRIMARY KEY,
+            dominio TEXT NOT NULL,
+            resolvido_em TEXT NOT NULL,
+            resumo JSONB NOT NULL DEFAULT '{}'::jsonb
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS cadeia_historico_dominio ON cadeia_historico (dominio, resolvido_em)",
         """
         CREATE TABLE IF NOT EXISTS pedido_remocao (
             id BIGSERIAL PRIMARY KEY,
@@ -3742,6 +3801,169 @@ def excluir_contato_abuso(contato_id):
             "DELETE FROM contato_abuso_dominio WHERE id = ?", (contato_id,)
         )
         return cur.rowcount > 0
+
+
+def _campo_json(valor, padrao):
+    if isinstance(valor, (dict, list)):
+        return valor
+    try:
+        return json.loads(valor or "")
+    except (TypeError, ValueError):
+        return padrao
+
+
+def obter_cadeia_dominio(dominio):
+    dominio = _normalizar_dominio(dominio)
+    if not dominio:
+        return None
+    with conexao() as conn:
+        linha = conn.execute(
+            """
+            SELECT id, dominio, resolvido_em, expira_em, ips, nameservers, cdn,
+                   host_nome, host_abuse_email, host_origem, registrador_nome,
+                   registrador_abuse_email, rdap_bruto, erro,
+                   host_informado_pela_cdn, host_informado_em, atualizado_em
+            FROM cadeia_dominio WHERE dominio = ?
+            """,
+            (dominio,),
+        ).fetchone()
+    if linha is None:
+        return None
+    registro = dict(linha)
+    registro["ips"] = _campo_json(registro.get("ips"), [])
+    registro["nameservers"] = _campo_json(registro.get("nameservers"), [])
+    registro["rdap_bruto"] = _campo_json(registro.get("rdap_bruto"), {})
+    return registro
+
+
+def salvar_cadeia_dominio(dominio, dados):
+    """Grava a consulta e, se CDN/hospedagem/registrador mudou, o historico."""
+    from app.core import cadeia as cadeia_core
+
+    dominio = _normalizar_dominio(dominio)
+    if not dominio:
+        raise ValueError("Domínio inválido.")
+    agora = _agora_utc()
+    registro = {
+        "dominio": dominio,
+        "resolvido_em": str(dados.get("resolvido_em") or agora),
+        "expira_em": str(dados.get("expira_em") or ""),
+        "ips": list(dados.get("ips") or []),
+        "nameservers": list(dados.get("nameservers") or []),
+        "cdn": (dados.get("cdn") or "").strip(),
+        "host_nome": (dados.get("host_nome") or "").strip(),
+        "host_abuse_email": (dados.get("host_abuse_email") or "").strip(),
+        "host_origem": (dados.get("host_origem") or "").strip(),
+        "registrador_nome": (dados.get("registrador_nome") or "").strip(),
+        "registrador_abuse_email": (
+            dados.get("registrador_abuse_email") or ""
+        ).strip(),
+        "rdap_bruto": dados.get("rdap_bruto") or {},
+        "erro": (dados.get("erro") or "").strip(),
+    }
+    resumo = cadeia_core.resumo_historico(registro)
+    with conexao() as conn:
+        anterior_linha = conn.execute(
+            """
+            SELECT resumo FROM cadeia_historico WHERE dominio = ?
+            ORDER BY resolvido_em DESC, id DESC LIMIT 1
+            """,
+            (dominio,),
+        ).fetchone()
+        anterior = (
+            _campo_json(anterior_linha["resumo"], {}) if anterior_linha else None
+        )
+        if not anterior or cadeia_core.mudancas_entre(anterior, resumo):
+            conn.execute(
+                "INSERT INTO cadeia_historico (dominio, resolvido_em, resumo)"
+                " VALUES (?, ?, ?)",
+                (dominio, registro["resolvido_em"], _valor_json(resumo)),
+            )
+        conn.execute(
+            """
+            INSERT INTO cadeia_dominio
+                (dominio, resolvido_em, expira_em, ips, nameservers, cdn,
+                 host_nome, host_abuse_email, host_origem, registrador_nome,
+                 registrador_abuse_email, rdap_bruto, erro, atualizado_em)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (dominio) DO UPDATE SET
+                resolvido_em = excluded.resolvido_em,
+                expira_em = excluded.expira_em,
+                ips = excluded.ips,
+                nameservers = excluded.nameservers,
+                cdn = excluded.cdn,
+                host_nome = excluded.host_nome,
+                host_abuse_email = excluded.host_abuse_email,
+                host_origem = excluded.host_origem,
+                registrador_nome = excluded.registrador_nome,
+                registrador_abuse_email = excluded.registrador_abuse_email,
+                rdap_bruto = excluded.rdap_bruto,
+                erro = excluded.erro,
+                atualizado_em = excluded.atualizado_em
+            """,
+            (
+                dominio,
+                registro["resolvido_em"],
+                registro["expira_em"],
+                _valor_json(registro["ips"]),
+                _valor_json(registro["nameservers"]),
+                registro["cdn"],
+                registro["host_nome"],
+                registro["host_abuse_email"],
+                registro["host_origem"],
+                registro["registrador_nome"],
+                registro["registrador_abuse_email"],
+                _valor_json(registro["rdap_bruto"]),
+                registro["erro"],
+                agora,
+            ),
+        )
+    return obter_cadeia_dominio(dominio)
+
+
+def listar_historico_cadeia(dominio, limite=5):
+    dominio = _normalizar_dominio(dominio)
+    if not dominio:
+        return []
+    with conexao() as conn:
+        linhas = conn.execute(
+            """
+            SELECT id, dominio, resolvido_em, resumo FROM cadeia_historico
+            WHERE dominio = ? ORDER BY resolvido_em DESC, id DESC LIMIT ?
+            """,
+            (dominio, max(1, int(limite))),
+        ).fetchall()
+    return [
+        {**dict(linha), "resumo": _campo_json(linha["resumo"], {})}
+        for linha in linhas
+    ]
+
+
+def salvar_host_informado_pela_cdn(dominio, texto):
+    """Campo manual: a hospedagem que a CDN informou depois do aviso.
+
+    Texto vazio limpa o campo (volta a valer o RDAP/o aviso da CDN).
+    """
+    dominio = _normalizar_dominio(dominio)
+    if not dominio:
+        raise ValueError("Domínio inválido.")
+    agora = _agora_utc()
+    valor = (texto or "").strip()[:200]
+    with conexao() as conn:
+        conn.execute(
+            """
+            INSERT INTO cadeia_dominio
+                (dominio, resolvido_em, host_informado_pela_cdn,
+                 host_informado_em, atualizado_em)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT (dominio) DO UPDATE SET
+                host_informado_pela_cdn = excluded.host_informado_pela_cdn,
+                host_informado_em = excluded.host_informado_em,
+                atualizado_em = excluded.atualizado_em
+            """,
+            (dominio, agora, valor, agora if valor else None, agora),
+        )
+    return valor
 
 
 def _dominio_da_url(url) -> str:

@@ -1,0 +1,23 @@
+{
+  "objectClassName": "domain",
+  "handle": "EXEMPLO-COM",
+  "ldhName": "site-exemplo.example",
+  "status": ["active"],
+  "entities": [
+    {
+      "objectClassName": "entity",
+      "roles": ["technical"],
+      "vcardArray": [
+        "vcard",
+        [
+          ["version", {}, "text", "4.0"],
+          ["kind", {}, "text", "individual"],
+          ["fn", {}, "text", "Contato Técnico"]
+        ]
+      ]
+    }
+  ],
+  "events": [
+    {"eventAction": "expiration", "eventDate": "2034-04-24T12:00:00Z"}
+  ]
+}

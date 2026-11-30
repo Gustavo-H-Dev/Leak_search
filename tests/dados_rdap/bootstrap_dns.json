@@ -1,0 +1,8 @@
+{
+  "description": "Recorte do bootstrap oficial da IANA usado nos testes, sem rede.",
+  "publication": "2026-11-20T23:00:03Z",
+  "services": [
+    [["example"], ["https://rdap.registro.example/"]]
+  ],
+  "version": "1.0"
+}

@@ -1,0 +1,38 @@
+{
+  "objectClassName": "domain",
+  "handle": "EXEMPLO-COM",
+  "ldhName": "site-exemplo.example",
+  "status": ["active"],
+  "entities": [
+    {
+      "objectClassName": "entity",
+      "handle": "REG-1",
+      "roles": ["registrar"],
+      "vcardArray": [
+        "vcard",
+        [
+          ["version", {}, "text", "4.0"],
+          ["fn", {}, "text", "Registro Exemplo"]
+        ]
+      ],
+      "entities": [
+        {
+          "objectClassName": "entity",
+          "roles": ["abuse"],
+          "vcardArray": [
+            "vcard",
+            [
+              ["version", {}, "text", "4.0"],
+              ["fn", {}, "text", "Abuso do Registro"],
+              ["email", {}, "text", "abuso@registro.example"]
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "events": [
+    {"eventAction": "registration", "eventDate": "2019-01-01T00:00:00Z"},
+    {"eventAction": "expiration", "eventDate": "2027-01-01T00:00:00Z"}
+  ]
+}

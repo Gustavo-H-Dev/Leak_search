@@ -36,6 +36,7 @@ from app.core import (
     busca_provedores,
     busca_web,
     analise,
+    cadeia as cadeia_core,
     candidatos as candidatos_core,
     consultas_vazamento,
     dominios_suspeitos as dominios_core,
@@ -3252,6 +3253,43 @@ async def buscar_instagram(
 # --- Kit de remocao e acompanhamento ---------------------------------------
 
 
+def _cadeia_do_dominio(dominio, *, forcar=False):
+    """Le a cadeia em cache e, se preciso, consulta DNS/RDAP.
+
+    Qualquer falha de rede/RDAP volta como a consulta anterior: a tela Remover
+    nunca deixa de abrir por causa da cadeia.
+    """
+    atual = db.obter_cadeia_dominio(dominio)
+    if atual and not forcar and not cadeia_core.cache_vencido(atual.get("expira_em")):
+        return atual
+    if not (forcar or cadeia_core.consulta_automatica()):
+        return atual
+    try:
+        dados = cadeia_core.resolver(dominio)
+        return db.salvar_cadeia_dominio(dominio, dados) or atual
+    except Exception:
+        logger.exception("Falha ao consultar a cadeia de %s", dominio)
+        return atual
+
+
+def _detalhes_da_cadeia(pedido, contato):
+    cadeia = _cadeia_do_dominio(pedido["dominio"])
+    historico = db.listar_historico_cadeia(pedido["dominio"], 5)
+    return {
+        "cadeia": cadeia,
+        "camadas": cadeia_core.camadas(cadeia, contato),
+        "historico_cadeia": historico,
+        "cadeia_vencida": bool(
+            cadeia and cadeia_core.cache_vencido(cadeia.get("expira_em"))
+        ),
+        "fuso_consulta": (
+            (cadeia.get("resolvido_em") or "")[:16].replace("T", " ")
+            if cadeia
+            else ""
+        ),
+    }
+
+
 def _pedidos_com_prazo(pedidos):
     for pedido in pedidos:
         pedido["vencido"] = (
@@ -3434,6 +3472,7 @@ def detalhe_da_remocao(
     target_user_id: int = 0,
     mensagem: str = "",
     erro: str = "",
+    camada: str = "",
 ):
     alvo = _usuario_alvo_busca(request, target_user_id)
     pedido = db.obter_pedido_remocao(alvo["id"], pedido_id)
@@ -3443,6 +3482,29 @@ def detalhe_da_remocao(
         pedido["status"] in remocao_core.STATUS_ATIVOS
         and remocao_core.prazo_vencido(pedido.get("proxima_checagem_em"))
     )
+    contato = db.obter_contato_abuso(pedido["dominio"])
+    detalhes = _detalhes_da_cadeia(pedido, contato)
+    camada_ativa = None
+    texto_camada = ""
+    pedida = cadeia_core.camada_por_chave(camada)
+    if pedida:
+        camada_ativa = next(
+            (item for item in detalhes["camadas"] if item["chave"] == pedida["chave"]),
+            None,
+        )
+        if camada_ativa:
+            destinatario = camada_ativa["nome"]
+            if camada_ativa["contato"]:
+                destinatario = f"{destinatario} ({camada_ativa['contato']})"
+            texto_camada = remocao_core.gerar_texto_camada(
+                pedido["modelo"],
+                camada_ativa["rotulo"],
+                destinatario,
+                nome=alvo["public_name"] or alvo["username"],
+                arroba=(alvo["public_handle"] or "").lstrip("@"),
+                urls=[item["url"] for item in pedido["itens"]],
+                descricao=remocao_core.DESCRICAO_PADRAO,
+            )
     return templates.TemplateResponse(
         request,
         "remocao_detalhe.html",
@@ -3451,16 +3513,90 @@ def detalhe_da_remocao(
             "target_user": alvo,
             "target_user_id": alvo["id"],
             "pedido": pedido,
-            "contato": db.obter_contato_abuso(pedido["dominio"]),
+            "contato": contato,
             "status_nomes": remocao_core.STATUS,
             "status_ordem": remocao_core.STATUS_PEDIDO,
             "aviso_modelo": remocao_core.AVISO_MODELO,
             "google_url": remocao_core.GOOGLE_REMOCAO_URL,
             "google_texto": remocao_core.GOOGLE_REMOCAO_TEXTO,
             "dias_checagem": remocao_core.dias_checagem(),
+            "camada_ativa": camada_ativa,
+            "texto_camada": texto_camada,
             "mensagem": mensagem,
             "erro": erro,
+            **detalhes,
         },
+    )
+
+
+@app.post("/remocao/{pedido_id}/cadeia", dependencies=_csrf())
+def atualizar_cadeia_do_pedido(
+    request: Request,
+    pedido_id: int,
+    target_user_id: int = Form(0),
+):
+    """Botao Atualizar: repete DNS e RDAP, ignorando o cache."""
+    alvo = _usuario_alvo_busca(request, target_user_id)
+    pedido = db.obter_pedido_remocao(alvo["id"], pedido_id)
+    if pedido is None:
+        raise HTTPException(status_code=404, detail="Pedido não encontrado.")
+    try:
+        dados = cadeia_core.resolver(pedido["dominio"], atualizar_faixas=True)
+        db.salvar_cadeia_dominio(pedido["dominio"], dados)
+        mensagem = "Cadeia consultada por DNS e RDAP."
+        if dados.get("erro"):
+            mensagem = (
+                "Consulta concluída com pendências: a tela mostra só o que veio "
+                "do DNS/RDAP."
+            )
+    except Exception:
+        logger.exception("Falha ao atualizar a cadeia de %s", pedido["dominio"])
+        mensagem = (
+            "Não foi possível consultar agora. A tela continua com o dado anterior."
+        )
+    db.registrar_auditoria(
+        "cadeia",
+        actor=request.state.user,
+        alvo_tipo="dominio",
+        alvo_id=pedido["dominio"],
+        detalhe="Consulta de DNS/RDAP pela tela Remover.",
+        ip=seguranca.ip_do_cliente(request),
+    )
+    return RedirectResponse(
+        f"/remocao/{pedido_id}?target_user_id={alvo['id']}"
+        f"&mensagem={quote(mensagem)}",
+        status_code=303,
+    )
+
+
+@app.post("/remocao/{pedido_id}/cadeia/host", dependencies=_csrf())
+def salvar_host_informado_pela_cdn(
+    request: Request,
+    pedido_id: int,
+    host: str = Form(""),
+    target_user_id: int = Form(0),
+):
+    """Campo manual: a hospedagem que a CDN informou depois do aviso."""
+    alvo = _usuario_alvo_busca(request, target_user_id)
+    pedido = db.obter_pedido_remocao(alvo["id"], pedido_id)
+    if pedido is None:
+        raise HTTPException(status_code=404, detail="Pedido não encontrado.")
+    try:
+        db.salvar_host_informado_pela_cdn(pedido["dominio"], host)
+    except ValueError as falha:
+        raise HTTPException(status_code=400, detail=str(falha))
+    db.registrar_auditoria(
+        "cadeia_host",
+        actor=request.state.user,
+        alvo_tipo="dominio",
+        alvo_id=pedido["dominio"],
+        detalhe="Hospedagem informada pela CDN registrada.",
+        ip=seguranca.ip_do_cliente(request),
+    )
+    return RedirectResponse(
+        f"/remocao/{pedido_id}?target_user_id={alvo['id']}"
+        f"&mensagem={quote('Hospedagem informada pela CDN salva.')}",
+        status_code=303,
     )
 
 

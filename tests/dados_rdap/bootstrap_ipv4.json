@@ -1,0 +1,9 @@
+{
+  "description": "Recorte do bootstrap oficial da IANA usado nos testes, sem rede.",
+  "publication": "2019-06-07T19:00:02Z",
+  "services": [
+    [["191.0.0.0/8"], ["https://rdap.america.example/"]],
+    [["104.0.0.0/8"], ["https://rdap.america.example/"]]
+  ],
+  "version": "1.0"
+}

@@ -317,6 +317,27 @@ daqui a N dias (`REMOCAO_DIAS_CHECAGEM`, depois
 buscador pelo link, nunca abre a página do site, e, se a URL não aparecer,
 apenas sugere marcar como removido.
 
+Na mesma tela, **Quem pode agir sobre este site** mostra a cadeia
+Site → CDN → Hospedagem → Registrador. A identificação usa só DNS (A/AAAA e NS)
+e RDAP (bootstrap oficial da IANA): nada de HTTP, download ou abertura da página
+do link. A CDN é reconhecida por regras em `app/core/cdn_regras.yaml`
+(nameservers e faixas de IP publicadas pelo provedor; hoje Cloudflare, com a
+lista pronta para crescer). O RDAP do domínio traz registrador e contato de
+abuso; sem CDN, o RDAP do IP traz a rede dona do endereço como hospedagem
+provável. Cada camada mostra nome, contato, origem do dado e o botão **Gerar
+texto para esta camada** (o mesmo modelo do pedido, com uma linha dizendo a quem
+vai). Contato cadastrado em **Operação > Contatos** tem prioridade sobre o RDAP
+e, quando divergem, os dois aparecem; o que veio do RDAP fica marcado como
+**não verificado**. Camada sem contato mostra "cadastre o contato".
+
+Depois que a CDN responde, o campo **Hospedagem informada pela CDN** passa a
+valer como hospedagem (origem "informado pela CDN", com data). A consulta fica
+em cache por `CADEIA_DIAS_CACHE` dias (padrão 7) e o botão **Atualizar** repete
+DNS/RDAP na hora; falha de DNS ou RDAP não bloqueia a tela. O histórico grava
+uma linha só quando CDN, hospedagem, registrador ou IP mudam. Limite de
+consultas RDAP por minuto em `CADEIA_RDAP_POR_MINUTO` (padrão 20); com
+`CADEIA_CONSULTA_AUTOMATICA=0` a primeira consulta só acontece no botão.
+
 ### Domínios suspeitos (revisão humana)
 
 A lista de domínios usada pela pontuação e pelas consultas M2 fica na tabela

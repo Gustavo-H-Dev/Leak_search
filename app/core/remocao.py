@@ -88,6 +88,42 @@ def gerar_texto(
     return texto
 
 
+def gerar_texto_camada(
+    codigo: str,
+    camada_rotulo: str,
+    destinatario: str,
+    *,
+    nome: str,
+    arroba: str,
+    urls,
+    descricao: str = "",
+    data: str = "",
+) -> str:
+    """Mesmo modelo da Fase 5, com uma linha dizendo a quem o pedido vai.
+
+    A linha entra logo depois do assunto, para nao quebrar o cabecalho do
+    modelo. Nada juridico e acrescentado: o texto continua sendo o modelo
+    editavel, a ser revisado por advogado.
+    """
+    texto = gerar_texto(
+        codigo,
+        nome=nome,
+        arroba=arroba,
+        urls=urls,
+        descricao=descricao,
+        data=data,
+    )
+    rotulo = (camada_rotulo or "").strip()
+    quem = (destinatario or "").strip()
+    cabecalho = f"Enviado para: {rotulo}"
+    if quem:
+        cabecalho += f" — {quem}"
+    linhas = texto.splitlines()
+    if linhas and linhas[0].lower().startswith(("assunto:", "subject:")):
+        return "\n".join([linhas[0], cabecalho, *linhas[1:]])
+    return cabecalho + "\n\n" + texto
+
+
 def dias_checagem() -> int:
     """Prazo da nova checagem: ambiente, depois app_settings, depois 7 dias."""
     import os
