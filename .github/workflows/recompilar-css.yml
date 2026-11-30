@@ -1,0 +1,36 @@
+name: Recompilar CSS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  css:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Compilar o CSS
+        run: npm run css
+
+      - name: Commitar o CSS compilado
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/static/css/app.css
+          if git diff --cached --quiet; then
+            echo "app.css ja esta atualizado"
+          else
+            git commit -m "Recompila o app.css com os estilos da landing"
+            git push
+          fi
