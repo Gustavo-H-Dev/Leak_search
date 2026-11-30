@@ -444,7 +444,8 @@
         <h2 class="ds-card__titulo" id="texto-degrau">Texto para {{ escada_rotulos.get(acao_ativa.camada, acao_ativa.camada) }}</h2>
         <p class="ds-card__texto">
           Destino: {{ acao_ativa.destino or "cadastre o contato desta camada" }}.
-          Nada é enviado pelo app.
+          Nada é enviado pelo app. O texto só é gerado depois da declaração de
+          titularidade.
         </p>
       </div>
       <span class="ds-badge ds-badge--alerta shrink-0">{{ aviso_modelo_escada }}</span>
@@ -453,6 +454,12 @@
     {% if acao_ativa.camada == "telegram" %}
     <p class="ds-dica mt-2">{{ aviso_telegram }}</p>
     {% endif %}
+    {% if acao_ativa.declaracao_em %}
+    <p class="ds-dica mt-2">
+      Declaração de titularidade aceita por
+      {{ acao_ativa.declaracao_usuario or "você" }} em
+      {{ (acao_ativa.declaracao_em|string)[:16]|replace("T", " ") }} (UTC).
+    </p>
     <textarea class="ds-input mt-2 font-mono text-xs" id="texto-degrau-area" rows="14">{{ texto_acao }}</textarea>
     <div class="mt-2 flex flex-wrap gap-2">
       <button type="button" class="ds-btn ds-btn--primario ds-btn--pequeno"
@@ -460,6 +467,24 @@
       <a class="ds-btn ds-btn--fantasma ds-btn--pequeno"
          href="/remocao/{{ pedido.id }}?target_user_id={{ target_user_id }}#escada">Fechar</a>
     </div>
+    {% else %}
+    <form class="mt-3 grid gap-3" method="post"
+          action="/remocao/{{ pedido.id }}/escada/{{ acao_ativa.id }}/declarar">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
+      <label class="flex items-start gap-2 text-sm text-texto">
+        <input type="checkbox" name="declarar" value="1" required class="mt-1">
+        <span>{{ declaracao_texto }}</span>
+      </label>
+      <p class="ds-dica">
+        A data, a hora e o seu usuário ficam registrados neste degrau. O IP não
+        é gravado. Sem a declaração o texto não é gerado.
+      </p>
+      <button type="submit" class="ds-btn ds-btn--primario ds-btn--pequeno">
+        Declaro e gerar texto
+      </button>
+    </form>
+    {% endif %}
   </section>
   {% endif %}
 

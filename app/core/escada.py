@@ -74,6 +74,11 @@ AVISO_TELEGRAM = (
     "Grupos e conversas privadas ficam fora desse processo."
 )
 AVISO_MODELO_ESCADA = "Modelo a ser revisado por advogado."
+DECLARACAO_TITULARIDADE = (
+    "Declaro que sou a titular ou representante autorizada e que as informações "
+    "deste pedido são verdadeiras. O texto gerado leva o meu nome e pode ser "
+    "repassado ao operador do site e a terceiros."
+)
 
 _CACHE_REGRAS: dict[str, object] = {"chave": None, "regras": {}}
 
@@ -523,6 +528,44 @@ def texto_do_degrau(degrau: dict, pedido: dict, alvo: dict) -> str:
     )
 
 
+def _degrau_da_acao(acao: dict) -> dict:
+    """Degrau da config para uma acao ja criada (inclusive as manuais)."""
+    degrau = degrau_por_chave(acao.get("degrau") or "")
+    if degrau:
+        return degrau
+    camada = (acao.get("camada") or "outro").strip().lower()
+    return {
+        "chave": acao.get("degrau") or "manual",
+        "camada": camada,
+        "modelo": camada,
+    }
+
+
+def gerar_texto_da_acao(
+    pedido: dict, acao: dict, alvo: dict | None = None
+) -> str:
+    """Gera o texto de um degrau. Só é chamado depois da declaração."""
+    alvo = dict(alvo) if alvo else _alvo_do_pedido(pedido)
+    return texto_do_degrau(_degrau_da_acao(acao), pedido, alvo)
+
+
+def declarar_titularidade(
+    pedido: dict,
+    acao: dict,
+    usuario: str,
+    alvo: dict | None = None,
+) -> dict:
+    """Checkbox da criadora: grava data/hora e usuário (sem IP) e o texto."""
+    from app import db
+
+    texto = gerar_texto_da_acao(pedido, acao, alvo)
+    if not texto.strip():
+        raise ValueError("Não foi possível gerar o texto desta camada.")
+    return db.registrar_declaracao_acao(
+        pedido["user_id"], acao["id"], usuario, texto
+    )
+
+
 def garantir_degras(
     pedido: dict,
     cadeia: dict | None = None,
@@ -539,15 +582,10 @@ def garantir_degras(
     criar = degraus_para_criar(pedido, cadeia, contato, acoes, regras, agora)
     if not criar:
         return []
-    alvo = dict(alvo) if alvo else _alvo_do_pedido(pedido)
     criadas = []
     for degrau in criar:
         destino = destino_do_degrau(degrau, pedido, cadeia, contato, regras)
-        try:
-            texto = texto_do_degrau(degrau, pedido, alvo)
-        except ValueError as falha:
-            logger.warning("Modelo do degrau %s indisponível: %s", degrau["chave"], falha)
-            texto = ""
+        # O texto so e gerado depois da declaracao de titularidade.
         acao_id = db.criar_acao_remocao(
             pedido["user_id"],
             pedido["id"],
@@ -556,7 +594,6 @@ def garantir_degras(
             degrau["chave"],
             destino=destino,
             canal=degrau["canal"],
-            texto=texto,
             prazo_dias=degrau["prazo_dias"],
             contato_id=(
                 (contato or {}).get("id")
@@ -582,27 +619,16 @@ def adicionar_acao_manual(
     import secrets
 
     from app import db
-    from app.core import remocao
 
     camada = (camada or "").strip().lower()
     if camada not in CAMADAS_MANUAIS:
         raise ValueError("Camada inválida para adicionar na mão.")
-    alvo = dict(alvo) if alvo else _alvo_do_pedido(pedido)
-    modelo = camada
-    try:
-        remocao.carregar_modelo_degrau(modelo)
-    except ValueError:
-        modelo = "dmca"
     degrau = {
         "chave": f"manual_{camada}_{secrets.token_hex(2)}",
         "camada": camada,
-        "modelo": modelo,
+        "modelo": camada,
         "prazo_dias": max(1, int(prazo_dias or 7)),
     }
-    try:
-        texto = texto_do_degrau(degrau, pedido, alvo)
-    except ValueError:
-        texto = ""
     vence = (agora or hoje()).isoformat()
     return db.criar_acao_remocao(
         pedido["user_id"],
@@ -612,7 +638,6 @@ def adicionar_acao_manual(
         degrau["chave"],
         destino=(destino or "").strip()[:500],
         canal="email" if "@" in (destino or "") else "formulario",
-        texto=texto,
         prazo_dias=degrau["prazo_dias"],
         proximo_passo_em=vence,
     )

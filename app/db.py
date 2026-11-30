@@ -102,6 +102,7 @@ def iniciar_banco():
         _migrar_leak_reports()
         _migrar_candidatos_revisao()
         _migrar_plano_usuario()
+        _migrar_escada_declaracao()
         _semear_planos()
         purgar_auditoria()
         try:
@@ -268,6 +269,8 @@ def iniciar_banco():
                 checagem_em TEXT,
                 checagem_resultado TEXT NOT NULL DEFAULT '',
                 sugestao_removido INTEGER NOT NULL DEFAULT 0,
+                declaracao_em TEXT,
+                declaracao_usuario TEXT NOT NULL DEFAULT '',
                 criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE (pedido_id, degrau, url)
@@ -733,6 +736,8 @@ def _iniciar_banco_postgresql():
             checagem_em TEXT,
             checagem_resultado TEXT NOT NULL DEFAULT '',
             sugestao_removido INTEGER NOT NULL DEFAULT 0,
+            declaracao_em TEXT,
+            declaracao_usuario TEXT NOT NULL DEFAULT '',
             criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             UNIQUE (pedido_id, degrau, url)
@@ -4374,6 +4379,30 @@ def _migrar_plano_usuario():
                 )
 
 
+def _migrar_escada_declaracao():
+    """Declaracao de titularidade da Fase 5C em bancos que ja existiam."""
+    colunas = (
+        ("declaracao_em", "TEXT"),
+        ("declaracao_usuario", "TEXT NOT NULL DEFAULT ''"),
+    )
+    with conexao() as conn:
+        if usando_postgresql():
+            for nome, tipo in colunas:
+                conn.execute(
+                    f"ALTER TABLE acao_remocao ADD COLUMN IF NOT EXISTS {nome} {tipo}"
+                )
+            return
+        existentes = {
+            coluna["name"]
+            for coluna in conn.execute("PRAGMA table_info(acao_remocao)")
+        }
+        if not existentes:
+            return
+        for nome, tipo in colunas:
+            if nome not in existentes:
+                conn.execute(f"ALTER TABLE acao_remocao ADD COLUMN {nome} {tipo}")
+
+
 def _semear_planos():
     agora = _agora_utc()
     with conexao() as conn:
@@ -5263,7 +5292,7 @@ def obter_acao_remocao(criadora_id, acao_id):
                    contato_id, destino, canal, status, texto, anotacoes,
                    prazo_dias, enviado_em, removido_em, proximo_passo_em,
                    checagem_em, checagem_resultado, sugestao_removido,
-                   criado_em, atualizado_em
+                   declaracao_em, declaracao_usuario, criado_em, atualizado_em
             FROM acao_remocao WHERE criadora_id = ? AND id = ?
             """,
             (criadora_id, acao_id),
@@ -5276,7 +5305,8 @@ def listar_acoes_remocao(criadora_id, pedido_id=None):
         "SELECT id, criadora_id, pedido_id, dominio, url, camada, degrau,"
         " contato_id, destino, canal, status, texto, anotacoes, prazo_dias,"
         " enviado_em, removido_em, proximo_passo_em, checagem_em,"
-        " checagem_resultado, sugestao_removido, criado_em, atualizado_em"
+        " checagem_resultado, sugestao_removido, declaracao_em,"
+        " declaracao_usuario, criado_em, atualizado_em"
         " FROM acao_remocao WHERE criadora_id = ?"
     )
     parametros = [criadora_id]
@@ -5368,6 +5398,33 @@ def salvar_texto_acao(criadora_id, acao_id, texto):
             ((texto or "")[:20000], _agora_utc(), criadora_id, acao_id),
         )
     return cur.rowcount > 0
+
+
+def registrar_declaracao_acao(criadora_id, acao_id, usuario, texto):
+    """Declaracao de titularidade antes de gerar o texto. Sem IP, so usuario."""
+    agora = _agora_utc()
+    usuario = (usuario or "").strip()[:120]
+    with conexao() as conn:
+        cur = conn.execute(
+            """
+            UPDATE acao_remocao SET declaracao_em = ?, declaracao_usuario = ?,
+                texto = ?, atualizado_em = ?
+            WHERE criadora_id = ? AND id = ?
+            """,
+            (agora, usuario, (texto or "")[:20000], agora, criadora_id, acao_id),
+        )
+        if cur.rowcount:
+            conn.execute(
+                "INSERT INTO acao_remocao_evento (acao_id, status, nota)"
+                " SELECT ?, status, ? FROM acao_remocao WHERE id = ?",
+                (
+                    acao_id,
+                    f"Declaração de titularidade aceita por {usuario or 'usuário'}"
+                    f" em {agora}.",
+                    acao_id,
+                ),
+            )
+    return obter_acao_remocao(criadora_id, acao_id)
 
 
 def registrar_checagem_acoes(pedido_id, resultado, detalhes=None):

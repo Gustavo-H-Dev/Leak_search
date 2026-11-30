@@ -347,9 +347,12 @@ está em `app/core/escada_regras.yaml` (ajustar o número de dias lá muda o app
 inteiro; `limiar_dominio` é o N de links pendentes que sugere ação no domínio e
 `checagens_por_dia` limita as consultas da rotina).
 
-O app **não envia nada**: cada degrau traz o destino, o prazo, o texto pronto
-(modelos em `app/modelos_remocao/camadas/`, marcados "modelo a ser revisado por
-advogado") e os botões **Ainda está no ar** / **Já saiu**. Nenhuma requisição
+O app **não envia nada**: cada degrau traz o destino, o prazo, o texto (modelos
+em `app/modelos_remocao/camadas/`, marcados "modelo a ser revisado por
+advogado") e os botões **Ainda está no ar** / **Já saiu**. O texto só é gerado
+depois da **declaração de titularidade**: um checkbox obrigatório que grava
+`declaracao_em` e `declaracao_usuario` na ação (data/hora e usuário, sem IP) e
+um evento no histórico; sem ele, nada é gerado. Nenhuma requisição
 HTTP vai ao site: a presença é medida pelo buscador, como na Fase 5. A rotina
 diária do `scheduler` confere os degraus ativos, grava `checagem_resultado` e,
 quando a URL some da busca, apenas sugere "removido" — quem confirma é a

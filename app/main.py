@@ -3567,6 +3567,7 @@ def detalhe_da_remocao(
             "acoes_manuais": acoes_manuais,
             "acao_ativa": acao_ativa,
             "texto_acao": (acao_ativa or {}).get("texto") or "",
+            "declaracao_texto": escada_core.DECLARACAO_TITULARIDADE,
             "tarefas_pedido": escada_core.tarefas(acoes),
             "resumo_dominio": resumo_dominio,
             "sugestao_dominio": bool(
@@ -3731,6 +3732,56 @@ def confirmar_link_na_escada(
     return RedirectResponse(
         f"/remocao/{pedido_id}?target_user_id={alvo['id']}"
         f"&mensagem={quote(mensagem)}",
+        status_code=303,
+    )
+
+
+@app.post("/remocao/{pedido_id}/escada/{acao_id}/declarar", dependencies=_csrf())
+def declarar_titularidade_da_acao(
+    request: Request,
+    pedido_id: int,
+    acao_id: int,
+    declarar: str = Form(""),
+    target_user_id: int = Form(0),
+):
+    """Checkbox obrigatorio: so depois dele o texto e gerado e gravado."""
+    alvo = _usuario_alvo_busca(request, target_user_id)
+    pedido = db.obter_pedido_remocao(alvo["id"], pedido_id)
+    if pedido is None:
+        raise HTTPException(status_code=404, detail="Pedido não encontrado.")
+    acao = db.obter_acao_remocao(alvo["id"], acao_id)
+    if acao is None or acao["pedido_id"] != pedido_id:
+        raise HTTPException(status_code=404, detail="Degrau não encontrado.")
+    if declarar not in ("1", "on", "true"):
+        return RedirectResponse(
+            f"/remocao/{pedido_id}?target_user_id={alvo['id']}&degrau={acao_id}"
+            f"&erro={quote('Marque a declaração de titularidade para gerar o texto.')}",
+            status_code=303,
+        )
+    usuario = request.state.user
+    dados_usuario = usuario if isinstance(usuario, dict) else dict(usuario or {})
+    nome_usuario = str(
+        dados_usuario.get("username") or dados_usuario.get("email") or ""
+    )
+    try:
+        escada_core.declarar_titularidade(pedido, acao, str(nome_usuario))
+    except ValueError as falha:
+        return RedirectResponse(
+            f"/remocao/{pedido_id}?target_user_id={alvo['id']}&degrau={acao_id}"
+            f"&erro={quote(str(falha))}",
+            status_code=303,
+        )
+    db.registrar_auditoria(
+        "escada_declaracao",
+        actor=usuario,
+        alvo_tipo="acao",
+        alvo_id=acao_id,
+        detalhe=f"Declaração de titularidade aceita para o degrau {acao['degrau']}.",
+        ip=seguranca.ip_do_cliente(request),
+    )
+    return RedirectResponse(
+        f"/remocao/{pedido_id}?target_user_id={alvo['id']}&degrau={acao_id}"
+        f"&mensagem={quote('Declaração registrada. O texto está pronto para copiar.')}",
         status_code=303,
     )
 

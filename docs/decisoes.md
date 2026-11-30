@@ -806,8 +806,15 @@ datas e dias até a remoção — nunca URL, título, trecho ou destinatário.
 Domínio com `limiar_dominio` ou mais links pendentes ganha a sugestão de ação no
 nível do registrador, com o histórico do próprio domínio na tela.
 
-### D74 — Declaração de titularidade fica pendente de confirmação
+### D74 — Declaração de titularidade antes de gerar o texto
 
-A sugestão da fase (checkbox obrigatório antes de gerar textos, com data/hora e
-usuário, sem IP) **não** foi implementada: falta a confirmação da criadora sobre
-o texto e o momento. A tela atual mantém apenas o aviso de repasse.
+Antes de gerar qualquer texto da escada, o degrau mostra o aviso de repasse e um
+checkbox obrigatório: “Declaro que sou a titular ou representante autorizada e
+que as informações deste pedido são verdadeiras…”. Ao aceitar, `acao_remocao`
+grava `declaracao_em` e `declaracao_usuario` (data/hora e usuário, **sem IP**), o
+texto é gerado na hora e um evento “Declaração de titularidade aceita” entra no
+histórico do degrau. Sem o checkbox não há texto: o POST volta com erro e nada é
+gravado. A opção por declarar **a cada texto gerado**, e não uma vez por conta,
+mantém o rastro ao lado de cada aviso que leva o nome da criadora; o custo é um
+clique por camada. O texto do pedido da Fase 5 não passa por esse checkbox
+porque já existia desde a fase anterior.

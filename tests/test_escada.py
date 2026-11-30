@@ -172,7 +172,8 @@ def test_dia_zero_traz_site_google_bing_e_hospedagem_quando_conhecida(ambiente):
     assert acoes["site"]["destino"] == "abuso@site.example"
     assert acoes["hospedagem"]["destino"] == "abuso@hospedagem.example"
     assert "Enviado" not in acoes["site"]["texto"]  # sem marcador estranho
-    assert URL_A in acoes["site"]["texto"]
+    assert acoes["site"]["texto"] == ""  # texto so depois da declaracao
+    assert acoes["site"]["declaracao_em"] is None
 
 
 def test_hospedagem_desconhecida_atras_de_cdn_nao_entra(ambiente):
@@ -206,7 +207,10 @@ def test_telegram_so_quando_ha_link_tme(ambiente):
         acao for acao in _acoes(ambiente, pedido_tg["id"]) if acao["degrau"] == "telegram"
     )
     assert telegram["destino"] == "dmca@telegram.org"
-    assert URL_TELEGRAM in telegram["texto"]
+    declarada = escada.declarar_titularidade(
+        pedido_tg, telegram, "criadora_escada"
+    )
+    assert URL_TELEGRAM in declarada["texto"]
 
 
 # --- Transicoes ------------------------------------------------------------
@@ -368,6 +372,72 @@ def test_tela_do_pedido_mostra_escada_e_tarefas(ambiente):
     assert "Dia 8" in corpo
     assert "Adicionar camada na mão" in corpo
     assert "Ainda está no ar" in corpo
+
+
+def test_declaracao_de_titularidade_libera_o_texto(ambiente):
+    pedido = _criar_pedido(ambiente)
+    escada.garantir_degras(pedido, CADEIA, None, agora=escada.hoje())
+    acao = next(a for a in _acoes(ambiente, pedido["id"]) if a["degrau"] == "google")
+    assert acao["texto"] == ""
+    assert acao["declaracao_em"] is None
+
+    declarada = escada.declarar_titularidade(pedido, acao, "criadora_escada")
+    assert declarada["texto"]
+    assert declarada["declaracao_em"]
+    assert declarada["declaracao_usuario"] == "criadora_escada"
+    evento = db.listar_acoes_evento(acao["id"])[-1]
+    assert "Declaração de titularidade aceita" in evento["nota"]
+    assert "criadora_escada" in evento["nota"]
+
+
+@pytest.mark.parametrize("degrau", ["site", "hospedagem", "google", "bing", "registrador"])
+def test_declaracao_gera_texto_para_cada_modelo(ambiente, degrau):
+    pedido = _criar_pedido(ambiente, criado_em="2026-12-01T10:00:00+00:00")
+    for dia in (date(2026, 12, 1), date(2026, 12, 9), date(2026, 12, 9)):
+        escada.garantir_degras(pedido, CADEIA, None, agora=dia)
+    acao = next(a for a in _acoes(ambiente, pedido["id"]) if a["degrau"] == degrau)
+    declarada = escada.declarar_titularidade(pedido, acao, "criadora_escada")
+    assert declarada["texto"].strip()
+    assert "Ana" in declarada["texto"]
+
+
+def test_web_so_gera_texto_depois_do_checkbox(ambiente):
+    cliente = TestClient(app)
+    _entrar(cliente, "criadora_escada")
+    pedido = _criar_pedido(ambiente)
+    with patch("app.core.cadeia.resolver", return_value=CADEIA):
+        cliente.get(f"/remocao/{pedido['id']}")
+    acao = next(a for a in _acoes(ambiente, pedido["id"]) if a["degrau"] == "site")
+    pagina = cliente.get(
+        f"/remocao/{pedido['id']}?degrau={acao['id']}"
+    )
+    assert "Declaro e gerar texto" in pagina.text
+    assert "texto-degrau-area" not in pagina.text
+    token = _csrf(pagina.text)
+
+    sem_checkbox = cliente.post(
+        f"/remocao/{pedido['id']}/escada/{acao['id']}/declarar",
+        data={"csrf_token": token, "target_user_id": 0},
+        follow_redirects=False,
+    )
+    assert sem_checkbox.status_code == 303
+    assert "erro=" in sem_checkbox.headers["location"]
+    assert db.obter_acao_remocao(ambiente["criadora"], acao["id"])["texto"] == ""
+
+    com_checkbox = cliente.post(
+        f"/remocao/{pedido['id']}/escada/{acao['id']}/declarar",
+        data={"csrf_token": token, "target_user_id": 0, "declarar": "1"},
+        follow_redirects=False,
+    )
+    assert com_checkbox.status_code == 303
+    assert "mensagem=" in com_checkbox.headers["location"]
+    atual = db.obter_acao_remocao(ambiente["criadora"], acao["id"])
+    assert URL_A in atual["texto"]
+    assert atual["declaracao_usuario"] == "criadora_escada"
+
+    depois = cliente.get(f"/remocao/{pedido['id']}?degrau={acao['id']}")
+    assert "texto-degrau-area" in depois.text
+    assert "Declaração de titularidade aceita por" in depois.text
 
 
 def test_cada_criadora_so_ve_as_proprias_acoes(ambiente):
