@@ -1,0 +1,128 @@
+# Escada de escalonamento (Fase 5C).
+#
+# Os prazos abaixo sao sugestao da fase, sem fonte externa: ajuste os numeros
+# aqui e o resto do app passa a usar os novos. `dia` conta a partir da criacao
+# do pedido (dia 0 = mesmo dia). `prazo_dias` e quanto tempo a camada tem para
+# responder antes de o app sugerir o proximo degrau.
+#
+# `condicao`:
+#   hospedagem_conhecida  so cria se o RDAP/5B souber quem hospeda
+#   link_telegram         so cria se algum link do pedido for t.me
+#   manual                nao entra sozinho; a criadora adiciona na tela
+#
+# `destino` (chave resolvida pelo codigo, nunca escrita no codigo):
+#   contato_manual | host_rdap | registrador_rdap | google | bing | telegram | manual
+
+versao: 1
+
+degraus:
+  - chave: site
+    camada: site
+    dia: 0
+    prazo_dias: 4
+    rotulo: "Aviso ao site"
+    modelo: site
+    canal: formulario
+    destino: contato_manual
+
+  - chave: hospedagem
+    camada: hospedagem
+    dia: 0
+    prazo_dias: 4
+    rotulo: "Aviso à hospedagem"
+    modelo: hospedagem
+    canal: email
+    destino: host_rdap
+    condicao: hospedagem_conhecida
+
+  - chave: google
+    camada: google
+    dia: 0
+    prazo_dias: 4
+    rotulo: "Desindexação no Google"
+    modelo: google
+    canal: formulario
+    destino: google
+
+  - chave: bing
+    camada: bing
+    dia: 0
+    prazo_dias: 4
+    rotulo: "Desindexação no Bing"
+    modelo: bing
+    canal: formulario
+    destino: bing
+
+  - chave: hospedagem_reenvio
+    camada: hospedagem
+    dia: 4
+    prazo_dias: 4
+    rotulo: "Reenvio à hospedagem de origem"
+    modelo: hospedagem
+    canal: email
+    destino: host_rdap
+    condicao: hospedagem_conhecida
+
+  - chave: dmca
+    camada: outro
+    dia: 4
+    prazo_dias: 4
+    rotulo: "Agente DMCA do site"
+    modelo: dmca
+    canal: email
+    destino: manual
+
+  - chave: registrador
+    camada: registrador
+    dia: 8
+    prazo_dias: 7
+    rotulo: "Aviso ao registrador"
+    modelo: registrador
+    canal: email
+    destino: registrador_rdap
+
+  - chave: indice
+    camada: indice
+    dia: 8
+    prazo_dias: 7
+    rotulo: "Índices e agregadores"
+    modelo: indice
+    canal: email
+    destino: manual
+
+  - chave: telegram
+    camada: telegram
+    dia: 8
+    prazo_dias: 7
+    rotulo: "Telegram (copyright)"
+    modelo: telegram
+    canal: email
+    destino: telegram
+    condicao: link_telegram
+
+  - chave: rede_social
+    camada: rede_social
+    dia: 8
+    prazo_dias: 7
+    rotulo: "Rede social"
+    modelo: rede_social
+    canal: app
+    destino: manual
+    condicao: manual
+
+# Sugerir acao no nivel do dominio (registrador) quando houver N links
+# pendentes confirmados no mesmo dominio.
+limiar_dominio: 3
+
+# Quantas URLs a rotina diaria confere no buscador por execucao.
+checagens_por_dia: 10
+
+# Janela para marcar um dominio como reincidente (link novo confirmado depois
+# de uma remocao).
+reincidencia_dias: 30
+
+# Destinos fixos, conferidos na documentacao oficial em 30/11/2026.
+destinos:
+  google: "https://support.google.com/websearch/contact/content_removal_form?hl=pt-BR"
+  bing: "https://www.bing.com/webmasters/tools/contentremoval"
+  telegram: "dmca@telegram.org"

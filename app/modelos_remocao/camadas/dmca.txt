@@ -1,0 +1,17 @@
+Assunto: aviso de remoção — conteúdo com dados pessoais
+
+Olá,
+
+Sou {{nome}} (@{{arroba}}). Peço a remoção do conteúdo abaixo, publicado em
+{{dominio}} sem a minha autorização:
+
+{{urls}}
+
+Descrição: {{descricao}}
+
+Este é o mesmo pedido já enviado ao site e à hospedagem. Peço que a remoção
+seja tratada pelo canal de agente DMCA indicado por vocês.
+
+Obrigada,
+{{nome}} (@{{arroba}})
+{{data}}

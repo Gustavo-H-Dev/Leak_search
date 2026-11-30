@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 PASTA_MODELOS = Path("app/modelos_remocao")
+PASTA_MODELOS_CAMADAS = PASTA_MODELOS / "camadas"
 
 STATUS = {
     "a_enviar": "A enviar",
@@ -80,6 +81,51 @@ def gerar_texto(
         "{{nome}}": (nome or "").strip(),
         "{{arroba}}": (arroba or "").strip().lstrip("@"),
         "{{urls}}": _lista_urls(urls),
+        "{{descricao}}": (descricao or "").strip() or DESCRICAO_PADRAO,
+        "{{data}}": data or datetime.now(timezone.utc).strftime("%d/%m/%Y"),
+    }
+    for marcador, valor in valores.items():
+        texto = texto.replace(marcador, valor)
+    return texto
+
+
+def modelos_de_camada() -> dict[str, str]:
+    """Modelos por degrau/camada, lidos da pasta (nada fixo no codigo)."""
+    if not PASTA_MODELOS_CAMADAS.is_dir():
+        return {}
+    return {
+        caminho.stem: caminho.stem.replace("_", " ").title()
+        for caminho in sorted(PASTA_MODELOS_CAMADAS.glob("*.txt"))
+    }
+
+
+def carregar_modelo_degrau(chave: str) -> str:
+    chave = (chave or "").strip().lower()
+    caminho = PASTA_MODELOS_CAMADAS / f"{chave}.txt"
+    if not caminho.is_file():
+        raise ValueError(
+            f"Modelo de camada {chave!r} não encontrado em {PASTA_MODELOS_CAMADAS}."
+        )
+    return caminho.read_text(encoding="utf-8")
+
+
+def gerar_texto_degrau(
+    chave: str,
+    *,
+    nome: str,
+    arroba: str,
+    urls,
+    dominio: str = "",
+    descricao: str = "",
+    data: str = "",
+) -> str:
+    """Texto do degrau a partir do modelo editavel, sem base legal nossa."""
+    texto = carregar_modelo_degrau(chave)
+    valores = {
+        "{{nome}}": (nome or "").strip(),
+        "{{arroba}}": (arroba or "").strip().lstrip("@"),
+        "{{urls}}": _lista_urls(urls),
+        "{{dominio}}": (dominio or "").strip(),
         "{{descricao}}": (descricao or "").strip() or DESCRICAO_PADRAO,
         "{{data}}": data or datetime.now(timezone.utc).strftime("%d/%m/%Y"),
     }

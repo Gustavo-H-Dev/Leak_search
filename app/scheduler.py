@@ -10,7 +10,7 @@ import os
 import time
 
 from app import db
-from app.core import agendamento, avisos
+from app.core import agendamento, avisos, escada
 
 logger = logging.getLogger(__name__)
 INTERVALO = int(os.getenv("AGENDAMENTO_INTERVALO_SEGUNDOS", "30"))
@@ -23,6 +23,16 @@ def executar_ciclo() -> list[dict]:
     if fechadas:
         logger.warning("Fechadas %s execucao(oes) interrompida(s)", fechadas)
     resultados = agendamento.processar_vencidos()
+    try:
+        escada_dia = escada.rotina_diaria()
+        if escada_dia["executada"]:
+            logger.info(
+                "Escada: %s consulta(s) e %s degrau(s) criado(s)",
+                escada_dia["consultas"],
+                len(escada_dia["criadas"]),
+            )
+    except Exception:
+        logger.exception("Falha na rotina da escada")
     try:
         avisos.processar_resumos()
         avisos.enviar_pendentes()

@@ -1,0 +1,20 @@
+Assunto: conteúdo com dados pessoais hospedado em servidor de vocês
+
+Olá,
+
+Sou {{nome}} (@{{arroba}}). O site {{dominio}} publica conteúdo meu sem
+autorização e, pelo RDAP, a rede responsável pelo servidor é esta hospedagem.
+
+Peço que este aviso seja encaminhado ao responsável pelo site e que a remoção
+seja avaliada. Os endereços são:
+
+{{urls}}
+
+Descrição: {{descricao}}
+
+Posso confirmar que o conteúdo é meu com os documentos que forem necessários.
+Peço uma resposta por e-mail.
+
+Obrigada,
+{{nome}} (@{{arroba}})
+{{data}}

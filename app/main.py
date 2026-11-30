@@ -40,6 +40,7 @@ from app.core import (
     candidatos as candidatos_core,
     consultas_vazamento,
     dominios_suspeitos as dominios_core,
+    escada as escada_core,
     fluxo_busca,
     imagens,
     instagram,
@@ -3315,6 +3316,8 @@ def lista_de_remocoes(
     contagens = {chave: 0 for chave in remocao_core.STATUS}
     for pedido in todos:
         contagens[pedido["status"]] = contagens.get(pedido["status"], 0) + 1
+    acoes = db.listar_acoes_remocao(alvo["id"])
+    metricas_escada = escada_core.metricas(acoes)
     return templates.TemplateResponse(
         request,
         "remocao_lista.html",
@@ -3335,6 +3338,14 @@ def lista_de_remocoes(
             "dominios": db.dominios_confirmados(alvo["id"]),
             "dias_checagem": remocao_core.dias_checagem(),
             "mensagem": mensagem,
+            "tarefas_escada": escada_core.tarefas(acoes),
+            "metricas_escada": metricas_escada,
+            "sugestoes_dominio": escada_core.sugerir_dominio(
+                metricas_escada["dominios"]
+            ),
+            "escada_rotulos": escada_core.ROTULOS_CAMADA,
+            "escada_status": escada_core.STATUS,
+            "escada_limiar": escada_core.limiar_dominio(),
         },
     )
 
@@ -3473,6 +3484,7 @@ def detalhe_da_remocao(
     mensagem: str = "",
     erro: str = "",
     camada: str = "",
+    degrau: str = "",
 ):
     alvo = _usuario_alvo_busca(request, target_user_id)
     pedido = db.obter_pedido_remocao(alvo["id"], pedido_id)
@@ -3484,6 +3496,32 @@ def detalhe_da_remocao(
     )
     contato = db.obter_contato_abuso(pedido["dominio"])
     detalhes = _detalhes_da_cadeia(pedido, contato)
+    try:
+        escada_core.garantir_degras(pedido, detalhes["cadeia"], contato, alvo=alvo)
+    except Exception:
+        logger.exception("Falha ao montar a escada do pedido %s", pedido_id)
+    acoes = db.listar_acoes_remocao(alvo["id"], pedido_id=pedido_id)
+    degraus, acoes_manuais = escada_core.montar_tela(
+        pedido, detalhes["cadeia"], contato, acoes
+    )
+    acao_ativa = next(
+        (
+            item
+            for item in acoes
+            if degrau
+            and (str(item["id"]) == str(degrau) or item["degrau"] == degrau)
+        ),
+        None,
+    )
+    metricas_escada = escada_core.metricas(db.listar_acoes_remocao(alvo["id"]))
+    resumo_dominio = next(
+        (
+            item
+            for item in metricas_escada["dominios"]
+            if item["dominio"] == pedido["dominio"]
+        ),
+        None,
+    )
     camada_ativa = None
     texto_camada = ""
     pedida = cadeia_core.camada_por_chave(camada)
@@ -3524,6 +3562,28 @@ def detalhe_da_remocao(
             "texto_camada": texto_camada,
             "mensagem": mensagem,
             "erro": erro,
+            "degraus": degraus,
+            "acoes": acoes,
+            "acoes_manuais": acoes_manuais,
+            "acao_ativa": acao_ativa,
+            "texto_acao": (acao_ativa or {}).get("texto") or "",
+            "tarefas_pedido": escada_core.tarefas(acoes),
+            "resumo_dominio": resumo_dominio,
+            "sugestao_dominio": bool(
+                resumo_dominio
+                and resumo_dominio["pendentes"] >= escada_core.limiar_dominio()
+            ),
+            "escada_status": escada_core.STATUS,
+            "escada_rotulos": escada_core.ROTULOS_CAMADA,
+            "escada_camadas_manuais": escada_core.CAMADAS_MANUAIS,
+            "escada_proximas": {
+                chave: escada_core.proxima_etapa(chave) for chave in escada_core.STATUS
+            },
+            "escada_limiar": escada_core.limiar_dominio(),
+            "escada_hoje": escada_core.hoje().isoformat(),
+            "aviso_repasse": escada_core.AVISO_REPASSE,
+            "aviso_telegram": escada_core.AVISO_TELEGRAM,
+            "aviso_modelo_escada": escada_core.AVISO_MODELO_ESCADA,
             **detalhes,
         },
     )
@@ -3597,6 +3657,171 @@ def salvar_host_informado_pela_cdn(
         f"/remocao/{pedido_id}?target_user_id={alvo['id']}"
         f"&mensagem={quote('Hospedagem informada pela CDN salva.')}",
         status_code=303,
+    )
+
+
+@app.post("/remocao/{pedido_id}/escada/{acao_id}/status", dependencies=_csrf())
+def atualizar_status_da_acao(
+    request: Request,
+    pedido_id: int,
+    acao_id: int,
+    status: str = Form(...),
+    nota: str = Form(""),
+    target_user_id: int = Form(0),
+):
+    """Muda o status de um degrau. O app nunca envia; so registra."""
+    alvo = _usuario_alvo_busca(request, target_user_id)
+    pedido = db.obter_pedido_remocao(alvo["id"], pedido_id)
+    if pedido is None:
+        raise HTTPException(status_code=404, detail="Pedido não encontrado.")
+    acao = db.obter_acao_remocao(alvo["id"], acao_id)
+    if acao is None or acao["pedido_id"] != pedido_id:
+        raise HTTPException(status_code=404, detail="Degrau não encontrado.")
+    if status not in escada_core.STATUS:
+        raise HTTPException(status_code=400, detail="Status inválido.")
+    try:
+        db.atualizar_status_acao(alvo["id"], acao_id, status, nota)
+    except ValueError as falha:
+        return RedirectResponse(
+            f"/remocao/{pedido_id}?target_user_id={alvo['id']}"
+            f"&erro={quote(str(falha))}",
+            status_code=303,
+        )
+    db.registrar_auditoria(
+        "escada_status",
+        actor=request.state.user,
+        alvo_tipo="acao",
+        alvo_id=acao_id,
+        detalhe=f"Degrau {acao['degrau']}: {acao['status']} → {status}.",
+        ip=seguranca.ip_do_cliente(request),
+    )
+    return RedirectResponse(
+        f"/remocao/{pedido_id}?target_user_id={alvo['id']}"
+        f"&mensagem={quote('Status do degrau atualizado.')}",
+        status_code=303,
+    )
+
+
+@app.post("/remocao/{pedido_id}/escada/{acao_id}/confirmar", dependencies=_csrf())
+def confirmar_link_na_escada(
+    request: Request,
+    pedido_id: int,
+    acao_id: int,
+    resultado: str = Form(...),
+    target_user_id: int = Form(0),
+):
+    """Botao da criadora: o link ainda esta no ar ou ja saiu (sem abrir o site)."""
+    alvo = _usuario_alvo_busca(request, target_user_id)
+    pedido = db.obter_pedido_remocao(alvo["id"], pedido_id)
+    if pedido is None:
+        raise HTTPException(status_code=404, detail="Pedido não encontrado.")
+    acao = db.obter_acao_remocao(alvo["id"], acao_id)
+    if acao is None or acao["pedido_id"] != pedido_id:
+        raise HTTPException(status_code=404, detail="Degrau não encontrado.")
+    if resultado not in ("no_ar", "saiu"):
+        raise HTTPException(status_code=400, detail="Resposta inválida.")
+    db.registrar_confirmacao_acao(
+        alvo["id"], acao_id, no_ar=resultado == "no_ar", nota="Confirmado pela criadora."
+    )
+    mensagem = (
+        "Anotado: o link continua no ar. A escada segue com o prazo."
+        if resultado == "no_ar"
+        else "Anotado: o link saiu. Confirme marcando o degrau como removido."
+    )
+    return RedirectResponse(
+        f"/remocao/{pedido_id}?target_user_id={alvo['id']}"
+        f"&mensagem={quote(mensagem)}",
+        status_code=303,
+    )
+
+
+@app.post("/remocao/{pedido_id}/escada/adicionar", dependencies=_csrf())
+def adicionar_degrau_manual(
+    request: Request,
+    pedido_id: int,
+    camada: str = Form(...),
+    destino: str = Form(""),
+    target_user_id: int = Form(0),
+):
+    """Camada avulsa (CDN, indice, rede social) escolhida pela criadora."""
+    alvo = _usuario_alvo_busca(request, target_user_id)
+    pedido = db.obter_pedido_remocao(alvo["id"], pedido_id)
+    if pedido is None:
+        raise HTTPException(status_code=404, detail="Pedido não encontrado.")
+    try:
+        acao_id = escada_core.adicionar_acao_manual(
+            pedido, camada, destino, alvo=alvo
+        )
+    except ValueError as falha:
+        return RedirectResponse(
+            f"/remocao/{pedido_id}?target_user_id={alvo['id']}"
+            f"&erro={quote(str(falha))}",
+            status_code=303,
+        )
+    return RedirectResponse(
+        f"/remocao/{pedido_id}?target_user_id={alvo['id']}&degrau={acao_id}"
+        f"&mensagem={quote('Camada adicionada. O texto ja esta pronto para copiar.')}",
+        status_code=303,
+    )
+
+
+@app.get("/remocao-metricas.csv")
+def exportar_metricas_escada_csv(request: Request, target_user_id: int = 0):
+    """CSV da escada so com metadados: sem URL, titulo, trecho ou destinatario."""
+    alvo = _usuario_alvo_busca(request, target_user_id)
+    acoes = db.listar_acoes_remocao(alvo["id"])
+    saida = io.StringIO()
+    escritor = csv.writer(saida, delimiter=";")
+    escritor.writerow(
+        [
+            "dominio",
+            "camada",
+            "degrau",
+            "status",
+            "canal",
+            "criado_em",
+            "enviado_em",
+            "proximo_passo_em",
+            "removido_em",
+            "dias_ate_remocao",
+            "checagem_resultado",
+        ]
+    )
+    for acao in acoes:
+        escritor.writerow(
+            [
+                acao["dominio"],
+                escada_core.ROTULOS_CAMADA.get(acao["camada"], acao["camada"]),
+                acao["degrau"],
+                escada_core.STATUS.get(acao["status"], acao["status"]),
+                acao["canal"],
+                _data_curta(acao.get("criado_em")),
+                _data_curta(acao.get("enviado_em")),
+                _data_curta(acao.get("proximo_passo_em")),
+                _data_curta(acao.get("removido_em")),
+                escada_core._dias_entre(
+                    acao.get("enviado_em"), acao.get("removido_em")
+                )
+                or "",
+                acao.get("checagem_resultado") or "",
+            ]
+        )
+    db.registrar_auditoria(
+        "exportacao",
+        actor=request.state.user,
+        alvo_tipo="usuario",
+        alvo_id=alvo["id"],
+        detalhe="Exportação CSV da escada (metadados).",
+        ip=seguranca.ip_do_cliente(request),
+    )
+    return Response(
+        content="\ufeff" + saida.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="escada-metadados-{alvo["id"]}.csv"'
+            )
+        },
     )
 
 

@@ -1,0 +1,20 @@
+Assunto: conteúdo com dados pessoais em domínio registrado por vocês
+
+Olá,
+
+Sou {{nome}} (@{{arroba}}). O domínio {{dominio}} publica conteúdo meu sem
+autorização, e o RDAP indica o registro deste domínio por esta empresa.
+
+Peço que este aviso seja encaminhado ao titular do domínio e à hospedagem, com
+o pedido de remoção dos endereços abaixo:
+
+{{urls}}
+
+Descrição: {{descricao}}
+
+Peço uma resposta por e-mail. Posso confirmar que o conteúdo é meu com os
+documentos que forem necessários.
+
+Obrigada,
+{{nome}} (@{{arroba}})
+{{data}}

@@ -34,6 +34,34 @@
   <p class="ds-alerta ds-alerta--sucesso" role="status">{{ mensagem }}</p>
   {% endif %}
 
+  {% if tarefas_escada %}
+  <section class="ds-card" aria-labelledby="tarefas-hoje">
+    <h2 class="ds-card__titulo" id="tarefas-hoje">Tarefas de hoje ({{ tarefas_escada|length }})</h2>
+    <p class="ds-card__texto">
+      Prazos da escada. O app não envia nada: abra o degrau, copie o texto e
+      marque o que aconteceu.
+    </p>
+    <ul class="ds-lista">
+      {% for tarefa in tarefas_escada %}
+      <li class="ds-lista__item">
+        <div class="min-w-0">
+          <p class="ds-lista__titulo">{{ tarefa.titulo }}</p>
+          <p class="ds-lista__texto break-words">
+            {{ tarefa.acao.dominio or "domínio" }}
+            {% if tarefa.atraso_dias %}· atrasado há {{ tarefa.atraso_dias }} dia(s){% else %}· para hoje{% endif %}
+            {% if tarefa.acao.checagem_resultado == "ausente" %}· a busca não encontrou o link{% endif %}
+          </p>
+        </div>
+        <a class="ds-btn ds-btn--fantasma ds-btn--pequeno shrink-0"
+           href="/remocao/{{ tarefa.acao.pedido_id }}?target_user_id={{ target_user_id }}&degrau={{ tarefa.acao.id }}#degrau-{{ tarefa.acao.id }}">
+          Abrir
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
   <nav class="flex flex-wrap gap-2" aria-label="Filtrar pedidos por status">
     <a class="ds-btn ds-btn--{% if not status_atual %}primario{% else %}fantasma{% endif %} ds-btn--pequeno"
        href="/remocao?target_user_id={{ target_user_id }}">
@@ -99,6 +127,64 @@
     <a class="ds-btn ds-btn--primario ds-btn--pequeno" href="/revisao?status=leaked&target_user_id={{ target_user_id }}">
       Ver links confirmados
     </a>
+  </section>
+  {% endif %}
+
+  {% if sugestoes_dominio %}
+  <section class="ds-card" aria-labelledby="sugestao-dominio">
+    <h2 class="ds-card__titulo" id="sugestao-dominio">Ação no nível do domínio</h2>
+    <p class="ds-card__texto">
+      Estes domínios têm {{ escada_limiar }} ou mais links pendentes. Vale um
+      aviso ao registrador ou ao índice que aponta para os arquivos.
+    </p>
+    <ul class="ds-lista">
+      {% for item in sugestoes_dominio %}
+      <li class="ds-lista__item">
+        <div class="min-w-0">
+          <p class="ds-lista__titulo break-words">{{ item.dominio }}</p>
+          <p class="ds-lista__texto">
+            {{ item.pendentes }} pendente(s) · {{ item.enviadas }} aviso(s) enviado(s)
+            {% if item.tempo_medio_dias is not none %}· tempo médio {{ "%.1f"|format(item.tempo_medio_dias) }} dia(s){% endif %}
+          </p>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  {% if metricas_escada.camadas %}
+  <section class="ds-card" aria-labelledby="metricas-escada">
+    <header class="ds-card__cabecalho">
+      <h2 class="ds-card__titulo" id="metricas-escada">Métricas por camada</h2>
+      <a class="ds-btn ds-btn--fantasma ds-btn--pequeno shrink-0"
+         href="/remocao-metricas.csv?target_user_id={{ target_user_id }}">Baixar CSV</a>
+    </header>
+    <div class="overflow-x-auto">
+      <table class="ds-tabela">
+        <thead>
+          <tr><th>Camada</th><th>Enviados</th><th>Removidos</th><th>Tempo médio</th><th>Taxa</th></tr>
+        </thead>
+        <tbody>
+          {% for item in metricas_escada.camadas %}
+          <tr>
+            <td data-rotulo="Camada">{{ item.rotulo }}</td>
+            <td data-rotulo="Enviados">{{ item.enviadas }}</td>
+            <td data-rotulo="Removidos">{{ item.removidas }}</td>
+            <td data-rotulo="Tempo médio">
+              {% if item.tempo_medio_dias is not none %}{{ "%.1f"|format(item.tempo_medio_dias) }} dia(s){% else %}—{% endif %}
+            </td>
+            <td data-rotulo="Taxa">{{ "%.0f"|format(item.taxa_remocao * 100) }}%</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="ds-dica">
+      Buscadores:
+      Google {{ "%.0f"|format((metricas_escada.buscadores.google.taxa_remocao if metricas_escada.buscadores.google else 0) * 100) }}% ·
+      Bing {{ "%.0f"|format((metricas_escada.buscadores.bing.taxa_remocao if metricas_escada.buscadores.bing else 0) * 100) }}% de aceitação.
+    </p>
   </section>
   {% endif %}
 

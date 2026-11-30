@@ -244,6 +244,225 @@
     {% endif %}
   </section>
 
+  <section class="ds-card" aria-labelledby="escada">
+    <header class="ds-card__cabecalho">
+      <div>
+        <h2 class="ds-card__titulo" id="escada">Escada de escalonamento</h2>
+        <p class="ds-card__texto">
+          O app não envia nada: gera o texto, mostra o destino e lembra o prazo
+          de cada degrau. Quem envia é você. A presença do link é conferida pelo
+          buscador e pelo seu botão de confirmação, nunca abrindo o site.
+        </p>
+      </div>
+      <a class="ds-btn ds-btn--fantasma ds-btn--pequeno shrink-0"
+         href="/remocao-metricas.csv?target_user_id={{ target_user_id }}">Métricas CSV</a>
+    </header>
+
+    <p class="ds-alerta ds-alerta--erro" role="note">{{ aviso_repasse }}</p>
+
+    {% if resumo_dominio %}
+    <p class="ds-dica mt-2">
+      Este domínio: {{ resumo_dominio.enviadas }} aviso(s) enviado(s),
+      {{ resumo_dominio.removidas }} removido(s),
+      {{ resumo_dominio.pendentes }} ainda pendente(s).
+      {% if resumo_dominio.tempo_medio_dias is not none %}
+      Tempo médio até a remoção: {{ "%.1f"|format(resumo_dominio.tempo_medio_dias) }} dia(s).
+      {% endif %}
+    </p>
+    {% if sugestao_dominio %}
+    <p class="ds-alerta mt-2" role="status">
+      Há {{ resumo_dominio.pendentes }} links pendentes neste domínio (limiar
+      {{ escada_limiar }}). Vale uma ação no nível do domínio: avisar o
+      registrador ou o índice que aponta para os arquivos.
+    </p>
+    {% endif %}
+    {% endif %}
+
+    {% if tarefas_pedido %}
+    <div class="mt-3">
+      <h3 class="ds-lista__titulo">Tarefas de hoje</h3>
+      <ul class="ds-lista">
+        {% for tarefa in tarefas_pedido %}
+        <li class="ds-lista__item">
+          <div class="min-w-0">
+            <p class="ds-lista__titulo">{{ tarefa.titulo }}</p>
+            <p class="ds-lista__texto">
+              {% if tarefa.atraso_dias %}Atrasado há {{ tarefa.atraso_dias }} dia(s).{% else %}Para hoje.{% endif %}
+              {% if tarefa.acao.checagem_resultado == "ausente" %}
+              A busca não encontrou o link: confirme a remoção no degrau.
+              {% endif %}
+            </p>
+          </div>
+          <a class="ds-btn ds-btn--fantasma ds-btn--pequeno shrink-0"
+             href="#degrau-{{ tarefa.acao.id }}">Ver degrau</a>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+
+    <ol class="mt-3 grid gap-0">
+      {% for linha in degraus %}
+      <li class="ds-lista__item" id="degrau-{{ linha.acao.id if linha.acao else linha.chave }}">
+        <div class="min-w-0">
+          <p class="ds-lista__titulo">
+            Dia {{ linha.dia }} · {{ linha.rotulo }}
+            {% if linha.acao %}
+            <span class="ds-badge ds-badge--{% if linha.acao.status == 'removido' %}sucesso{% elif linha.acao.status == 'recusado' %}perigo{% elif linha.acao.status == 'a_enviar' %}alerta{% elif linha.acao.status in ('enviado', 'aguardando') %}info{% else %}neutro{% endif %}">
+              {{ escada_status.get(linha.acao.status, linha.acao.status) }}
+            </span>
+            {% elif linha.estado == "previsto" %}
+            <span class="ds-badge ds-badge--neutro">Previsto para {{ linha.vence_em }}</span>
+            {% else %}
+            <span class="ds-badge ds-badge--alerta">Pendente</span>
+            {% endif %}
+          </p>
+          <p class="ds-lista__texto break-all">
+            {% if linha.acao %}
+            Destino: {{ linha.acao.destino or "cadastre o contato deste degrau" }}
+            · canal {{ linha.acao.canal }}
+            {% else %}
+            Destino: {{ linha.chave == "hospedagem_reenvio" and "RDAP/5B da hospedagem" or "a definir" }}
+            {% endif %}
+            {% if linha.acao and linha.acao.proximo_passo_em %}
+            · prazo {{ linha.acao.proximo_passo_em[:10] }}
+            {% endif %}
+          </p>
+          {% if linha.acao and linha.acao.checagem_resultado %}
+          <p class="ds-dica">
+            Última conferência ({{ (linha.acao.checagem_em|string)[:10] }}):
+            {% if linha.acao.checagem_resultado == "presente" %}link ainda aparece na busca.
+            {% elif linha.acao.checagem_resultado == "ausente" %}link não apareceu na busca — se a remoção se confirmar, marque "Removido".
+            {% else %}{{ linha.acao.checagem_resultado }}{% endif %}
+          </p>
+          {% endif %}
+          {% if linha.acao and linha.vencido and linha.acao.status != "a_enviar" %}
+          <p class="ds-dica">Prazo vencido há {{ linha.atraso_dias }} dia(s).</p>
+          {% endif %}
+          {% if linha.chave == "telegram" %}
+          <p class="ds-dica">{{ aviso_telegram }}</p>
+          {% endif %}
+        </div>
+        {% if linha.acao %}
+        <div class="flex shrink-0 flex-col gap-2">
+          <a class="ds-btn ds-btn--fantasma ds-btn--pequeno"
+             href="/remocao/{{ pedido.id }}?target_user_id={{ target_user_id }}&degrau={{ linha.acao.id }}#texto-degrau">
+            Gerar texto para esta camada
+          </a>
+          {% if linha.acao.estado_sem_atalho is not defined and escada_proximas.get(linha.acao.status) %}
+          <form class="grid gap-2" method="post"
+                action="/remocao/{{ pedido.id }}/escada/{{ linha.acao.id }}/status">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
+            <select class="ds-input" name="status" aria-label="Mudar status do degrau">
+              {% for proximo in escada_proximas.get(linha.acao.status, []) %}
+              <option value="{{ proximo }}">{{ escada_status.get(proximo, proximo) }}</option>
+              {% endfor %}
+            </select>
+            <input class="ds-input" name="nota" placeholder="Anotação (opcional)" aria-label="Anotação do degrau">
+            <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Atualizar degrau</button>
+          </form>
+          {% endif %}
+          <form class="flex gap-2" method="post"
+                action="/remocao/{{ pedido.id }}/escada/{{ linha.acao.id }}/confirmar">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
+            <button type="submit" name="resultado" value="no_ar"
+                    class="ds-btn ds-btn--fantasma ds-btn--pequeno">Ainda está no ar</button>
+            <button type="submit" name="resultado" value="saiu"
+                    class="ds-btn ds-btn--fantasma ds-btn--pequeno">Já saiu</button>
+          </form>
+        </div>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+
+    {% if acoes_manuais %}
+    <h3 class="ds-lista__titulo mt-3">Camadas adicionadas por você</h3>
+    <ul class="ds-lista">
+      {% for acao in acoes_manuais %}
+      <li class="ds-lista__item" id="degrau-{{ acao.id }}">
+        <div class="min-w-0">
+          <p class="ds-lista__titulo">
+            {{ escada_rotulos.get(acao.camada, acao.camada) }}
+            <span class="ds-badge ds-badge--neutro">{{ escada_status.get(acao.status, acao.status) }}</span>
+          </p>
+          <p class="ds-lista__texto break-all">Destino: {{ acao.destino or "não informado" }}</p>
+          {% if acao.proximo_passo_em %}<p class="ds-dica">Prazo: {{ acao.proximo_passo_em[:10] }}</p>{% endif %}
+        </div>
+        <div class="flex shrink-0 flex-col gap-2">
+          <a class="ds-btn ds-btn--fantasma ds-btn--pequeno"
+             href="/remocao/{{ pedido.id }}?target_user_id={{ target_user_id }}&degrau={{ acao.id }}#texto-degrau">Gerar texto</a>
+          {% if escada_proximas.get(acao.status) %}
+          <form class="grid gap-2" method="post"
+                action="/remocao/{{ pedido.id }}/escada/{{ acao.id }}/status">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
+            <select class="ds-input" name="status" aria-label="Mudar status da camada">
+              {% for proximo in escada_proximas.get(acao.status, []) %}
+              <option value="{{ proximo }}">{{ escada_status.get(proximo, proximo) }}</option>
+              {% endfor %}
+            </select>
+            <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Atualizar camada</button>
+          </form>
+          {% endif %}
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+
+    <details class="mt-3">
+      <summary class="text-sm font-semibold text-primaria-clara">Adicionar camada na mão</summary>
+      <form class="mt-2 grid gap-2" method="post"
+            action="/remocao/{{ pedido.id }}/escada/adicionar">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="camada-manual">Camada</label>
+          <select class="ds-input" id="camada-manual" name="camada">
+            {% for chave in escada_camadas_manuais %}
+            <option value="{{ chave }}">{{ escada_rotulos.get(chave, chave) }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="destino-manual">Destino (e-mail, URL ou nome)</label>
+          <input class="ds-input" id="destino-manual" name="destino" maxlength="500"
+                 placeholder="abuso@exemplo.com ou https://exemplo.com/denunciar">
+        </div>
+        <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Adicionar camada</button>
+      </form>
+    </details>
+  </section>
+
+  {% if acao_ativa %}
+  <section class="ds-card" aria-labelledby="texto-degrau" id="texto-degrau">
+    <header class="ds-card__cabecalho">
+      <div>
+        <h2 class="ds-card__titulo" id="texto-degrau">Texto para {{ escada_rotulos.get(acao_ativa.camada, acao_ativa.camada) }}</h2>
+        <p class="ds-card__texto">
+          Destino: {{ acao_ativa.destino or "cadastre o contato desta camada" }}.
+          Nada é enviado pelo app.
+        </p>
+      </div>
+      <span class="ds-badge ds-badge--alerta shrink-0">{{ aviso_modelo_escada }}</span>
+    </header>
+    <p class="ds-alerta ds-alerta--erro" role="note">{{ aviso_repasse }}</p>
+    {% if acao_ativa.camada == "telegram" %}
+    <p class="ds-dica mt-2">{{ aviso_telegram }}</p>
+    {% endif %}
+    <textarea class="ds-input mt-2 font-mono text-xs" id="texto-degrau-area" rows="14">{{ texto_acao }}</textarea>
+    <div class="mt-2 flex flex-wrap gap-2">
+      <button type="button" class="ds-btn ds-btn--primario ds-btn--pequeno"
+              data-copiar="#texto-degrau-area">Copiar texto</button>
+      <a class="ds-btn ds-btn--fantasma ds-btn--pequeno"
+         href="/remocao/{{ pedido.id }}?target_user_id={{ target_user_id }}#escada">Fechar</a>
+    </div>
+  </section>
+  {% endif %}
+
   {% if camada_ativa %}
   <section class="ds-card" aria-labelledby="texto-camada" id="texto-camada">
     <header class="ds-card__cabecalho">

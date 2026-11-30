@@ -338,6 +338,35 @@ uma linha só quando CDN, hospedagem, registrador ou IP mudam. Limite de
 consultas RDAP por minuto em `CADEIA_RDAP_POR_MINUTO` (padrão 20); com
 `CADEIA_CONSULTA_AUTOMATICA=0` a primeira consulta só acontece no botão.
 
+**Escada de escalonamento.** Embaixo da cadeia, a tela Remover lista os degraus
+na ordem da fase — dia 0: site, hospedagem (só quando o RDAP/5B sabe quem
+hospeda), Google e Bing; dia 4: reenvio à hospedagem de origem e agente DMCA;
+dia 8: registrador, índices/agregadores e Telegram (só se houver link `t.me`);
+e reincidência no domínio fica como acompanhamento. Tudo isso, com os prazos,
+está em `app/core/escada_regras.yaml` (ajustar o número de dias lá muda o app
+inteiro; `limiar_dominio` é o N de links pendentes que sugere ação no domínio e
+`checagens_por_dia` limita as consultas da rotina).
+
+O app **não envia nada**: cada degrau traz o destino, o prazo, o texto pronto
+(modelos em `app/modelos_remocao/camadas/`, marcados "modelo a ser revisado por
+advogado") e os botões **Ainda está no ar** / **Já saiu**. Nenhuma requisição
+HTTP vai ao site: a presença é medida pelo buscador, como na Fase 5. A rotina
+diária do `scheduler` confere os degraus ativos, grava `checagem_resultado` e,
+quando a URL some da busca, apenas sugere "removido" — quem confirma é a
+criadora. Se o prazo vence e o link continua, a tela mostra **Tarefas de hoje**
+com o texto do próximo degrau; nada muda de status sozinho. Um mesmo grupo de
+degraus é criado uma única vez (`UNIQUE (pedido_id, degrau, url)`), um grupo de
+cada vez.
+
+Cada camada tem o seu status (`a_enviar`, `enviado`, `aguardando`, `removido`,
+`recusado`, mais `sem_resposta` e `nao_aplicavel`); só transições válidas são
+aceitas and cada mudança grava evento e auditoria. Em `/remocao` ficam as
+tarefas de todos os pedidos, os contadores por domínio, a sugestão de ação no
+domínio e a tabela de métricas (tempo médio até a remoção por camada e taxa de
+aceitação de Google/Bing). **Baixar CSV** (`/remocao-metricas.csv`) sai só com
+metadados: domínio, camada, degrau, status, datas e dias até a remoção — sem
+URL, título, trecho ou destinatário.
+
 ### Domínios suspeitos (revisão humana)
 
 A lista de domínios usada pela pontuação e pelas consultas M2 fica na tabela

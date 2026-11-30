@@ -1,0 +1,19 @@
+Subject: Copyright removal request — exact links
+
+Hello,
+
+My name is {{nome}} and my handle is @{{arroba}}.
+
+I am the owner of the content below, which was published without my permission.
+Please review these exact links:
+
+{{urls}}
+
+Description: {{descricao}}
+
+I can provide any information needed to confirm that the content is mine.
+Please reply by e-mail.
+
+Thank you,
+{{nome}} (@{{arroba}})
+{{data}}

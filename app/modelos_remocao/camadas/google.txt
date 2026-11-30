@@ -1,0 +1,17 @@
+Assunto: remoção de resultado de busca com informações pessoais
+
+Olá,
+
+Sou {{nome}} (@{{arroba}}). Peço a remoção dos resultados abaixo, que expõem
+conteúdo meu publicado sem autorização:
+
+{{urls}}
+
+Descrição: {{descricao}}
+
+Peço que a remoção seja avaliada pelo canal indicado e que a resposta seja
+enviada por e-mail.
+
+Obrigada,
+{{nome}} (@{{arroba}})
+{{data}}

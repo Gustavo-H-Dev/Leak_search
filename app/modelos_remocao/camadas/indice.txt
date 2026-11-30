@@ -1,0 +1,16 @@
+Assunto: pedido de remoção em índice/agregador
+
+Olá,
+
+Sou {{nome}} (@{{arroba}}). Este índice aponta para conteúdo meu publicado sem
+autorização em {{dominio}}:
+
+{{urls}}
+
+Descrição: {{descricao}}
+
+Peço a retirada dos apontamentos indicados e uma resposta por e-mail.
+
+Obrigada,
+{{nome}} (@{{arroba}})
+{{data}}

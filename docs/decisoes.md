@@ -733,3 +733,81 @@ modelo a ser revisado por advogado continua. Nada é enviado pelo app.
 `app_settings.cadeia_rdap_por_minuto`) usa janela deslizante em memória. Sem
 vaga, a consulta daquela rodada é pulada com aviso na tela em vez de segurar a
 requisição; a próxima abertura tenta de novo.
+
+## Fase 5C — Escada de escalonamento (30/11/2026)
+
+### D67 — O app não envia nada; ele prepara e lembra
+
+Cada degrau tem destino, prazo e texto pronto, mas o envio é sempre da criadora.
+Não há SMTP, automação de formulário nem requisição ao site: a única consulta
+externa da escada é a mesma busca da Fase 5. Automatizar o envio fica para uma
+fase própria, se pedida.
+
+### D68 — Degraus e prazos em YAML, ancorados na criação do pedido
+
+`app/core/escada_regras.yaml` define os grupos (dia 0: site, hospedagem, Google,
+Bing; dia 4: reenvio à hospedagem e DMCA; dia 8: registrador, índices e
+Telegram) com `dia`, `prazo_dias`, `condicao` e `destino`. O dia 0 é a data de
+criação do pedido, contada em dias inteiros no fuso `America/Sao_Paulo` e
+gravada como `AAAA-MM-DD`. Ajustar os números no arquivo muda cálculo, tela e
+rotina sem tocar em Python (há teste que reescreve o YAML e confere as datas).
+Condições: `hospedagem_conhecida` (RDAP/5B) e `link_telegram` (algum item é
+`t.me`); `manual` só entra pela mão da criadora.
+
+### D69 — Status da Fase 5 + dois novos, e transições fechadas
+
+`a_enviar`, `enviado`, `aguardando`, `removido` e `recusado` são os mesmos da
+Fase 5; a fase acrescenta `sem_resposta` (a criadora registra o silêncio sem
+marcar removido) e `nao_aplicavel` (camada que não existe para aquele link).
+`pedido_remocao.status` continua sendo o guarda-chuva do pedido. As transições
+válidas estão em `escada.TRANSICOES` e são validadas no banco: por exemplo,
+`a_enviar` não vai direto para `removido`; `removido` é terminal; `enviado` e
+`aguardando` podem voltar um ao outro (reenvio). Cada mudança grava
+`acao_remocao_evento` e auditoria.
+
+### D70 — Presença só pela busca, e "removido" é sugestão
+
+A rotina diária (`scheduler.executar_ciclo`, protegida por
+`reservar_rotina_diaria`) confere no máximo `checagens_por_dia` URLs ativas por
+dia, uma execução por dia, e grava `checagem_resultado` (`presente`, `ausente`
+ou `erro`) na ação. Se a busca não encontra o link, a ação ganha
+`sugestao_removido` e a tela pede a confirmação — o status não muda sozinho,
+nem por ausência na busca. O botão **Ainda está no ar / Já saiu** grava a
+mesma checagem com a palavra da criadora. Nada abre a página do site.
+
+### D71 — Um grupo de degraus por vez, sem duplicar tarefa
+
+`garantir_degras` cria apenas o menor grupo vencido que ainda não existe e
+`UNIQUE (pedido_id, degrau, url)` impede repetição em reaberturas e em
+execuções concorrentes; `escalar_vencidas` também só cria o próximo grupo, então
+o vencimento de um prazo gera uma única tarefa. De propósito, nada é marcado
+como "sem resposta" automaticamente: a escada mostra atraso e a criadora
+decide.
+
+### D72 — Modelos por camada e o caso do Telegram
+
+`app/modelos_remocao/camadas/` tem um arquivo por camada (site, hospedagem, cdn,
+registrador, google, bing, telegram, indice, dmca, rede_social), editável sem
+deploy de código, sempre marcado na interface como **modelo a ser revisado por
+advogado**; nenhuma base legal é citada. Antes de qualquer texto aparece o aviso
+de que o pedido pode ser repassado e publicado em bancos públicos de avisos e
+leva o nome da criadora. O modelo do Telegram vai para `dmca@telegram.org` com
+o link `t.me` exato e avisa que grupos/conversas privadas ficam fora do processo
+de copyright. Destinos oficiais (Google, Bing, Telegram) foram conferidos na
+documentação em 30/11/2026 e ficam no YAML.
+
+### D73 — Métricas e CSV só de metadados
+
+`metricas()` agrega por camada e por domínio: enviadas, removidas, recusadas,
+pendentes, tempo médio (envio → remoção) e taxa de aceitação; Google e Bing
+aparecem separados, base para uma futura candidatura ao programa de parceiros.
+`/remocao-metricas.csv` exporta apenas domínio, camada, degrau, status, canal,
+datas e dias até a remoção — nunca URL, título, trecho ou destinatário.
+Domínio com `limiar_dominio` ou mais links pendentes ganha a sugestão de ação no
+nível do registrador, com o histórico do próprio domínio na tela.
+
+### D74 — Declaração de titularidade fica pendente de confirmação
+
+A sugestão da fase (checkbox obrigatório antes de gerar textos, com data/hora e
+usuário, sem IP) **não** foi implementada: falta a confirmação da criadora sobre
+o texto e o momento. A tela atual mantém apenas o aviso de repasse.

@@ -1,0 +1,20 @@
+Assunto: aviso de abuso — conteúdo com dados pessoais atrás da CDN
+
+Olá,
+
+Sou {{nome}} (@{{arroba}}). O site {{dominio}} publica conteúdo meu sem
+autorização e o domínio usa os serviços desta CDN.
+
+Peço que este aviso de abuso seja registrado e encaminhado ao cliente
+responsável pelo domínio, com o pedido de remoção do conteúdo:
+
+{{urls}}
+
+Descrição: {{descricao}}
+
+Peço também que me informem quem é o provedor de hospedagem por trás do
+domínio, para eu seguir com o aviso na camada correta.
+
+Obrigada,
+{{nome}} (@{{arroba}})
+{{data}}

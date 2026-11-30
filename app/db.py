@@ -245,6 +245,44 @@ def iniciar_banco():
             );
             CREATE INDEX IF NOT EXISTS cadeia_historico_dominio
             ON cadeia_historico (dominio, resolvido_em);
+            -- Fase 5C: escada de escalonamento. O app nao envia nada; guarda
+            -- o texto, o destino e o prazo de cada degrau.
+            CREATE TABLE IF NOT EXISTS acao_remocao (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                criadora_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                pedido_id INTEGER NOT NULL REFERENCES pedido_remocao(id) ON DELETE CASCADE,
+                dominio TEXT NOT NULL DEFAULT '',
+                url TEXT NOT NULL DEFAULT '',
+                camada TEXT NOT NULL,
+                degrau TEXT NOT NULL,
+                contato_id INTEGER,
+                destino TEXT NOT NULL DEFAULT '',
+                canal TEXT NOT NULL DEFAULT 'formulario',
+                status TEXT NOT NULL DEFAULT 'a_enviar',
+                texto TEXT NOT NULL DEFAULT '',
+                anotacoes TEXT NOT NULL DEFAULT '',
+                prazo_dias INTEGER NOT NULL DEFAULT 4,
+                enviado_em TEXT,
+                removido_em TEXT,
+                proximo_passo_em TEXT,
+                checagem_em TEXT,
+                checagem_resultado TEXT NOT NULL DEFAULT '',
+                sugestao_removido INTEGER NOT NULL DEFAULT 0,
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (pedido_id, degrau, url)
+            );
+            CREATE INDEX IF NOT EXISTS acao_remocao_criadora
+            ON acao_remocao (criadora_id, status);
+            CREATE INDEX IF NOT EXISTS acao_remocao_pedido
+            ON acao_remocao (pedido_id, degrau);
+            CREATE TABLE IF NOT EXISTS acao_remocao_evento (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                acao_id INTEGER NOT NULL REFERENCES acao_remocao(id) ON DELETE CASCADE,
+                status TEXT NOT NULL,
+                nota TEXT NOT NULL DEFAULT '',
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
             CREATE TABLE IF NOT EXISTS pedido_remocao (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -668,6 +706,44 @@ def _iniciar_banco_postgresql():
         CREATE TABLE IF NOT EXISTS pedido_remocao_evento (
             id BIGSERIAL PRIMARY KEY,
             pedido_id BIGINT NOT NULL REFERENCES pedido_remocao(id) ON DELETE CASCADE,
+            status TEXT NOT NULL,
+            nota TEXT NOT NULL DEFAULT '',
+            criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS acao_remocao (
+            id BIGSERIAL PRIMARY KEY,
+            criadora_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            pedido_id BIGINT NOT NULL REFERENCES pedido_remocao(id) ON DELETE CASCADE,
+            dominio TEXT NOT NULL DEFAULT '',
+            url TEXT NOT NULL DEFAULT '',
+            camada TEXT NOT NULL,
+            degrau TEXT NOT NULL,
+            contato_id BIGINT,
+            destino TEXT NOT NULL DEFAULT '',
+            canal TEXT NOT NULL DEFAULT 'formulario',
+            status TEXT NOT NULL DEFAULT 'a_enviar',
+            texto TEXT NOT NULL DEFAULT '',
+            anotacoes TEXT NOT NULL DEFAULT '',
+            prazo_dias INTEGER NOT NULL DEFAULT 4,
+            enviado_em TEXT,
+            removido_em TEXT,
+            proximo_passo_em TEXT,
+            checagem_em TEXT,
+            checagem_resultado TEXT NOT NULL DEFAULT '',
+            sugestao_removido INTEGER NOT NULL DEFAULT 0,
+            criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (pedido_id, degrau, url)
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS acao_remocao_criadora ON acao_remocao (criadora_id, status)",
+        "CREATE INDEX IF NOT EXISTS acao_remocao_pedido ON acao_remocao (pedido_id, degrau)",
+        """
+        CREATE TABLE IF NOT EXISTS acao_remocao_evento (
+            id BIGSERIAL PRIMARY KEY,
+            acao_id BIGINT NOT NULL REFERENCES acao_remocao(id) ON DELETE CASCADE,
             status TEXT NOT NULL,
             nota TEXT NOT NULL DEFAULT '',
             criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -5114,3 +5190,267 @@ def indicadores_remocao(user_id):
         "tempo_medio_dias": (sum(tempos) / len(tempos)) if tempos else None,
         "pedidos": len(listar_pedidos_remocao(user_id)),
     }
+
+
+# --- Escada de escalonamento (Fase 5C) -------------------------------------
+
+
+def criar_acao_remocao(
+    criadora_id,
+    pedido_id,
+    dominio,
+    camada,
+    degrau,
+    *,
+    url="",
+    destino="",
+    canal="formulario",
+    texto="",
+    prazo_dias=4,
+    contato_id=None,
+    proximo_passo_em="",
+):
+    """Cria um degrau da escada. Devolve None quando ele ja existe."""
+    agora = _agora_utc()
+    with conexao() as conn:
+        existente = conn.execute(
+            "SELECT id FROM acao_remocao WHERE pedido_id = ? AND degrau = ? AND url = ?",
+            (pedido_id, degrau, url or ""),
+        ).fetchone()
+        if existente:
+            return None
+        cur = conn.execute(
+            """
+            INSERT INTO acao_remocao (
+                criadora_id, pedido_id, dominio, url, camada, degrau, contato_id,
+                destino, canal, status, texto, prazo_dias, proximo_passo_em,
+                criado_em, atualizado_em
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'a_enviar', ?, ?, ?, ?, ?)
+            RETURNING id
+            """,
+            (
+                criadora_id,
+                pedido_id,
+                _normalizar_dominio(dominio),
+                (url or "").strip(),
+                (camada or "outro").strip().lower(),
+                (degrau or "manual").strip().lower(),
+                contato_id,
+                (destino or "").strip()[:500],
+                (canal or "formulario").strip().lower(),
+                (texto or "")[:20000],
+                max(1, int(prazo_dias or 4)),
+                (proximo_passo_em or "").strip(),
+                agora,
+                agora,
+            ),
+        )
+        acao_id = cur.fetchone()["id"]
+        conn.execute(
+            "INSERT INTO acao_remocao_evento (acao_id, status, nota)"
+            " VALUES (?, 'criado', ?)",
+            (acao_id, "Degrau criado; nada foi enviado pelo app."),
+        )
+    return acao_id
+
+
+def obter_acao_remocao(criadora_id, acao_id):
+    with conexao() as conn:
+        linha = conn.execute(
+            """
+            SELECT id, criadora_id, pedido_id, dominio, url, camada, degrau,
+                   contato_id, destino, canal, status, texto, anotacoes,
+                   prazo_dias, enviado_em, removido_em, proximo_passo_em,
+                   checagem_em, checagem_resultado, sugestao_removido,
+                   criado_em, atualizado_em
+            FROM acao_remocao WHERE criadora_id = ? AND id = ?
+            """,
+            (criadora_id, acao_id),
+        ).fetchone()
+    return dict(linha) if linha else None
+
+
+def listar_acoes_remocao(criadora_id, pedido_id=None):
+    sql = (
+        "SELECT id, criadora_id, pedido_id, dominio, url, camada, degrau,"
+        " contato_id, destino, canal, status, texto, anotacoes, prazo_dias,"
+        " enviado_em, removido_em, proximo_passo_em, checagem_em,"
+        " checagem_resultado, sugestao_removido, criado_em, atualizado_em"
+        " FROM acao_remocao WHERE criadora_id = ?"
+    )
+    parametros = [criadora_id]
+    if pedido_id:
+        sql += " AND pedido_id = ?"
+        parametros.append(pedido_id)
+    sql += " ORDER BY criado_em, id"
+    with conexao() as conn:
+        return [dict(linha) for linha in conn.execute(sql, parametros).fetchall()]
+
+
+def listar_acoes_evento(acao_id):
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                "SELECT id, acao_id, status, nota, criado_em"
+                " FROM acao_remocao_evento WHERE acao_id = ?"
+                " ORDER BY criado_em, id",
+                (acao_id,),
+            ).fetchall()
+        ]
+
+
+def atualizar_status_acao(criadora_id, acao_id, status, nota="", proximo_passo_em=None):
+    """Valida a transicao e registra um evento. Nunca envia nada."""
+    from app.core import escada
+
+    acao = obter_acao_remocao(criadora_id, acao_id)
+    if acao is None:
+        return None
+    if not escada.pode_transicionar(acao["status"], status):
+        raise ValueError(
+            "Transição inválida: {} → {}.".format(
+                escada.STATUS.get(acao["status"], acao["status"]),
+                escada.STATUS.get(status, status),
+            )
+        )
+    agora = _agora_utc()
+    enviado_em = acao.get("enviado_em")
+    removido_em = acao.get("removido_em")
+    proximo = acao.get("proximo_passo_em")
+    if status in ("enviado", "aguardando"):
+        enviado_em = enviado_em or agora
+        proximo = proximo_passo_em or escada.prazo_de_resposta(
+            enviado_em, acao.get("prazo_dias") or 4
+        )
+    elif status == "removido":
+        removido_em = agora
+        proximo = None
+    elif status in ("recusado", "sem_resposta", "nao_aplicavel"):
+        proximo = None
+    anotacoes = acao.get("anotacoes") or ""
+    if (nota or "").strip():
+        anotacoes = (anotacoes + "\n" + nota.strip()).strip()[:4000]
+    sugestao = 0 if status == "removido" else acao.get("sugestao_removido") or 0
+    with conexao() as conn:
+        conn.execute(
+            """
+            UPDATE acao_remocao SET status = ?, enviado_em = ?, removido_em = ?,
+                proximo_passo_em = ?, anotacoes = ?, sugestao_removido = ?,
+                atualizado_em = ?
+            WHERE criadora_id = ? AND id = ?
+            """,
+            (
+                status,
+                enviado_em,
+                removido_em,
+                proximo,
+                anotacoes,
+                sugestao,
+                agora,
+                criadora_id,
+                acao_id,
+            ),
+        )
+        conn.execute(
+            "INSERT INTO acao_remocao_evento (acao_id, status, nota) VALUES (?, ?, ?)",
+            (acao_id, status, (nota or "").strip()[:4000]),
+        )
+    return obter_acao_remocao(criadora_id, acao_id)
+
+
+def salvar_texto_acao(criadora_id, acao_id, texto):
+    with conexao() as conn:
+        cur = conn.execute(
+            "UPDATE acao_remocao SET texto = ?, atualizado_em = ?"
+            " WHERE criadora_id = ? AND id = ?",
+            ((texto or "")[:20000], _agora_utc(), criadora_id, acao_id),
+        )
+    return cur.rowcount > 0
+
+
+def registrar_checagem_acoes(pedido_id, resultado, detalhes=None):
+    """Grava o resultado da busca nas acoes ativas do pedido; nao muda status."""
+    agora = _agora_utc()
+    with conexao() as conn:
+        cur = conn.execute(
+            """
+            UPDATE acao_remocao SET checagem_em = ?, checagem_resultado = ?,
+                sugestao_removido = ?, atualizado_em = ?
+            WHERE pedido_id = ? AND status IN ('enviado', 'aguardando')
+            """,
+            (
+                agora,
+                resultado,
+                1 if resultado == "ausente" else 0,
+                agora,
+                pedido_id,
+            ),
+        )
+    return cur.rowcount
+
+
+def listar_pedidos_com_escada(somente_ativas=False, limite=0):
+    """Pedidos que ja tem degraus, com itens, para a rotina diaria."""
+    sql = (
+        "SELECT DISTINCT p.id, p.user_id, p.dominio, p.status, p.modelo, p.texto,"
+        " p.contato_email, p.contato_url, p.provedor, p.notas, p.criado_em,"
+        " p.atualizado_em, p.enviado_em, p.removido_em, p.checagem_em,"
+        " p.checagem_resultado, p.checagem_json, p.proxima_checagem_em,"
+        " p.sugestao_removido"
+        " FROM pedido_remocao p JOIN acao_remocao a ON a.pedido_id = p.id"
+    )
+    parametros = []
+    if somente_ativas:
+        sql += " WHERE a.status IN ('enviado', 'aguardando')"
+    sql += " ORDER BY p.id"
+    if limite:
+        sql += " LIMIT ?"
+        parametros.append(max(1, int(limite)))
+    with conexao() as conn:
+        return [
+            _pedido_com_itens(conn, linha) for linha in conn.execute(sql, parametros)
+        ]
+
+
+def reservar_rotina_diaria(nome, valor):
+    """Uma execucao por dia: devolve True so para quem gravou o dia."""
+    with conexao() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO app_settings (name, value) VALUES (?, ?)
+            ON CONFLICT (name) DO UPDATE SET value = excluded.value
+            WHERE app_settings.value <> excluded.value
+            """,
+            ((nome or "").strip(), str(valor)),
+        )
+    return cur.rowcount > 0
+
+
+def registrar_confirmacao_acao(criadora_id, acao_id, no_ar, nota=""):
+    """Botao 'confirmo que ainda esta no ar / ja saiu', sem abrir o site."""
+    agora = _agora_utc()
+    with conexao() as conn:
+        cur = conn.execute(
+            """
+            UPDATE acao_remocao SET checagem_em = ?, checagem_resultado = ?,
+                sugestao_removido = ?, atualizado_em = ?
+            WHERE criadora_id = ? AND id = ?
+            """,
+            (
+                agora,
+                "presente" if no_ar else "ausente",
+                0 if no_ar else 1,
+                agora,
+                criadora_id,
+                acao_id,
+            ),
+        )
+        if cur.rowcount and (nota or "").strip():
+            conn.execute(
+                "INSERT INTO acao_remocao_evento (acao_id, status, nota)"
+                " SELECT ?, status, ? FROM acao_remocao WHERE id = ?",
+                (acao_id, nota.strip()[:500], acao_id),
+            )
+    return cur.rowcount > 0

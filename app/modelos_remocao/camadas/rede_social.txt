@@ -1,0 +1,17 @@
+Assunto: denúncia de conteúdo com dados pessoais
+
+Olá,
+
+Sou {{nome}} (@{{arroba}}) e peço a remoção do conteúdo abaixo, publicado em
+{{dominio}} sem a minha autorização:
+
+{{urls}}
+
+Descrição: {{descricao}}
+
+Peço que a denúncia seja avaliada pelo canal de moderação da plataforma e que
+a resposta seja enviada por e-mail.
+
+Obrigada,
+{{nome}} (@{{arroba}})
+{{data}}
