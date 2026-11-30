@@ -4,8 +4,10 @@ Percorre o caminho HTTP real: a criadora salva perfis e variações, retoma pelo
 `?passo=` e dispara a primeira busca.
 """
 
+import json
 import os
 import re
+import time
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -69,6 +71,50 @@ def test_onboarding_abre_no_passo_1_com_tres_etapas(criadora):
     assert "aria-current=\"step\"" in pagina.text
     for titulo in ("Perfis", "Variações", "Resumo"):
         assert titulo in pagina.text
+
+
+def test_status_da_busca_expoe_o_progresso_ao_vivo(criadora):
+    chave = f"vazamento_status_{criadora.id}"
+    db.salvar_status_busca_usuario(
+        criadora.id,
+        chave,
+        json.dumps(
+            {
+                "estado": "rodando",
+                "iniciado": time.time(),
+                "consultas": ["a", "b", "c"],
+                "etapa": "consulta b",
+                "concluidas": 2,
+                "total": 3,
+                "resultados": 7,
+            }
+        ),
+    )
+    dados = criadora.cliente.get("/busca-vazamentos/status").json()
+    assert dados == {
+        "estado": "rodando",
+        "etapa": "consulta b",
+        "concluidas": 2,
+        "total": 3,
+        "resultados": 7,
+        "erro": "",
+    }
+
+    # Antes da primeira consulta, o total vem da lista de consultas planejadas.
+    db.salvar_status_busca_usuario(
+        criadora.id,
+        chave,
+        json.dumps(
+            {"estado": "rodando", "iniciado": time.time(), "consultas": ["a", "b"]}
+        ),
+    )
+    inicio = criadora.cliente.get("/busca-vazamentos/status").json()
+    assert inicio["total"] == 2 and inicio["concluidas"] == 0
+
+    # Sem busca registrada o endpoint responde vazio, sem quebrar a pagina.
+    db.salvar_status_busca_usuario(criadora.id, chave, "{}")
+    vazio = criadora.cliente.get("/busca-vazamentos/status").json()
+    assert vazio["estado"] == "" and vazio["total"] == 0
 
 
 def test_passo_1_salva_perfis_e_respeita_o_limite(criadora):

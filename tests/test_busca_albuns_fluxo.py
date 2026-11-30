@@ -105,3 +105,32 @@ def test_fluxo_acha_album_com_modelos_e_registra_log(monkeypatch):
     # O bunkr.net (empresa de video) nao entra na revisao.
     assert "https://bunkr.net/video/123" not in candidatos
     assert resumo["grupos"] == 1
+
+
+def test_executar_informa_o_progresso_de_cada_consulta(monkeypatch):
+    criadora = _criadora_teste()
+    monkeypatch.setattr(fluxo_busca, "_passo_instagram", lambda alvo: ("", False))
+    monkeypatch.setattr(
+        fluxo_busca,
+        "dados_do_perfil",
+        lambda alvo: (["Morph1ne2.0"], ["morph1ne2.0"], []),
+    )
+    monkeypatch.setattr(busca_provedores, "buscar", lambda *args, **opcoes: [])
+
+    etapas = []
+    fluxo_busca.executar(
+        criadora,
+        "tinyfish",
+        termos=["vazado"],
+        sites=[],
+        limite=2,
+        progresso=lambda *argumentos: etapas.append(argumentos),
+    )
+
+    assert etapas[0] == ("Consultando o Instagram", 0, 0, 0)
+    assert etapas[-1][0] == "Pontuando e salvando os resultados"
+    total = etapas[-1][2]
+    assert total >= 1
+    # Uma chamada por consulta, na ordem, com o acumulado de resultados.
+    assert [etapa[1] for etapa in etapas[1:-1]] == list(range(1, total + 1))
+    assert all(etapa[2] == total for etapa in etapas[1:])

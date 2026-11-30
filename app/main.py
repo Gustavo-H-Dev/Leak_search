@@ -2825,39 +2825,23 @@ def _salvar_status_vazamento(user_id, dados):
         logger.info("Status de busca descartado: usuário %s foi excluído", user_id)
 
 
-def _executar_busca_vazamentos(alvo, api, consultas, parametros):
-    """Roda as consultas fora da requisição (o plano gratuito é lento)."""
-    user_id = alvo["id"]
-    inicio = _status_vazamento(user_id).get("iniciado", time.time())
-    base = {"iniciado": inicio, "consultas": consultas, "api": api}
-    try:
-        resultados = []
-        por_consulta = []
-        for consulta in consultas:
-            try:
-                dados = serpapi.pesquisar(api, q=consulta, **parametros)
-                encontrados = serpapi.normalizar_resultados(dados, api)
-            except serpapi.SemResultados:
-                encontrados = []
-            por_consulta.append({"consulta": consulta, "resultados": len(encontrados)})
-            resultados.extend(encontrados)
-        resumo = _enviar_para_valida(alvo, resultados, api)
+def _progresso_do_status(user_id, base):
+    """Callback do fluxo de busca: grava a etapa em `vazamento_status`."""
+
+    def registrar(etapa, concluidas, total, resultados):
         _salvar_status_vazamento(
             user_id,
             {
                 **base,
-                "estado": "ok",
-                "resumo": resumo,
-                "por_consulta": por_consulta,
-                "fim": time.time(),
+                "estado": "rodando",
+                "etapa": etapa,
+                "concluidas": concluidas,
+                "total": total,
+                "resultados": resultados,
             },
         )
-    except Exception as erro:
-        logger.exception("Falha na busca de vazamentos (%s)", api)
-        _salvar_status_vazamento(
-            user_id,
-            {**base, "estado": "erro", "erro": str(erro)[:300], "fim": time.time()},
-        )
+
+    return registrar
 
 
 @app.post(
@@ -2949,6 +2933,23 @@ async def buscar_vazamentos(
     )
 
 
+@app.get("/busca-vazamentos/status")
+def status_busca_vazamentos(request: Request, target_user_id: int = 0):
+    """Progresso da busca em andamento, consultado pela página de busca."""
+    alvo = _usuario_alvo_busca(request, target_user_id)
+    status = _formatar_status_vazamento(_status_vazamento(alvo["id"])) or {}
+    return JSONResponse(
+        {
+            "estado": status.get("estado", ""),
+            "etapa": status.get("etapa", ""),
+            "concluidas": status.get("concluidas") or 0,
+            "total": status.get("total") or len(status.get("consultas") or []),
+            "resultados": status.get("resultados") or 0,
+            "erro": status.get("erro", ""),
+        }
+    )
+
+
 def _limite_consultas_busca() -> int:
     try:
         return max(1, min(int(db.obter_configuracao("busca_maxima_consultas", "18")), 60))
@@ -2975,6 +2976,7 @@ def _executar_busca_provedor(alvo, provedor, termos, sites, limite, engine, para
     """Roda em segundo plano: Instagram, consultas, pontuacao e persistencia."""
     user_id = alvo["id"]
     inicio = _status_vazamento(user_id).get("iniciado", time.time())
+    base = {"iniciado": inicio, "api": engine, "provedor": provedor}
     try:
         resumo = fluxo_busca.executar(
             alvo,
@@ -2984,6 +2986,7 @@ def _executar_busca_provedor(alvo, provedor, termos, sites, limite, engine, para
             limite=limite,
             engine=engine,
             parametros=parametros,
+            progresso=_progresso_do_status(user_id, base),
         )
     except Exception as erro:
         logger.exception("Falha na busca de vazamentos (%s)", provedor)
@@ -3029,6 +3032,9 @@ def _executar_busca_vazamentos(alvo, api, consultas, parametros):
             engine=api,
             parametros=parametros,
             consultas=consultas,
+            progresso=_progresso_do_status(
+                alvo["id"], {"iniciado": inicio, "api": api}
+            ),
         )
     except Exception as erro:
         logger.exception("Falha na busca de vazamentos (%s)", api)

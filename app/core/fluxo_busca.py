@@ -139,11 +139,14 @@ def executar(
     parametros: dict | None = None,
     consultas=None,
     execucao_id: int | None = None,
+    progresso=None,
 ) -> dict:
     """Executa a busca completa e devolve o resumo final da execucao.
 
     `execucao_id` permite reaproveitar a linha ja criada pela fila (status
     'na_fila' -> 'rodando'); sem ele, a execucao e criada aqui, como antes.
+    `progresso`, quando informado, recebe (etapa, concluidas, total, resultados)
+    a cada etapa concluida, para a pagina acompanhar a busca em andamento.
     """
     # SQLite devolve sqlite3.Row (sem .get); o fluxo usa dicionario.
     criadora = dict(criadora)
@@ -151,6 +154,16 @@ def executar(
     total_consultas = _consultas_por_execucao(limite)
     if execucao_id is None:
         execucao_id = db.criar_busca_execucao(criadora_id, provedor, termos)
+
+    def avisar(etapa, concluidas=0, total=0, resultados=0):
+        if progresso is None:
+            return
+        try:
+            progresso(etapa, concluidas, total, resultados)
+        except Exception:
+            logger.exception("Falha ao registrar o progresso da busca")
+
+    avisar("Consultando o Instagram")
 
     nome = (criadora.get("public_name") or "").strip()
     erro_instagram, arroba_invalida = _passo_instagram(criadora)
@@ -220,7 +233,7 @@ def executar(
     encontrados = []
     falhas = 0
     origem_consulta: dict[str, tuple[int | None, int]] = {}
-    for plano in planos:
+    for indice, plano in enumerate(planos, start=1):
         consulta = plano["consulta"]
         try:
             resultados = busca_provedores.buscar(
@@ -261,6 +274,9 @@ def executar(
         )
         resumo["total_resultados"] += len(resultados)
         encontrados.extend(resultados)
+        avisar(consulta, indice, len(planos), len(encontrados))
+
+    avisar("Pontuando e salvando os resultados", len(planos), len(planos), len(encontrados))
 
     unicos: dict[str, object] = {}
     for candidato in encontrados:

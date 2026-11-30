@@ -81,9 +81,13 @@
       </form>
       {% endif %}
       {% if vazamento_status %}
-      <div id="vazamento-status" data-estado="{{ vazamento_status.estado }}">
+      <div id="vazamento-status" data-estado="{{ vazamento_status.estado }}" data-target="{{ target_user_id }}">
         {% if vazamento_status.estado == "rodando" %}
         <p role="status"><strong>Busca em andamento</strong> desde {{ vazamento_status.iniciado }}. Esta página atualiza sozinha.</p>
+        <p id="vazamento-progresso" class="account-usage-note" aria-live="polite">
+          {% if vazamento_status.etapa %}{{ vazamento_status.etapa }}{% else %}Preparando a busca…{% endif %}{% if vazamento_status.total %} · {{ vazamento_status.concluidas }}/{{ vazamento_status.total }} consultas{% endif %}{% if vazamento_status.resultados %} · {{ vazamento_status.resultados }} resultado(s){% endif %}
+        </p>
+        <progress id="vazamento-barra" max="{{ vazamento_status.total or 1 }}" value="{{ vazamento_status.concluidas or 0 }}"{% if not vazamento_status.total %} hidden{% endif %}></progress>
         {% elif vazamento_status.estado == "erro" %}
         <p class="erro" role="alert">A última busca falhou ({{ vazamento_status.iniciado }}): {{ vazamento_status.erro }}</p>
         {% else %}
@@ -179,6 +183,47 @@
   atualizarFormulario();
 </script>
 {% if vazamento_status and vazamento_status.estado == "rodando" %}
-<script>setTimeout(function () { window.location.href = "/busca-web?target_user_id={{ target_user_id }}#busca-vazamentos"; }, 10000);</script>
+<script>
+  (function () {
+    const caixa = document.getElementById("vazamento-status");
+    const texto = document.getElementById("vazamento-progresso");
+    const barra = document.getElementById("vazamento-barra");
+    const alvo = caixa.dataset.target;
+    let encerrado = false;
+    function descrever(dados) {
+      const partes = [dados.etapa || "Preparando a busca…"];
+      if (dados.total) partes.push(dados.concluidas + "/" + dados.total + " consultas");
+      if (dados.resultados) partes.push(dados.resultados + " resultado(s)");
+      return partes.join(" · ");
+    }
+    async function consultar() {
+      if (encerrado) return;
+      try {
+        const resposta = await fetch(
+          "/busca-vazamentos/status?target_user_id=" + encodeURIComponent(alvo),
+          { headers: { "Accept": "application/json" }, cache: "no-store" }
+        );
+        if (resposta.ok) {
+          const dados = await resposta.json();
+          if (dados.estado && dados.estado !== "rodando") {
+            encerrado = true;
+            window.location.reload();
+            return;
+          }
+          if (texto) texto.textContent = descrever(dados);
+          if (barra && dados.total) {
+            barra.max = dados.total;
+            barra.value = dados.concluidas;
+            barra.hidden = false;
+          }
+        }
+      } catch (erro) {
+        /* rede instável: tenta de novo no próximo ciclo */
+      }
+      setTimeout(consultar, 3000);
+    }
+    setTimeout(consultar, 1500);
+  })();
+</script>
 {% endif %}
 {% endblock %}
