@@ -783,3 +783,698 @@
     }
   }
 }
+
+/* ==========================================================================
+   Landing page (home para visitantes). Estilos próprios, com os mesmos tokens
+   do design system, para o hero e as seções de venda não dependerem de CSS
+   legado. O painel do administrador continua usando os componentes ds-*.
+   ========================================================================== */
+@layer components {
+  .lp {
+    display: grid;
+    gap: clamp(3.5rem, 7vw, 6rem);
+    padding-top: 0.25rem;
+  }
+
+  /* ---------- Hero ---------- */
+  .lp-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.06fr) minmax(0, 0.94fr);
+    gap: clamp(2rem, 6vw, 4.5rem);
+    align-items: center;
+  }
+
+  .lp-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.3rem 0.7rem;
+    border: 1px solid rgb(240 120 173 / 30%);
+    border-radius: 999px;
+    background: rgb(240 120 173 / 8%);
+    color: var(--color-primaria-clara);
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .lp-badge::before {
+    content: "";
+    width: 0.4rem;
+    height: 0.4rem;
+    border-radius: 999px;
+    background: var(--color-primaria);
+    box-shadow: 0 0 10px rgb(240 120 173 / 80%);
+  }
+
+  .lp-title {
+    margin: 1.1rem 0 1rem;
+    font-size: clamp(2.3rem, 5.4vw, 3.9rem);
+    line-height: 1.02;
+    letter-spacing: -0.035em;
+    word-spacing: 0.05em;
+    color: var(--color-texto);
+    text-wrap: balance;
+  }
+
+  .lp-title em {
+    display: block;
+    font-style: normal;
+    color: var(--color-primaria);
+  }
+
+  .lp-lead {
+    max-width: 34rem;
+    margin: 0 0 1.7rem;
+    font-size: clamp(0.98rem, 1.5vw, 1.08rem);
+    line-height: 1.65;
+    color: var(--color-texto-suave);
+  }
+
+  .lp-lead strong {
+    color: var(--color-texto);
+    font-weight: 600;
+  }
+
+  .lp-lead--centro {
+    max-width: 38rem;
+    margin: 0 auto 1.7rem;
+  }
+
+  .lp-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem;
+  }
+
+  .lp-actions--centro {
+    justify-content: center;
+  }
+
+  .lp-trust {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem 1.25rem;
+    margin: 1.6rem 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.8125rem;
+    color: var(--color-texto-suave);
+  }
+
+  .lp-trust li {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .lp-trust svg {
+    flex: 0 0 auto;
+    width: 0.9rem;
+    height: 0.9rem;
+    color: var(--color-sucesso);
+  }
+
+  /* ---------- Mockup da fila de revisão ---------- */
+  .lp-panel {
+    position: relative;
+    padding: 1rem;
+    border: 1px solid var(--color-borda-forte);
+    border-radius: 1.25rem;
+    background: linear-gradient(150deg, #241f28, #17151a 70%);
+    box-shadow: 0 30px 70px rgb(0 0 0 / 45%), inset 0 1px rgb(255 255 255 / 4%);
+  }
+
+  .lp-panel__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 0.85rem;
+  }
+
+  .lp-panel__label {
+    font-size: 0.625rem;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--color-texto-suave);
+  }
+
+  .lp-panel__live {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.625rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    color: var(--color-primaria-clara);
+  }
+
+  .lp-panel__live::before {
+    content: "";
+    width: 0.4rem;
+    height: 0.4rem;
+    border-radius: 999px;
+    background: var(--color-primaria);
+    animation: lp-pulso 2.4s ease-in-out infinite;
+  }
+
+  @keyframes lp-pulso {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.3;
+    }
+  }
+
+  .lp-queue {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .lp-queue__item {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.7rem;
+    padding: 0.7rem 0.75rem;
+    border: 1px solid var(--color-borda);
+    border-radius: 0.85rem;
+    background: rgb(255 255 255 / 2%);
+  }
+
+  .lp-score {
+    display: grid;
+    place-items: center;
+    width: 2.15rem;
+    height: 2.15rem;
+    border: 1px solid rgb(240 120 173 / 35%);
+    border-radius: 0.6rem;
+    background: rgb(240 120 173 / 12%);
+    color: var(--color-primaria-clara);
+    font-size: 0.8125rem;
+    font-weight: 700;
+  }
+
+  .lp-score--baixo {
+    border-color: var(--color-borda);
+    background: var(--color-superficie-alta);
+    color: var(--color-texto-suave);
+  }
+
+  .lp-queue__titulo {
+    margin: 0;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--color-texto);
+    overflow-wrap: anywhere;
+  }
+
+  .lp-queue__meta {
+    margin: 0.1rem 0 0;
+    font-size: 0.7rem;
+    line-height: 1.4;
+    color: var(--color-texto-suave);
+    overflow-wrap: anywhere;
+  }
+
+  .lp-queue__item .ds-badge {
+    padding: 0.1rem 0.45rem;
+    font-size: 0.625rem;
+  }
+
+  .lp-queue__acoes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-top: 0.75rem;
+  }
+
+  .lp-chip {
+    padding: 0.2rem 0.55rem;
+    border: 1px solid var(--color-borda);
+    border-radius: 999px;
+    font-size: 0.6875rem;
+    color: var(--color-texto-suave);
+  }
+
+  .lp-panel__nota {
+    margin: 0.85rem 0 0;
+    font-size: 0.7rem;
+    color: var(--color-texto-suave);
+  }
+
+  /* ---------- Seções ---------- */
+  .lp-section {
+    display: grid;
+    gap: 1.6rem;
+  }
+
+  .lp-head {
+    max-width: 46rem;
+  }
+
+  .lp-kicker {
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--color-primaria-clara);
+  }
+
+  .lp-h2 {
+    margin: 0.6rem 0 0.6rem;
+    font-size: clamp(1.6rem, 3.4vw, 2.4rem);
+    line-height: 1.12;
+    letter-spacing: -0.02em;
+    word-spacing: 0.06em;
+    color: var(--color-texto);
+    text-wrap: balance;
+  }
+
+  .lp-sub {
+    margin: 0;
+    max-width: 42rem;
+    font-size: 0.95rem;
+    line-height: 1.65;
+    color: var(--color-texto-suave);
+  }
+
+  .lp-note {
+    margin: 0;
+    max-width: 52rem;
+    padding: 0.85rem 1rem;
+    border-left: 2px solid rgb(240 120 173 / 45%);
+    border-radius: 0 0.6rem 0.6rem 0;
+    background: rgb(240 120 173 / 5%);
+    font-size: 0.8125rem;
+    line-height: 1.6;
+    color: var(--color-texto-suave);
+  }
+
+  .lp-note--centro {
+    margin: 1.25rem auto 0;
+    max-width: 34rem;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    text-align: center;
+  }
+
+  /* ---------- Cartões ---------- */
+  .lp-problems,
+  .lp-features {
+    display: grid;
+    gap: 1rem;
+  }
+
+  .lp-problems {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .lp-features {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .lp-card {
+    padding: 1.35rem;
+    border: 1px solid var(--color-borda);
+    border-radius: var(--radius-cartao);
+    background: linear-gradient(150deg, rgb(255 255 255 / 3%), transparent 60%),
+      var(--color-superficie);
+  }
+
+  .lp-card h3 {
+    margin: 0.85rem 0 0.45rem;
+    font-size: 1rem;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+    color: var(--color-texto);
+  }
+
+  .lp-card p {
+    margin: 0;
+    font-size: 0.875rem;
+    line-height: 1.65;
+    color: var(--color-texto-suave);
+  }
+
+  .lp-card__num {
+    display: inline-grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border: 1px solid rgb(240 120 173 / 30%);
+    border-radius: 0.6rem;
+    background: rgb(240 120 173 / 10%);
+    color: var(--color-primaria-clara);
+    font-size: 0.75rem;
+    font-weight: 700;
+  }
+
+  .lp-icon {
+    display: inline-grid;
+    place-items: center;
+    width: 2.4rem;
+    height: 2.4rem;
+    border: 1px solid rgb(240 120 173 / 25%);
+    border-radius: 0.7rem;
+    background: rgb(240 120 173 / 8%);
+    color: var(--color-primaria-clara);
+  }
+
+  .lp-icon svg {
+    width: 1.2rem;
+    height: 1.2rem;
+  }
+
+  .lp-card--linha {
+    border-left: 2px solid rgb(240 120 173 / 45%);
+  }
+
+  .lp-card--linha h3 {
+    margin-top: 0;
+  }
+
+  /* ---------- Passos ---------- */
+  .lp-steps {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.9rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: lp-passo;
+  }
+
+  .lp-step {
+    position: relative;
+    padding: 1.15rem 1.1rem 1.2rem;
+    border: 1px solid var(--color-borda);
+    border-top-color: rgb(240 120 173 / 55%);
+    border-radius: 0.9rem;
+    background: var(--color-superficie);
+  }
+
+  .lp-step__num {
+    display: inline-grid;
+    place-items: center;
+    width: 1.7rem;
+    height: 1.7rem;
+    border-radius: 999px;
+    background: var(--color-primaria);
+    color: #21131a;
+    font-size: 0.75rem;
+    font-weight: 700;
+  }
+
+  .lp-step h3 {
+    margin: 0.7rem 0 0.4rem;
+    font-size: 0.95rem;
+    font-weight: 650;
+    color: var(--color-texto);
+  }
+
+  .lp-step p {
+    margin: 0;
+    font-size: 0.8125rem;
+    line-height: 1.6;
+    color: var(--color-texto-suave);
+  }
+
+  /* ---------- Controle ---------- */
+  .lp-control {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+  }
+
+  /* ---------- Segurança ---------- */
+  .lp-safety {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+  }
+
+  .lp-safety__item {
+    padding: 1.4rem;
+    border: 1px solid var(--color-borda);
+    border-radius: var(--radius-cartao);
+    background: linear-gradient(160deg, rgb(111 215 155 / 4%), transparent 55%),
+      var(--color-superficie);
+  }
+
+  .lp-safety__item h3 {
+    margin: 0.9rem 0 0.5rem;
+    font-size: 1rem;
+    font-weight: 650;
+    color: var(--color-texto);
+  }
+
+  .lp-safety__item p {
+    margin: 0;
+    font-size: 0.875rem;
+    line-height: 1.65;
+    color: var(--color-texto-suave);
+  }
+
+  .lp-safety__item code {
+    padding: 0.05rem 0.25rem;
+    border: 1px solid var(--color-borda);
+    border-radius: 0.3rem;
+    background: var(--color-fundo);
+    color: var(--color-texto);
+    font-size: 0.78em;
+  }
+
+  .lp-never {
+    padding: 1.4rem 1.5rem;
+    border: 1px solid rgb(111 215 155 / 30%);
+    border-radius: var(--radius-cartao);
+    background: rgb(111 215 155 / 5%);
+  }
+
+  .lp-never h3 {
+    margin: 0 0 0.9rem;
+    font-size: 1rem;
+    font-weight: 650;
+    color: var(--color-texto);
+  }
+
+  .lp-never ul {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem 1.25rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .lp-never li {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.45rem;
+    font-size: 0.8375rem;
+    line-height: 1.45;
+    color: var(--color-texto-suave);
+  }
+
+  .lp-never svg {
+    flex: 0 0 auto;
+    width: 0.85rem;
+    height: 0.85rem;
+    margin-top: 0.2rem;
+    color: var(--color-sucesso);
+  }
+
+  /* ---------- FAQ ---------- */
+  .lp-faq {
+    display: grid;
+    max-width: 52rem;
+  }
+
+  .lp-faq details {
+    border-bottom: 1px solid var(--color-borda);
+  }
+
+  .lp-faq details:first-child {
+    border-top: 1px solid var(--color-borda);
+  }
+
+  .lp-faq summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1rem 0.25rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    color: var(--color-texto);
+    list-style: none;
+  }
+
+  .lp-faq summary::after {
+    content: "+";
+    flex: 0 0 auto;
+    font-size: 1.25rem;
+    font-weight: 400;
+    line-height: 1;
+    color: var(--color-primaria-clara);
+  }
+
+  .lp-faq details[open] summary::after {
+    content: "–";
+  }
+
+  .lp-faq summary:hover {
+    color: var(--color-primaria-clara);
+  }
+
+  .lp-faq p {
+    margin: 0 0 1.1rem;
+    padding-right: 2rem;
+    font-size: 0.875rem;
+    line-height: 1.7;
+    color: var(--color-texto-suave);
+  }
+
+  /* ---------- CTA final ---------- */
+  .lp-cta {
+    padding: clamp(2rem, 5vw, 3.25rem) clamp(1.25rem, 4vw, 2.5rem);
+    border: 1px solid rgb(240 120 173 / 25%);
+    border-radius: 1.5rem;
+    background: radial-gradient(ellipse at 20% 0%, rgb(240 120 173 / 16%), transparent 62%),
+      linear-gradient(150deg, #1e1a22, #151318);
+    text-align: center;
+  }
+
+  .lp-cta .lp-h2 {
+    margin-top: 1rem;
+  }
+
+  .lp-cta .lp-lead {
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  /* ---------- Rodapé ---------- */
+  .lp-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1.25rem;
+    padding-top: 1.75rem;
+    border-top: 1px solid var(--color-borda);
+  }
+
+  .lp-foot__marca {
+    margin: 0 0 0.2rem;
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--color-texto);
+  }
+
+  .lp-foot__texto {
+    margin: 0;
+    font-size: 0.8125rem;
+    color: var(--color-texto-suave);
+  }
+
+  .lp-foot__links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 1.25rem;
+  }
+
+  .lp-foot__links a {
+    font-size: 0.8125rem;
+    color: var(--color-texto-suave);
+    text-decoration: none;
+  }
+
+  .lp-foot__links a:hover {
+    color: var(--color-primaria-clara);
+  }
+
+  .lp-disclaimer {
+    margin: -2.5rem 0 0;
+    font-size: 0.75rem;
+    line-height: 1.6;
+    color: color-mix(in srgb, var(--color-texto-suave) 80%, transparent);
+  }
+
+  /* ---------- Responsivo ---------- */
+  @media (max-width: 1024px) {
+    .lp-features,
+    .lp-problems {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .lp-steps {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .lp-never ul {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 900px) {
+    .lp-hero {
+      grid-template-columns: 1fr;
+      gap: 2.25rem;
+    }
+
+    .lp-panel {
+      max-width: 32rem;
+    }
+  }
+
+  @media (max-width: 720px) {
+    .lp-problems,
+    .lp-features,
+    .lp-control,
+    .lp-safety,
+    .lp-steps {
+      grid-template-columns: 1fr;
+    }
+
+    .lp-never ul {
+      grid-template-columns: 1fr;
+    }
+
+    .lp-disclaimer {
+      margin-top: -1.5rem;
+    }
+  }
+
+  @media (max-width: 420px) {
+    .lp-queue__item {
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+
+    .lp-queue__item .ds-badge {
+      display: none;
+    }
+
+    .lp-actions .ds-btn {
+      width: 100%;
+      justify-content: center;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .lp-panel__live::before {
+      animation: none;
+    }
+  }
+}
