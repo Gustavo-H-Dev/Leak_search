@@ -49,7 +49,7 @@
     {% if item.observacao %}
     <p class="erro"><strong>Observação:</strong> {{ item.observacao }}</p>
     {% endif %}
-    {% if item.status in ["observado", "sugerido"] %}
+    {% if item.status in ["observado", "sugerido", "rejeitado"] %}
     <div class="analise-status">
       <form method="post" action="/dominios/{{ item.dominio }}/status">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -62,11 +62,13 @@
         </select>
         <button type="submit">Aprovar</button>
       </form>
+      {% if item.status != "rejeitado" %}
       <form method="post" action="/dominios/{{ item.dominio }}/status">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="acao" value="rejeitar">
         <button type="submit">Rejeitar</button>
       </form>
+      {% endif %}
     </div>
     {% endif %}
   </article>

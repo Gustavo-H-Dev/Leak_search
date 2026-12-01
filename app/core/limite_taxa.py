@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 JANELA_SEGUNDOS = 60.0
 ESPERA_MAXIMA = 5.0
+LIMITE_DIARIO_PADRAO = 12000
 
 
 def limite_por_minuto() -> int:
@@ -30,13 +31,39 @@ def limite_por_minuto() -> int:
         return 30
 
 
+def limite_por_dia() -> int:
+    """Teto diario (UTC) de buscas ao TinyFish, compartilhado por todos."""
+    try:
+        return max(
+            1, int(os.getenv("TINYFISH_REQUISICOES_POR_DIA", str(LIMITE_DIARIO_PADRAO)))
+        )
+    except ValueError:
+        return LIMITE_DIARIO_PADRAO
+
+
+def _dia_utc(agora: float) -> str:
+    return time.strftime("%Y-%m-%d", time.gmtime(agora))
+
+
 class StoreMemoria:
     """Janela deslizante em memoria, com relogio injetavel para os testes."""
 
     def __init__(self):
         self._eventos = defaultdict(deque)
         self._uso = defaultdict(int)
+        self._dia = ("", "")
+        self._dia_total = 0
         self._trava = threading.Lock()
+
+    def reservar_dia(self, chave: str, agora: float) -> int:
+        """Conta a requisicao do dia UTC e devolve o total de hoje."""
+        dia = _dia_utc(agora)
+        with self._trava:
+            if self._dia != (chave, dia):
+                self._dia = (chave, dia)
+                self._dia_total = 0
+            self._dia_total += 1
+            return self._dia_total
 
     def permitir(self, chave: str, limite: int, agora: float) -> float:
         """0 quando pode seguir; senao, quantos segundos faltam para liberar."""
@@ -90,6 +117,13 @@ class StoreRedis:
     def __init__(self, cliente):
         self._cliente = cliente
 
+    def reservar_dia(self, chave: str, agora: float) -> int:
+        dia = _dia_utc(agora)
+        total = int(self._cliente.incr(f"{chave}:dia:{dia}") or 0)
+        if total == 1:
+            self._cliente.expire(f"{chave}:dia:{dia}", 90000)
+        return total
+
     def permitir(self, chave: str, limite: int, agora: float) -> float:
         marca = f"{agora:.6f}-{uuid.uuid4().hex[:8]}"
         espera = self._cliente.eval(
@@ -129,6 +163,10 @@ class Limitador:
         self._chave = chave
         self._dormir = dormir or time.sleep
         self._relogio = relogio or time.time
+
+    def reservar_dia(self) -> int:
+        """Reserva uma requisicao no teto diario e devolve o total de hoje."""
+        return self._store.reservar_dia(self._chave, self._relogio())
 
     def aguardar(self) -> None:
         """Bloqueia ate haver vaga na janela; nunca dorme mais de 5 s de uma vez."""
@@ -182,6 +220,11 @@ def obter() -> Limitador:
 
 def aguardar_tinyfish() -> None:
     obter().aguardar()
+
+
+def reservar_dia_tinyfish() -> int:
+    """Conta uma busca no teto diario; quem chama compara com `limite_por_dia`."""
+    return obter().reservar_dia()
 
 
 def estatisticas() -> dict:

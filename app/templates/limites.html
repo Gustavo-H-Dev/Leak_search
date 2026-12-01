@@ -111,6 +111,23 @@
       </div>
 
       {% if tinyfish %}
+        {% set usadas_dia = tinyfish.total|int %}
+        {% set teto_dia = limite_dia|int %}
+        {% set restantes_dia = [teto_dia - usadas_dia, 0]|max %}
+        <p class="account-usage-summary">
+          Hoje (UTC): <strong>{{ "{:,}".format(usadas_dia) }}</strong> de
+          <strong>{{ "{:,}".format(teto_dia) }}</strong> buscas do limite diário.
+          {% if restantes_dia %}
+          Restam <strong>{{ "{:,}".format(restantes_dia) }}</strong>.
+          {% else %}
+          Limite do dia atingido; o contador reseta às 00:00 UTC e o app para de
+          chamar o TinyFish até lá.
+          {% endif %}
+        </p>
+        <progress class="usage-progress"
+          value="{{ [usadas_dia, teto_dia]|min }}"
+          max="{{ [teto_dia, 1]|max }}"
+          aria-label="Buscas do dia no TinyFish"></progress>
         {% if tinyfish.registros %}
         <h3 class="ds-card__titulo mt-4">Últimos registros</h3>
         <div class="overflow-x-auto">
@@ -175,7 +192,9 @@
       </div>
       <p class="account-usage-note">
         O TinyFish é gratuito até 12.000 buscas por dia e o limite reseta às
-        00:00 UTC; acima disso é preciso saldo na carteira.
+        00:00 UTC; acima disso é preciso saldo na carteira. O teto do app
+        (<code>TINYFISH_REQUISICOES_POR_DIA</code>, padrão 12.000) é compartilhado
+        por web, worker e agendador e vale antes de cada chamada.
       </p>
     {% endif %}
   </section>

@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import httpx
 
-from app.core import tinyfish
+from app.core import limite_taxa, tinyfish
 
 
 def _resposta(status, payload=None, headers=None):
@@ -99,6 +99,46 @@ class TinyFishTest(unittest.TestCase):
             with self.assertRaises(tinyfish.TinyFishNaoConfigurada):
                 tinyfish.obter_uso()
         get.assert_not_called()
+
+    def test_limite_diario_bloqueia_antes_de_chamar_a_api(self):
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "TINYFISH_API_KEY": "segredo",
+                    "TINYFISH_REQUISICOES_POR_DIA": "2",
+                },
+            ),
+            patch(
+                "app.core.tinyfish.httpx.get",
+                return_value=_resposta(200, {"results": []}),
+            ) as get,
+        ):
+            limite_taxa.configurar(
+                limite_taxa.Limitador(limite_taxa.StoreMemoria())
+            )
+            try:
+                tinyfish.pesquisar("ana")
+                tinyfish.pesquisar("bia")
+                with self.assertRaises(tinyfish.TinyFishLimiteDiario) as erro:
+                    tinyfish.pesquisar("carla")
+            finally:
+                limite_taxa.configurar(None)
+
+        self.assertEqual(get.call_count, 2)
+        self.assertIn("limite diário de 2 buscas", str(erro.exception))
+        self.assertIn("00:00 UTC", str(erro.exception))
+
+    def test_contador_do_dia_volta_a_zero_na_virada_utc(self):
+        agora = {"valor": 0.0}
+        limitador = limite_taxa.Limitador(
+            limite_taxa.StoreMemoria(), relogio=lambda: agora["valor"]
+        )
+        self.assertEqual(
+            [limitador.reservar_dia() for _ in range(2)], [1, 2]
+        )
+        agora["valor"] += 86400
+        self.assertEqual(limitador.reservar_dia(), 1)
 
     def test_402_explica_falta_de_creditos(self):
         with (

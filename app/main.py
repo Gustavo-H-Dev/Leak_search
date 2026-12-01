@@ -2819,6 +2819,7 @@ def _contexto_limites(
             "tinyfish_erro": tinyfish_erro,
             "limitador": limite_taxa.estatisticas(),
             "limite_minuto": limite_taxa.limite_por_minuto(),
+            "limite_dia": limite_taxa.limite_por_dia(),
         },
     )
 

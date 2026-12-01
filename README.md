@@ -608,6 +608,9 @@ apontando para o mesmo banco e o mesmo Redis.
 - `TINYFISH_REQUISICOES_POR_MINUTO` (padrão 30) — teto **global** de consultas
   ao TinyFish, compartilhado por todas as criadoras. A janela deslizante fica
   no Redis, então continua valendo com web, worker e scheduler separados.
+- `TINYFISH_REQUISICOES_POR_DIA` (padrão 12000) — teto **diário** (UTC) de
+  buscas ao TinyFish, também global: ao atingir o número, o app para de chamar
+  a API até a virada do dia, em vez de descobrir o esgotamento pelo HTTP 402.
 - `BUSCAS_POR_DIA_LIMITE` (padrão 4) — limite diário por criadora.
   `app_settings.buscas_por_dia_limite` sobrescreve sem reiniciar.
 - `AGENDAMENTO_INTERVALO_SEGUNDOS` (padrão 30) — de quanto em quanto tempo o

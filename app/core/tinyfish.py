@@ -27,6 +27,17 @@ class TinyFishSemCreditos(ErroTinyFish):
     pass
 
 
+class TinyFishLimiteDiario(ErroTinyFish):
+    """O teto diario do app foi atingido antes de chamar a API."""
+
+
+def _mensagem_limite_diario(limite: int) -> str:
+    return (
+        f"O limite diário de {limite:,} buscas do TinyFish foi atingido; "
+        "o contador reseta às 00:00 UTC."
+    ).replace(",", ".")
+
+
 def _limite_por_minuto() -> int:
     return limite_taxa.limite_por_minuto()
 
@@ -127,6 +138,9 @@ def pesquisar(query: str) -> dict:
 
     ultima_falha = ""
     for tentativa in range(TENTATIVAS):
+        limite_dia = limite_taxa.limite_por_dia()
+        if limite_taxa.reservar_dia_tinyfish() > limite_dia:
+            raise TinyFishLimiteDiario(_mensagem_limite_diario(limite_dia))
         _aguardar_janela()
         try:
             resposta = httpx.get(

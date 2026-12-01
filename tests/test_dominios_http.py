@@ -295,3 +295,35 @@ def test_seed_no_boot_e_idempotente(ambiente):
     assert registro["status"] == "aprovado"
     assert registro["tipo"] == "agregador_vazamento"
     assert registro["origem"] == "revisao"
+
+
+def test_rejeitado_mostra_aprovar_e_pode_ser_reaberto(ambiente):
+    dominio = _dominio("reabrir")
+    _sugerir(dominio, 70)
+
+    cliente = TestClient(app)
+    _entrar(cliente, "admin_http")
+    assert (
+        _post(cliente, f"/dominios/{dominio}/status", {"acao": "rejeitar"})
+        .status_code
+        == 303
+    )
+    assert db.obter_dominio_suspeito(dominio)["status"] == "rejeitado"
+
+    corpo = cliente.get("/dominios?status=rejeitado").text
+    assert f"<h2>{dominio}</h2>" in corpo
+    card = corpo.split(f"<h2>{dominio}</h2>", 1)[1].split("</article>", 1)[0]
+    assert 'value="aprovar"' in card
+    # Repetir a rejeicao nao muda nada, entao o botao nao aparece.
+    assert 'value="rejeitar"' not in card
+
+    resposta = _post(
+        cliente,
+        f"/dominios/{dominio}/status",
+        {"acao": "aprovar", "tipo": "agregador_vazamento"},
+    )
+    assert resposta.status_code == 303
+    registro = db.obter_dominio_suspeito(dominio)
+    assert registro["status"] == "aprovado"
+    assert registro["tipo"] == "agregador_vazamento"
+    assert registro["origem"] == "revisao"

@@ -979,3 +979,22 @@ de cor por `prefers-color-scheme`. Os três entram como exceção justificada em
 templates como `produto`: título, cabeçalho, rodapé da landing e avisos de saída
 para sites externos. Trocar o nome é trocar a variável, sem tocar em template,
 rota ou código.
+
+### D96 — Domínio rejeitado volta a mostrar a decisão
+
+Rejeitar tirava os controles do card em `/dominios`: um clique errado (ou um
+site que mudou de dono) ficava sem conserto pela tela. O card `rejeitado` agora
+mostra o formulário **Aprovar** com o tipo, igual a observado e sugerido, e o
+botão **Rejeitar** some porque repetir a decisão não muda nada. O POST já
+aceitava a transição; `hosts_para_consulta` e a pontuação releem o banco a cada
+busca, então reverter a rejeição vale na hora, sem reiniciar.
+
+### D97 — Teto diário do TinyFish dentro do app
+
+O plano gratuito do TinyFish são 12.000 buscas por dia (UTC) e o app só
+descobria o fim pelo HTTP 402. `limite_taxa.limite_por_dia()` lê
+`TINYFISH_REQUISICOES_POR_DIA` (padrão 12000) e `reservar_dia_tinyfish()` conta
+cada chamada num contador por dia no mesmo store do limite de 30/min (Redis
+quando existe, memória senão). `tinyfish.pesquisar` reserva antes de pedir e
+levanta `TinyFishLimiteDiario` ao passar do teto, com a hora do reset;
+`/limites` mostra usadas, teto e quanto resta.
