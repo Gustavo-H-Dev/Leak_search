@@ -9,6 +9,9 @@ Excecoes justificadas (documentadas em EXCECOES):
 - base.html: `<meta name="theme-color">` precisa de um valor literal porque meta
   tags nao aceitam var(); a fase do tema claro troca esse valor por tema.
 
+Os SVGs da marca sao gerados por `scripts/gerar_marca.py`, que le os tokens:
+eles sao artefatos e ficam em ARQUIVOS_GERADOS, conferidos pelo proprio script.
+
 Uso: python -m scripts.verificar_cores [--listar]
 Sai com codigo 1 quando encontra cor fora dos tokens.
 """
@@ -22,8 +25,15 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent.parent
 TOKENS = "app/static/css/tema.css"
 
-PASTAS = ("app/templates", "app/static/css", "app/static/js")
-EXTENSOES = {".html", ".css", ".js"}
+PASTAS = ("app/templates", "app/static/css", "app/static/js", "app/static/img")
+EXTENSOES = {".html", ".css", ".js", ".svg"}
+
+# Gerados a partir de tema.css: a cor literal aqui e o resultado do token.
+ARQUIVOS_GERADOS = {
+    "app/static/img/escudo-claro.svg": "gerado por scripts/gerar_marca.py",
+    "app/static/img/escudo-escuro.svg": "gerado por scripts/gerar_marca.py",
+    "app/static/img/favicon.svg": "gerado por scripts/gerar_marca.py",
+}
 
 # Cor numerica: hex, rgb()/rgba()/hsl() com numeros (nao `rgb(var(--x) / 10%)`).
 COR_SIMBOLICA = re.compile(
@@ -64,7 +74,7 @@ def _arquivos() -> list[Path]:
 
 def _violacoes(arquivo: Path) -> list[str]:
     relativo = arquivo.relative_to(RAIZ).as_posix()
-    if relativo == TOKENS:
+    if relativo == TOKENS or relativo in ARQUIVOS_GERADOS:
         return []
     permitido, _ = EXCECOES.get(relativo, ("", ""))
     problemas: list[str] = []
@@ -105,6 +115,9 @@ def main(argv: list[str] | None = None) -> int:
         print("Excecoes permitidas:")
         for arquivo, (trecho, motivo) in EXCECOES.items():
             print(f" - {arquivo}: `{trecho}` — {motivo}")
+        print("Arquivos gerados a partir dos tokens:")
+        for arquivo, motivo in ARQUIVOS_GERADOS.items():
+            print(f" - {arquivo}: {motivo}")
     return 0
 
 

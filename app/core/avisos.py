@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 
 from app import db
-from app.core import pontuacao
+from app.core import paleta, pontuacao
 
 logger = logging.getLogger(__name__)
 TIPOS = {
@@ -90,26 +90,51 @@ def _texto_base(nome, total, top, link, periodo) -> str:
     )
 
 
-def _html_base(nome, total, top, link, periodo) -> str:
-    itens = "".join(
-        "<li><strong>{}</strong> — {}</li>".format(
-            html.escape(item["dominio"] or ""), html.escape(_titulo_curto(item["title"]))
-        )
-        for item in top
-    ) or "<li>nenhum</li>"
+def _html_documento(conteudo: str, titulo: str) -> str:
+    """Envelope do e-mail: sempre no tema claro, com estilo inline.
+
+    Cliente de e-mail não lê `var()` nem a folha do produto, então as cores
+    vêm de `app.core.paleta` (que lê a fonte única, tema.css). O `color-scheme`
+    fixa o claro mesmo para quem usa o modo escuro no sistema ou no cliente.
+    """
+    fundo = paleta.cor("claro", "bg")
+    cartao = paleta.cor("claro", "surface")
+    texto = paleta.cor("claro", "text")
+    suave = paleta.cor("claro", "text-muted")
+    borda = paleta.cor("claro", "border")
     return f"""<!doctype html>
-<html lang="pt-br"><body style="font-family:Arial,sans-serif;color:#1a1a1a">
-<p>Olá, {html.escape(nome)}.</p>
-<p><strong>{total} novo(s) resultado(s)</strong> {html.escape(periodo)} para revisar.</p>
-<p>Os 3 de maior nota (só site e título):</p>
-<ul>{itens}</ul>
-<p><a href="{html.escape(link)}">Abrir a fila de revisão</a></p>
-<p style="color:#555;font-size:12px">
+<html lang="pt-br"><head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>{html.escape(titulo)}</title>
+</head>
+<body bgcolor="{fundo}" style="margin:0;padding:24px;background:{fundo};color:{texto};font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55">
+<div style="max-width:560px;margin:0 auto;background:{cartao};border:1px solid {borda};border-radius:12px;padding:24px">
+{conteudo}
+<p style="margin:18px 0 0;color:{suave};font-size:12px;line-height:1.5">
 O link pede login e não carrega dados na URL. Nenhum trecho, imagem ou
 endereço do site vai neste e-mail. Você recebe este aviso porque ativou as
 notificações em Configurações; dá para desligar a qualquer momento.
 </p>
+</div>
 </body></html>"""
+
+
+def _html_base(nome, total, top, link, periodo) -> str:
+    link_cor = paleta.cor("claro", "primary-soft")
+    itens = "".join(
+        '<li style="margin:0 0 4px"><strong>{}</strong> — {}</li>'.format(
+            html.escape(item["dominio"] or ""), html.escape(_titulo_curto(item["title"]))
+        )
+        for item in top
+    ) or "<li>nenhum</li>"
+    conteudo = f"""<p style="margin:0 0 12px">Olá, {html.escape(nome)}.</p>
+<p style="margin:0 0 12px"><strong>{total} novo(s) resultado(s)</strong> {html.escape(periodo)} para revisar.</p>
+<p style="margin:0 0 12px">Os 3 de maior nota (só site e título):</p>
+<ul style="margin:0 0 12px;padding-left:20px">{itens}</ul>
+<p style="margin:0"><a style="color:{link_cor};font-weight:600" href="{html.escape(link)}">Abrir a fila de revisão</a></p>"""
+    return _html_documento(conteudo, f"{total} novo(s) resultado(s) para revisar")
 
 
 def montar_email_novos(usuario, total, top):
@@ -162,18 +187,15 @@ def montar_email_reuploads(usuario, itens):
         )
         for item in itens[:5]
     ) or "<li>nenhum</li>"
-    corpo_html = f"""<!doctype html>
-<html lang="pt-br"><body style="font-family:Arial,sans-serif;color:#1a1a1a">
-<p>Olá, {html.escape(nome)}.</p>
-<p><strong>{total} possível(is) reupload(s)</strong> de conteúdo removido para revisar.</p>
-<p>Só site e título, sem trecho nem imagem:</p>
-<ul>{itens_html}</ul>
-<p><a href="{html.escape(link)}">Abrir a revisão</a></p>
-<p style="color:#555;font-size:12px">
-O aviso leva apenas domínio, título e a contagem de possíveis reuploads.
-Nenhum trecho, imagem ou endereço do site vai neste e-mail.
-</p>
-</body></html>"""
+    link_cor = paleta.cor("claro", "primary-soft")
+    conteudo = f"""<p style="margin:0 0 12px">Olá, {html.escape(nome)}.</p>
+<p style="margin:0 0 12px"><strong>{total} possível(is) reupload(s)</strong> de conteúdo removido para revisar.</p>
+<p style="margin:0 0 12px">Só site e título, sem trecho nem imagem:</p>
+<ul style="margin:0 0 12px;padding-left:20px">{itens_html}</ul>
+<p style="margin:0"><a style="color:{link_cor};font-weight:600" href="{html.escape(link)}">Abrir a revisão</a></p>"""
+    corpo_html = _html_documento(
+        conteudo, f"{total} possível(is) reupload(s) de conteúdo removido"
+    )
     return assunto, texto, corpo_html
 
 

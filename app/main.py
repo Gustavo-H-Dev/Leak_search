@@ -49,6 +49,7 @@ from app.core import (
     perfil_publico,
     perfis_monitorados as perfis_core,
     pontuacao,
+    produto,
     provedores_busca,
     remocao as remocao_core,
     representacao as representacao_core,
@@ -99,7 +100,7 @@ def _remover_criadoras_antigas():
 
 _remover_criadoras_antigas()
 
-app = FastAPI(title="Monitoramento de Vazamentos")
+app = FastAPI(title=f"{produto.nome()} de Vazamentos")
 session_secret = db.obter_segredo_sessao()
 app.add_middleware(AutenticacaoMiddleware)
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() in {"1", "true", "yes"}
@@ -128,6 +129,8 @@ def _contexto_template(request: Request):
         "tema_cores_auto": tema_core.COR_DO_TEMA_AUTO,
         "tema_opcoes": tema_core.TEMAS,
         "tema_rotulos": tema_core.ROTULOS,
+        "favicon": tema_core.arquivo_favicon(tema),
+        "produto": produto.nome(),
         "caminho_atual": request.url.path,
     }
 
@@ -919,7 +922,7 @@ def home(request: Request):
                 "limiar": limiar,
             },
         )
-    contexto = {"titulo": "Monitoramento de Vazamentos"}
+    contexto = {"titulo": f"{produto.nome()} de Vazamentos"}
     if usuario and usuario["role"] == "admin":
         contexto["pendencias"] = _pendencias_de_operacao()
     return templates.TemplateResponse(request, "home.html", contexto)

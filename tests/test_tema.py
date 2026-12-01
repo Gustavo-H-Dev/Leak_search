@@ -6,6 +6,7 @@ alternador tem os tres rotulos e o escuro continua sendo a identidade antiga.
 """
 
 import re
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -188,3 +189,84 @@ def test_contraste_passa_nos_dois_temas():
     from scripts import contraste
 
     assert contraste.main([]) == 0
+
+
+def test_warning_rgb_acompanha_o_tom_do_aviso():
+    from scripts.contraste import paletas
+
+    # O aviso escureceu para passar no contraste; o rgb() com alfa segue o tom.
+    claro = paletas()["claro"]
+    assert claro["warning"] == "#9a6208"
+    assert claro["warning-rgb"] == "154 98 8"
+
+
+def test_impressao_sai_no_claro_mesmo_com_tema_escuro():
+    css = Path("app/static/css/tema.css").read_text(encoding="utf-8")
+    tela = css.index("@media screen {")
+    impressao = css.index("@media print {")
+    # Os dois temas escuros (escuro e automatico) so existem na tela...
+    assert tela < css.index('[data-tema="escuro"] {') < impressao
+    assert tela < css.index('[data-tema="auto"]', tela) < impressao
+    # ...entao no papel a pagina herda o claro de :root e fixa o esquema.
+    papel = css[impressao:]
+    assert "color-scheme: light;" in papel
+    assert "background: var(--bg);" in papel
+    assert "color: var(--text);" in papel
+
+
+def test_marca_em_arquivo_nas_duas_versoes():
+    from app.core import paleta
+
+    pasta = Path("app/static/img")
+    for nome in ("escudo-claro.svg", "escudo-escuro.svg", "favicon.svg"):
+        assert (pasta / nome).exists(), nome
+    # Os arquivos sao gerados dos tokens, nao pintados a mao.
+    assert paleta.cor("claro", "primary") in (pasta / "escudo-claro.svg").read_text()
+    assert paleta.cor("escuro", "primary") in (pasta / "escudo-escuro.svg").read_text()
+    assert "prefers-color-scheme: dark" in (pasta / "favicon.svg").read_text()
+
+
+def test_favicon_acompanha_o_tema():
+    cliente = TestClient(app)
+    assert 'href="/static/img/escudo-claro.svg"' in cliente.get("/login").text
+    cliente.cookies.set("tema", "escuro")
+    assert 'href="/static/img/escudo-escuro.svg"' in cliente.get("/login").text
+    cliente.cookies.set("tema", "auto")
+    assert 'href="/static/img/favicon.svg"' in cliente.get("/login").text
+
+
+def test_email_sai_sempre_no_claro():
+    from app.core import avisos, paleta
+
+    assunto, texto, html_email = avisos.montar_email_novos(
+        {"public_name": "Ana", "username": "ana_tema"},
+        2,
+        [{"dominio": "exemplo.com", "title": "Um titulo"}],
+    )
+    assert assunto and texto and "exemplo.com" in texto
+    assert '<meta name="color-scheme" content="light">' in html_email
+    for token in ("surface", "text", "text-muted", "primary-soft"):
+        assert paleta.cor("claro", token) in html_email, token
+    # Nenhum tom do escuro e nenhum cinza escrito a mao.
+    assert paleta.cor("escuro", "surface") not in html_email
+    assert "#1a1a1a" not in html_email
+
+
+def test_pdf_sai_sempre_no_claro():
+    from app.core import paleta, pdf_simples
+
+    dados = pdf_simples.gerar_pdf(
+        paleta.bruto("claro", "text"), pdf_simples.subtitulo_padrao(), ["uma linha"]
+    )
+    assert dados.startswith(b"%PDF-1.4")
+    vermelho, verde, azul = paleta.rgb("claro", "text")
+    assert f"{vermelho / 255:.3f} {verde / 255:.3f} {azul / 255:.3f} rg".encode() in dados
+
+
+def test_nome_do_produto_vem_da_configuracao(monkeypatch):
+    monkeypatch.setenv("APP_NOME", "Guarda Exemplo")
+    html = TestClient(app).get("/login").text
+    assert 'aria-label="Guarda Exemplo, página inicial"' in html
+    assert '<span class="hidden sm:inline">Guarda Exemplo</span>' in html
+    # Sem a variavel o nome volta ao padrao; com ela, o padrao nao aparece.
+    assert '<span class="hidden sm:inline">Monitoramento</span>' not in html

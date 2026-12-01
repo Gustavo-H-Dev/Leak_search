@@ -942,3 +942,40 @@ alteração aceita é a anonimização do vínculo do ator na exclusão de conta
 ação, data e alvo permanecem. `purgar_auditoria` passou a limpar só tentativas
 de login. A retenção de 12 meses vale para o contrato: antes de apagar o PDF, o
 app exporta os metadados para `CONTRATOS_DIR/exportacoes` e registra o evento.
+
+### D91 — E-mail e PDF sempre no tema claro
+
+Cliente de e-mail não lê `var()` nem a folha do produto, e papel é branco. As
+mensagens em HTML e o PDF usam `app/core/paleta.py`, que lê `tema.css` e resolve
+os tokens do tema claro em `#rrggbb`; o HTML também declara
+`color-scheme: light`, para o cliente não inverter as cores. Nenhum hex é
+escrito em `avisos.py` ou `pdf_simples.py` — quem muda um tom muda só o tokens.
+
+### D92 — Impressão sempre no claro
+
+Os blocos de tema escuro ficaram dentro de `@media screen`, então a impressão
+— inclusive o "Salvar como PDF" do navegador — herda o `:root` claro sem repetir
+paleta. `@media print` só fixa `color-scheme: light` e pinta `html`/`body` com
+os tokens de fundo e texto. Na tela nada muda.
+
+### D93 — `--warning-rgb` acompanha o tom do aviso
+
+O aviso claro passou de `#d98a1f` para `#9a6208` para passar no contraste, mas a
+tripla `--warning-rgb` continuava no tom antigo e deixava fundo e borda do badge
+em outra cor. Agora é `154 98 8`, a mesma cor do `--warning`.
+
+### D94 — Favicon e escudo em arquivo, gerados dos tokens
+
+`scripts/gerar_marca.py` escreve `escudo-claro.svg`, `escudo-escuro.svg` e
+`favicon.svg` a partir de `paleta.py`, então a marca não inventa cor: um tom
+novo no `tema.css` chega nela ao rodar o script. O `<link rel="icon">` aponta
+para a versão do tema carregado; no automático vale o arquivo único, que troca
+de cor por `prefers-color-scheme`. Os três entram como exceção justificada em
+`scripts/verificar_cores.py`, porque são artefatos.
+
+### D95 — Nome do produto por `APP_NOME`
+
+`app/core/produto.py` lê `APP_NOME` (padrão `Monitoramento`) e o valor chega aos
+templates como `produto`: título, cabeçalho, rodapé da landing e avisos de saída
+para sites externos. Trocar o nome é trocar a variável, sem tocar em template,
+rota ou código.

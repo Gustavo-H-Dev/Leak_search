@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" role="img">
+  <title>Escudo do produto</title>
+  <style>
+    .escudo { fill: #c2255c; }
+    .confirma { stroke: #ffffff; }
+    @media (prefers-color-scheme: dark) {
+      .escudo { fill: #f078ad; }
+      .confirma { stroke: #21131a; }
+    }
+  </style>
+  <path class="escudo" d="M12 3l7 3v5.5c0 4.3-2.9 7.8-7 9.5-4.1-1.7-7-5.2-7-9.5V6z"/>
+  <path class="confirma" d="M9.5 12l1.8 1.8 3.4-3.6" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

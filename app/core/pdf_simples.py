@@ -2,15 +2,24 @@
 
 Gera um A4 com Helvetica, quebra de linha por largura aproximada e varias
 paginas. So texto: nada de imagem, link ou HTML.
+
+Papel e sempre claro: texto escuro sobre branco, com os tons do tema claro
+lidos de `app.core.paleta` (a fonte unica de cor).
 """
 
 from datetime import datetime, timezone
+
+from app.core import paleta
 
 LARGURA_PAGINA = 595  # A4 em pontos
 ALTURA_PAGINA = 842
 MARGEM = 48
 LINHA = 14
 MAX_CARACTERES = 92
+
+# Cor de cada tipo de linha no tema claro (papel branco).
+COR_DA_LINHA = {"titulo": "primary-soft", "subtitulo": "text-muted", "texto": "text"}
+TAMANHO_DA_LINHA = {"titulo": 16, "subtitulo": 10, "texto": 10}
 
 
 def _escapar(texto) -> str:
@@ -58,21 +67,23 @@ def _paginas(titulo, subtitulo, blocos):
     return paginas or [[]]
 
 
+def _rg(token: str) -> str:
+    """Cor de preenchimento do PDF, em 0..1 como o operador `rg` pede."""
+    vermelho, verde, azul = paleta.rgb("claro", token)
+    return f"{vermelho / 255:.3f} {verde / 255:.3f} {azul / 255:.3f} rg"
+
+
 def _stream(pagina):
-    partes = ["BT", f"/F1 10 Tf", f"{MARGEM} {ALTURA_PAGINA - MARGEM} Td"]
-    primeira = True
+    partes = []
+    altura = ALTURA_PAGINA - MARGEM
     for tipo, texto in pagina:
-        if tipo == "titulo":
-            partes.append("/F1 16 Tf")
-        elif tipo == "subtitulo":
-            partes.append("/F1 10 Tf")
-        else:
-            partes.append("/F1 10 Tf")
-        if not primeira:
-            partes.append(f"0 -{LINHA} Td")
+        partes.append(_rg(COR_DA_LINHA.get(tipo, "text")))
+        partes.append("BT")
+        partes.append(f"/F1 {TAMANHO_DA_LINHA.get(tipo, 10)} Tf")
+        partes.append(f"{MARGEM} {altura} Td")
         partes.append(f"({_escapar(texto)}) Tj")
-        primeira = False
-    partes.append("ET")
+        partes.append("ET")
+        altura -= LINHA
     return "\n".join(partes)
 
 

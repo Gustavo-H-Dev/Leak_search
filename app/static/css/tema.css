@@ -63,7 +63,7 @@
 
   /* Aviso */
   --warning: #9a6208;
-  --warning-rgb: 217 138 31;
+  --warning-rgb: 154 98 8;
   --warning-bg: #fdf0d8;
   --warning-border: #ebcb93;
   --warning-text: #8a5a00;
@@ -101,90 +101,13 @@
   --focus-ring: #1e2a47;
 }
 
-[data-tema="escuro"] {
-  color-scheme: dark;
+/* Os temas escuros valem so na tela: no papel (impressao, "Salvar como
+   PDF") a pagina sai no claro, para economizar tinta e ler melhor. */
+@media screen {
+  [data-tema="escuro"] {
+    color-scheme: dark;
 
-  /* Superficies */
-  --bg: #111014;
-  --bg-rgb: 17 16 20;
-  --surface: #19171d;
-  --surface-2: #201d24;
-  --surface-inset: #151319;
-  --surface-panel: #211d25;
-  --surface-deep: #17151a;
-  --surface-scan: #17151b;
-  --surface-hover: #1d1920;
-  --skeleton-mid: #2a252f;
-
-  /* Texto */
-  --text: #f5f0f5;
-  --text-body: #ded7e0;
-  --text-muted: #b3aab6;
-  --text-muted-legado: #aaa1ad;
-  --text-icon: #827984;
-
-  /* Bordas */
-  --border: #302b34;
-  --border-rgb: 48 43 52;
-  --border-strong: #463f4c;
-  --border-strong-hover: #51434e;
-  --border-panel: #38303a;
-  --border-inset: #39333e;
-
-  /* Marca */
-  --primary: #f078ad;
-  --primary-rgb: 240 120 173;
-  --primary-soft: #ffacd0;
-  --primary-soft-rgb: 255 172 208;
-  --primary-contrast: #21131a;
-  --accent-soft: rgb(var(--primary-rgb) / 10%);
-
-  /* Sucesso */
-  --success: #6fd79b;
-  --success-rgb: 111 215 155;
-  --success-bg: #192a21;
-  --success-border: #3d6652;
-  --success-border-strong: #456b55;
-  --success-text: #a9e3be;
-  --success-text-strong: #b7e8c5;
-
-  /* Aviso */
-  --warning: #f0b45a;
-  --warning-rgb: 240 180 90;
-  --warning-bg: #2e281b;
-  --warning-border: #765d34;
-  --warning-text: #f0d7a4;
-
-  /* Perigo */
-  --danger: #ff8fab;
-  --danger-rgb: 255 143 171;
-  --danger-bg: #422331;
-  --danger-bg-deep: #321b25;
-  --danger-bg-hover: #5a2c40;
-  --danger-border: #754052;
-  --danger-border-strong: #a74b70;
-  --danger-border-deep: #6c364a;
-  --danger-text: #ffd9e8;
-  --danger-text-strong: #ffb4c8;
-
-  /* Sobreposicoes, brilhos e sombras */
-  --overlay-rgb: 255 255 255;
-  --shadow-rgb: 0 0 0;
-  --glow-rgb: 148 49 97;
-  --scan-glow-rgb: 165 64 111;
-  --shadow: 0 18px 40px rgb(var(--shadow-rgb) / 35%);
-
-  /* Foco */
-  --focus-ring: var(--primary-soft);
-}
-
-/* Automatico: quem decide e o sistema operacional. */
-[data-tema="auto"] {
-  color-scheme: light dark;
-}
-
-@media (prefers-color-scheme: dark) {
-  [data-tema="auto"] {
+    /* Superficies */
     --bg: #111014;
     --bg-rgb: 17 16 20;
     --surface: #19171d;
@@ -196,12 +119,14 @@
     --surface-hover: #1d1920;
     --skeleton-mid: #2a252f;
 
+    /* Texto */
     --text: #f5f0f5;
     --text-body: #ded7e0;
     --text-muted: #b3aab6;
     --text-muted-legado: #aaa1ad;
     --text-icon: #827984;
 
+    /* Bordas */
     --border: #302b34;
     --border-rgb: 48 43 52;
     --border-strong: #463f4c;
@@ -209,6 +134,7 @@
     --border-panel: #38303a;
     --border-inset: #39333e;
 
+    /* Marca */
     --primary: #f078ad;
     --primary-rgb: 240 120 173;
     --primary-soft: #ffacd0;
@@ -216,6 +142,7 @@
     --primary-contrast: #21131a;
     --accent-soft: rgb(var(--primary-rgb) / 10%);
 
+    /* Sucesso */
     --success: #6fd79b;
     --success-rgb: 111 215 155;
     --success-bg: #192a21;
@@ -224,12 +151,14 @@
     --success-text: #a9e3be;
     --success-text-strong: #b7e8c5;
 
+    /* Aviso */
     --warning: #f0b45a;
     --warning-rgb: 240 180 90;
     --warning-bg: #2e281b;
     --warning-border: #765d34;
     --warning-text: #f0d7a4;
 
+    /* Perigo */
     --danger: #ff8fab;
     --danger-rgb: 255 143 171;
     --danger-bg: #422331;
@@ -241,12 +170,101 @@
     --danger-text: #ffd9e8;
     --danger-text-strong: #ffb4c8;
 
+    /* Sobreposicoes, brilhos e sombras */
     --overlay-rgb: 255 255 255;
     --shadow-rgb: 0 0 0;
     --glow-rgb: 148 49 97;
     --scan-glow-rgb: 165 64 111;
     --shadow: 0 18px 40px rgb(var(--shadow-rgb) / 35%);
 
+    /* Foco */
     --focus-ring: var(--primary-soft);
+  }
+
+  /* Automatico: quem decide e o sistema operacional. */
+  [data-tema="auto"] {
+    color-scheme: light dark;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    [data-tema="auto"] {
+      --bg: #111014;
+      --bg-rgb: 17 16 20;
+      --surface: #19171d;
+      --surface-2: #201d24;
+      --surface-inset: #151319;
+      --surface-panel: #211d25;
+      --surface-deep: #17151a;
+      --surface-scan: #17151b;
+      --surface-hover: #1d1920;
+      --skeleton-mid: #2a252f;
+
+      --text: #f5f0f5;
+      --text-body: #ded7e0;
+      --text-muted: #b3aab6;
+      --text-muted-legado: #aaa1ad;
+      --text-icon: #827984;
+
+      --border: #302b34;
+      --border-rgb: 48 43 52;
+      --border-strong: #463f4c;
+      --border-strong-hover: #51434e;
+      --border-panel: #38303a;
+      --border-inset: #39333e;
+
+      --primary: #f078ad;
+      --primary-rgb: 240 120 173;
+      --primary-soft: #ffacd0;
+      --primary-soft-rgb: 255 172 208;
+      --primary-contrast: #21131a;
+      --accent-soft: rgb(var(--primary-rgb) / 10%);
+
+      --success: #6fd79b;
+      --success-rgb: 111 215 155;
+      --success-bg: #192a21;
+      --success-border: #3d6652;
+      --success-border-strong: #456b55;
+      --success-text: #a9e3be;
+      --success-text-strong: #b7e8c5;
+
+      --warning: #f0b45a;
+      --warning-rgb: 240 180 90;
+      --warning-bg: #2e281b;
+      --warning-border: #765d34;
+      --warning-text: #f0d7a4;
+
+      --danger: #ff8fab;
+      --danger-rgb: 255 143 171;
+      --danger-bg: #422331;
+      --danger-bg-deep: #321b25;
+      --danger-bg-hover: #5a2c40;
+      --danger-border: #754052;
+      --danger-border-strong: #a74b70;
+      --danger-border-deep: #6c364a;
+      --danger-text: #ffd9e8;
+      --danger-text-strong: #ffb4c8;
+
+      --overlay-rgb: 255 255 255;
+      --shadow-rgb: 0 0 0;
+      --glow-rgb: 148 49 97;
+      --scan-glow-rgb: 165 64 111;
+      --shadow: 0 18px 40px rgb(var(--shadow-rgb) / 35%);
+
+      --focus-ring: var(--primary-soft);
+    }
+  }
+}
+
+/* Impressao sempre no claro: com os blocos escuros presos ao `@media
+   screen`, aqui a pagina ja herda os tokens de `:root`. */
+@media print {
+  html {
+    color-scheme: light;
+  }
+
+  html,
+  body {
+    background: var(--bg);
+    color: var(--text);
   }
 }

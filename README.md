@@ -91,6 +91,17 @@ cp .env.example .env
   recuperação. Para uso somente no computador local, mantenha
   `http://localhost:8000`. Em rede local ou produção, configure o endereço que
   os usuários realmente conseguem acessar.
+- `APP_NOME` define o nome do produto no título das páginas, no cabeçalho, no
+  rodapé da landing e nos avisos de saída para sites externos. Sem a variável,
+  o app usa **Monitoramento**.
+- A marca em arquivo (favicon e as duas versões do escudo) fica em
+  `app/static/img` e é gerada a partir dos tokens de cor com
+  `python -m scripts.gerar_marca`, então um tom novo no `tema.css` se propaga
+  para ela. Na tela, o favicon acompanha o tema escolhido; no automático, ele
+  segue a preferência do sistema.
+- E-mail, PDF e impressão são sempre do tema claro, mesmo com o tema escuro
+  ligado: e-mail e PDF usam `app/core/paleta.py` para converter os tokens em
+  cor literal, e a impressão herda o claro por `@media print`.
 - Em produção, use HTTPS e defina `COOKIE_SECURE=true`.
 
 Por enquanto, `EMAIL_VERIFICATION_REQUIRED=false` deixa o cadastro e o login

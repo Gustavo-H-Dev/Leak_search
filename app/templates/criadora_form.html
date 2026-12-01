@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block titulo %}{{ "Editar" if criadora else "Nova" }} criadora | Monitoramento{% endblock %}
+{% block titulo %}{{ "Editar" if criadora else "Nova" }} criadora | {{ produto }}{% endblock %}
 {% block conteudo %}
 <h1>{{ "Editar" if criadora else "Nova" }} criadora</h1>
 <p>

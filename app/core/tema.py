@@ -31,6 +31,15 @@ ROTULOS = {
     "auto": "Automático",
 }
 
+# Icone da aba por tema, em arquivo: cada tema aponta para a sua versao do
+# escudo (geradas por scripts/gerar_marca.py). No automatico vale um arquivo
+# so, que troca de cor pela preferencia do sistema.
+ARQUIVO_FAVICON = {
+    "claro": "/static/img/escudo-claro.svg",
+    "escuro": "/static/img/escudo-escuro.svg",
+    "auto": "/static/img/favicon.svg",
+}
+
 
 def normalizar(valor) -> str | None:
     """Devolve um tema valido ou None quando o valor nao serve."""
@@ -59,6 +68,10 @@ def resolver(usuario, request=None) -> str:
 
 def cor_do_tema(tema: str) -> str:
     return COR_DO_TEMA.get(normalizar(tema) or PADRAO, COR_DO_TEMA[PADRAO])
+
+
+def arquivo_favicon(tema: str) -> str:
+    return ARQUIVO_FAVICON.get(normalizar(tema) or PADRAO, ARQUIVO_FAVICON[PADRAO])
 
 
 def aplicar_cookie(resposta, tema: str, secure: bool = False) -> None:
