@@ -52,9 +52,10 @@ MODELOS_DE_URL = {
 _ARROBA_VALIDA = re.compile(r"^[a-z0-9](?:[a-z0-9._-]{0,29})[a-z0-9]$")
 
 PASSOS = (
-    (1, "Perfis", "Arrobas monitorados em cada plataforma"),
-    (2, "Variações", "Formas do seu nome que aparecem nos títulos"),
-    (3, "Resumo", "Confira e faça a primeira busca"),
+    (1, "Seu perfil", "Seu Instagram e o nome que você usa"),
+    (2, "Como seu nome aparece", "As formas do seu nome nos títulos"),
+    (3, "Onde você publica", "As páginas que são suas"),
+    (4, "Combinado", "O que fazemos e o que você faz"),
 )
 
 
@@ -161,10 +162,10 @@ def salvar_variantes(criadora_id: int, textos, origem: str = "gerada") -> int:
     return total
 
 
-def salvar_pagina(criadora_id: int, url: str) -> None:
-    """Guarda uma página oficial descoberta sozinha (link da bio)."""
+def salvar_pagina(criadora_id: int, url: str, origem: str = "manual") -> None:
+    """Guarda uma página oficial da própria criadora."""
     normalizada, dominio = normalizar_pagina(url)
-    db.adicionar_pagina_oficial(criadora_id, normalizada, dominio, "bio")
+    db.adicionar_pagina_oficial(criadora_id, normalizada, dominio, origem)
 
 
 def variantes_para_pontuar(criadora_id: int) -> list[str]:
@@ -180,20 +181,29 @@ def paginas_para_ignorar(criadora_id: int) -> list[str]:
 
 
 def estado(criadora_id: int) -> dict:
-    """Progresso do onboarding derivado dos dados salvos (retomavel)."""
+    """Progresso do onboarding: dados salvos e o passo em que ela parou."""
     perfis = db.listar_perfis_monitorados(criadora_id)
     variantes = db.listar_variantes_nome(criadora_id)
+    paginas = db.listar_paginas_oficiais(criadora_id)
+    usuario = db.obter_usuario_por_id(criadora_id)
+    nome = (dict(usuario).get("public_name") or "").strip() if usuario else ""
+    registro = db.obter_onboarding_estado(criadora_id) or {}
+
     variantes_vistas = bool(
         db.obter_configuracao(_chave_estado("onboarding_variantes_vistas", criadora_id))
     )
-    concluido = db.obter_configuracao(
-        _chave_estado("onboarding_concluido", criadora_id)
+    paginas_vistas = bool(
+        db.obter_configuracao(_chave_estado("onboarding_paginas_vistas", criadora_id))
+    )
+    concluido = bool(registro.get("concluido_em")) or bool(
+        db.obter_configuracao(_chave_estado("onboarding_concluido", criadora_id))
     )
 
     status = {
-        1: bool(perfis),
+        1: bool(perfis) and bool(nome),
         2: bool(variantes) or variantes_vistas,
-        3: bool(concluido),
+        3: bool(paginas) or paginas_vistas,
+        4: concluido,
     }
     passos = [
         {
@@ -204,17 +214,30 @@ def estado(criadora_id: int) -> dict:
         }
         for numero, titulo, descricao in PASSOS
     ]
-    atual = next((numero for numero, pronto in status.items() if not pronto), len(status))
+    try:
+        atual = int(registro.get("passo_atual") or 0)
+    except (TypeError, ValueError):
+        atual = 0
+    if atual not in status or status.get(atual):
+        atual = next((numero for numero, pronto in status.items() if not pronto), 4)
     return {
         "passos": passos,
         "atual": atual,
-        "concluido": bool(concluido),
+        "concluido": concluido,
         "perfis": perfis,
         "variantes": variantes,
+        "paginas": paginas,
     }
 
 
+def salvar_passo(criadora_id: int, passo: int) -> None:
+    """Guarda em que passo ela está para retomar depois."""
+    db.salvar_onboarding_estado(criadora_id, passo_atual=passo)
+
+
 def concluir(criadora_id: int) -> None:
+    db.concluir_onboarding_estado(criadora_id)
+    db.registrar_onboarding_evento(criadora_id, 4, "concluido")
     db.salvar_configuracao(
         _chave_estado("onboarding_concluido", criadora_id),
         datetime.now(timezone.utc).isoformat(),
@@ -226,6 +249,17 @@ def marcar_variantes_vistas(criadora_id: int) -> None:
     db.salvar_configuracao(
         _chave_estado("onboarding_variantes_vistas", criadora_id), "1"
     )
+    db.salvar_onboarding_estado(criadora_id, passo_atual=3)
+    db.registrar_onboarding_evento(criadora_id, 2, "variacoes_vistas")
+
+
+def marcar_paginas_vistas(criadora_id: int) -> None:
+    """Etapa 3: confirmar as páginas ou seguir sem elas."""
+    db.salvar_configuracao(
+        _chave_estado("onboarding_paginas_vistas", criadora_id), "1"
+    )
+    db.salvar_onboarding_estado(criadora_id, passo_atual=4)
+    db.registrar_onboarding_evento(criadora_id, 3, "paginas_vistas")
 
 
 def marcar_onboarding_pendente(criadora_id: int) -> None:

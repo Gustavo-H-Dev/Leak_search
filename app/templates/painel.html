@@ -13,6 +13,8 @@
     </p>
   </header>
 
+  {% if mensagem %}<p class="ds-alerta ds-alerta--sucesso" role="status">{{ mensagem }}</p>{% endif %}
+
   <section aria-label="Contadores da revisão" class="grid grid-cols-2 gap-3">
     <a class="ds-card min-w-0 no-underline" href="/revisao">
       <p class="m-0 text-[2rem] font-bold leading-none text-primaria-clara">{{ contadores.novos }}</p>
@@ -30,9 +32,9 @@
       <p class="m-0 text-[2rem] font-bold leading-none text-texto">{{ contadores.removidos }}</p>
       <p class="ds-card__texto mb-0 mt-2">Removidos</p>
     </a>
-    <a class="ds-card min-w-0 no-underline" href="/revisao#reuploads">
+    <a class="ds-card min-w-0 no-underline" href="/revisao">
       <p class="m-0 text-[2rem] font-bold leading-none text-primaria-clara">{{ possiveis_reuploads }}</p>
-      <p class="ds-card__texto mb-0 mt-2">Possíveis reuploads</p>
+      <p class="ds-card__texto mb-0 mt-2">O mesmo conteúdo voltou</p>
     </a>
   </section>
 
@@ -46,15 +48,15 @@
   </p>
   {% endif %}
 
-  <section class="ds-card" aria-labelledby="varreduras-titulo">
+  <section class="ds-card" aria-labelledby="buscas-titulo">
     <header class="ds-card__cabecalho">
       <div>
-        <h2 class="ds-card__titulo" id="varreduras-titulo">Varreduras</h2>
+        <h2 class="ds-card__titulo" id="buscas-titulo">Buscas</h2>
         <p class="ds-card__texto">
           {% if agendamento.ativo %}
           Agendado: {{ agendamento.resumo }}{% if agendamento.proxima %}, próxima em {{ agendamento.proxima }}{% endif %}.
           {% else %}
-          Sem agendamento ativo — o padrão é semanal.
+          Nenhuma busca marcada ainda. O acompanhamento contínuo é combinado com a equipe.
           {% endif %}
         </p>
       </div>
@@ -62,12 +64,11 @@
     <ul class="ds-lista">
       <li class="ds-lista__item">
         <div>
-          <p class="ds-lista__titulo">Última varredura</p>
+          <p class="ds-lista__titulo">Última busca</p>
           <p class="ds-lista__texto">
             {% if agendamento.ultima %}
             {{ (agendamento.ultima.criada_em|string)[:16]|replace("T", " ") }} UTC ·
-            {{ agendamento.ultima.resumo_json.get("novos", 0) }} novo(s) ·
-            {{ agendamento.ultima.resumo_json.get("consultas", [])|length }} consulta(s)
+            {{ agendamento.ultima.resumo_json.get("novos", 0) }} novo(s)
             {% if agendamento.ultima.erro %}· {{ agendamento.ultima.erro }}{% endif %}
             {% else %}
             Nenhuma execução registrada ainda.

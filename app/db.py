@@ -490,6 +490,21 @@ def iniciar_banco():
             );
             CREATE INDEX IF NOT EXISTS agendamento_busca_proxima
             ON agendamento_busca (ativo, proxima_em);
+            CREATE TABLE IF NOT EXISTS onboarding_estado (
+                criadora_id INTEGER PRIMARY KEY
+                    REFERENCES users(id) ON DELETE CASCADE,
+                passo_atual INTEGER NOT NULL DEFAULT 1,
+                rascunho_json TEXT NOT NULL DEFAULT '{}',
+                concluido_em TEXT,
+                ultima_atividade TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS onboarding_evento (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                criadora_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                passo INTEGER NOT NULL,
+                acao TEXT NOT NULL,
+                momento TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
             CREATE TABLE IF NOT EXISTS atribuicao (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 operador_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -1044,6 +1059,24 @@ def _iniciar_banco_postgresql():
         """
         CREATE INDEX IF NOT EXISTS agendamento_busca_proxima
         ON agendamento_busca (ativo, proxima_em)
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS onboarding_estado (
+            criadora_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            passo_atual INTEGER NOT NULL DEFAULT 1,
+            rascunho_json JSONB NOT NULL DEFAULT '{}',
+            concluido_em TEXT,
+            ultima_atividade TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS onboarding_evento (
+            id BIGSERIAL PRIMARY KEY,
+            criadora_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            passo INTEGER NOT NULL,
+            acao TEXT NOT NULL,
+            momento TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
         """,
         """
         CREATE TABLE IF NOT EXISTS arroba_descoberto (
@@ -7618,3 +7651,81 @@ def marcar_aprovacao_automatica(
             " WHERE id = ?",
             (modo or "", autorizacao_id, autorizacao_versao or "", acao_id),
         )
+
+
+# ------------------------------------------------------- onboarding (fase J1)
+
+def obter_onboarding_estado(criadora_id):
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT criadora_id, passo_atual, rascunho_json, concluido_em,"
+            " ultima_atividade FROM onboarding_estado WHERE criadora_id = ?",
+            (criadora_id,),
+        ).fetchone()
+    return dict(linha) if linha else None
+
+
+def salvar_onboarding_estado(criadora_id, passo_atual=None, rascunho=None):
+    """Passo em que a criadora parou, para retomar de onde estava."""
+    atual = obter_onboarding_estado(criadora_id) or {}
+    try:
+        passo = int(passo_atual if passo_atual is not None else atual.get("passo_atual") or 1)
+    except (TypeError, ValueError):
+        passo = 1
+    if passo < 1 or passo > 4:
+        passo = 1
+    dados = rascunho if rascunho is not None else atual.get("rascunho_json") or "{}"
+    if not isinstance(dados, str):
+        dados = json.dumps(dados, ensure_ascii=False)
+    with conexao() as conn:
+        conn.execute(
+            """
+            INSERT INTO onboarding_estado
+                (criadora_id, passo_atual, rascunho_json, ultima_atividade)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT (criadora_id) DO UPDATE SET
+                passo_atual = excluded.passo_atual,
+                rascunho_json = excluded.rascunho_json,
+                ultima_atividade = excluded.ultima_atividade
+            """,
+            (criadora_id, passo, dados, _agora_utc()),
+        )
+    return passo
+
+
+def concluir_onboarding_estado(criadora_id):
+    agora = _agora_utc()
+    with conexao() as conn:
+        conn.execute(
+            """
+            INSERT INTO onboarding_estado
+                (criadora_id, passo_atual, concluido_em, ultima_atividade)
+            VALUES (?, 4, ?, ?)
+            ON CONFLICT (criadora_id) DO UPDATE SET
+                concluido_em = excluded.concluido_em,
+                ultima_atividade = excluded.ultima_atividade
+            """,
+            (criadora_id, agora, agora),
+        )
+
+
+def registrar_onboarding_evento(criadora_id, passo, acao):
+    """Só a contagem de uso: passo, ação e momento, sem dado pessoal."""
+    with conexao() as conn:
+        conn.execute(
+            "INSERT INTO onboarding_evento (criadora_id, passo, acao)"
+            " VALUES (?, ?, ?)",
+            (criadora_id, int(passo), (acao or "")[:40]),
+        )
+
+
+def contar_onboarding_eventos(criadora_id):
+    with conexao() as conn:
+        return {
+            linha["acao"]: linha["total"]
+            for linha in conn.execute(
+                "SELECT acao, COUNT(*) AS total FROM onboarding_evento"
+                " WHERE criadora_id = ? GROUP BY acao",
+                (criadora_id,),
+            ).fetchall()
+        }

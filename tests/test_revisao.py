@@ -326,7 +326,7 @@ def test_painel_conta_fila_e_varreduras(ambiente):
     assert "Novos para revisar" in painel.text
     assert "No ar" in painel.text
     assert "Revisar 1 novo(s)" in painel.text
-    assert "Última varredura" in painel.text
+    assert "Última busca" in painel.text
 
 
 def test_situacao_da_remocao_muda_no_painel(ambiente):

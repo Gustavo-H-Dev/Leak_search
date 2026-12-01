@@ -104,14 +104,17 @@ def test_cadastro_nao_pede_o_instagram_antes_do_onboarding():
         'id="form-cadastro"',
         'id="register-username"',
         'id="register-email"',
-        'id="register-public-name"',
         'id="register-password"',
-        'id="register-confirm"',
         'id="btn-cadastrar"',
+        'id="mostrar-senha"',
     ):
         assert marcador in pagina.text, marcador
-    # O @ e pedido no passo 1 do onboarding, nao duas vezes.
+    # Nome, @ e confirmacao saem do cadastro: ficam no onboarding.
     for removido in (
+        'id="register-public-name"',
+        'id="register-confirm"',
+        'name="nome_publico"',
+        'name="confirmar_senha"',
         'id="register-handle"',
         'name="arroba"',
         'id="instagram-arroba"',

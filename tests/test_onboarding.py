@@ -64,12 +64,17 @@ def criadora(tmp_path):
             yield SimpleNamespace(cliente=cliente, id=user_id)
 
 
-def test_onboarding_abre_no_passo_1_com_tres_etapas(criadora):
+def test_onboarding_abre_no_passo_1_com_quatro_etapas(criadora):
     pagina = criadora.cliente.get("/onboarding")
     assert pagina.status_code == 200
-    assert "Passo 1 de 3" in pagina.text
+    assert "Passo 1 de 4" in pagina.text
     assert "aria-current=\"step\"" in pagina.text
-    for titulo in ("Perfis", "Variações", "Resumo"):
+    for titulo in (
+        "Seu perfil",
+        "Como seu nome aparece",
+        "Onde você publica",
+        "Combinado",
+    ):
         assert titulo in pagina.text
 
 
@@ -319,6 +324,175 @@ def test_configuracoes_perfis_mostra_e_remove(criadora):
     assert db.listar_perfis_monitorados(criadora.id) == []
 
 
+def test_cadastro_pede_so_usuario_email_e_senha(criadora):
+    pagina = criadora.cliente.get("/cadastro")
+    assert pagina.status_code == 200
+    assert 'name="nome_publico"' not in pagina.text
+    assert 'name="confirmar_senha"' not in pagina.text
+    assert "Mostrar senha" in pagina.text
+
+
+def test_passo_1_salva_o_nome_e_avanca(criadora):
+    token = _csrf(criadora.cliente.get("/onboarding").text)
+    resposta = criadora.cliente.post(
+        "/onboarding/perfis",
+        data={
+            "csrf_token": token,
+            "nome_publico": "Mari Nova",
+            "plataforma": "instagram",
+            "arroba": "marianax",
+        },
+        follow_redirects=False,
+    )
+    assert resposta.status_code == 303
+    assert "passo=2" in resposta.headers["location"]
+    assert db.obter_usuario_por_id(criadora.id)["public_name"] == "Mari Nova"
+
+
+def test_telas_da_criadora_nao_mostram_jargao(criadora):
+    termos = (
+        "provedor",
+        "score",
+        "consulta",
+        "cota",
+        "endpoint",
+        "reupload",
+        "varredura",
+        "rdap",
+        "smtp",
+        "automatico_no_escopo",
+    )
+    for url in ("/", "/onboarding", "/onboarding?passo=3", "/onboarding?passo=4", "/cadastro"):
+        pagina = criadora.cliente.get(url)
+        assert pagina.status_code == 200, url
+        html = pagina.text.lower()
+        for termo in termos:
+            assert termo not in html, f"{termo} apareceu em {url}"
+
+
+def test_onboarding_retoma_no_passo_seguinte(criadora):
+    token = _csrf(criadora.cliente.get("/onboarding").text)
+    criadora.cliente.post(
+        "/onboarding/perfis",
+        data={
+            "csrf_token": token,
+            "nome_publico": "Mari",
+            "plataforma": "instagram",
+            "arroba": "marianax",
+        },
+        follow_redirects=False,
+    )
+    retomada = criadora.cliente.get("/onboarding", follow_redirects=False)
+    assert retomada.status_code == 200
+    assert "Passo 2 de 4" in retomada.text
+
+
+def test_passo_3_guarda_pagina_oficial(criadora):
+    token = _csrf(criadora.cliente.get("/onboarding?passo=3").text)
+    resposta = criadora.cliente.post(
+        "/onboarding/paginas",
+        data={"csrf_token": token, "url": "https://marianax.com"},
+        follow_redirects=False,
+    )
+    assert resposta.status_code == 303
+    paginas = db.listar_paginas_oficiais(criadora.id)
+    assert [pagina["dominio"] for pagina in paginas] == ["marianax.com"]
+
+
+def test_passo_4_tem_um_unico_botao_comecar(criadora):
+    pagina = criadora.cliente.get("/onboarding?passo=4")
+    assert pagina.status_code == 200
+    assert "/onboarding/comecar" in pagina.text
+    assert "Só concluir" not in pagina.text
+    assert "Fazer primeira busca" not in pagina.text
+    assert "Nada é agendado automaticamente" not in pagina.text
+
+
+def test_busca_inicial_roda_uma_vez_com_uma_consulta(criadora):
+    perfis_monitorados.salvar_perfil(criadora.id, "instagram", "marianax")
+    token = _csrf(criadora.cliente.get("/onboarding?passo=4").text)
+    with (
+        patch.dict(os.environ, {"SERPAPI_API_KEY": "chave-teste"}),
+        patch("app.main._executar_busca_provedor") as executar,
+        patch(
+            "app.main.consultas_vazamento.gerar_consultas_busca",
+            return_value=[{"modelo": "M1", "consulta": "marianax"}],
+        ) as gerar,
+    ):
+        resposta = criadora.cliente.post(
+            "/onboarding/comecar",
+            data={"csrf_token": token},
+            follow_redirects=False,
+        )
+        assert resposta.status_code == 303
+        assert resposta.headers["location"].startswith("/?mensagem=")
+        assert gerar.call_args.args[3] == 1
+        assert executar.call_count == 1
+
+        token = _csrf(criadora.cliente.get("/onboarding?passo=4").text)
+        repetida = criadora.cliente.post(
+            "/onboarding/comecar",
+            data={"csrf_token": token},
+            follow_redirects=False,
+        )
+        assert repetida.status_code == 303
+        assert executar.call_count == 1
+
+
+def test_falha_do_provedor_nao_queima_a_busca_inicial(criadora):
+    perfis_monitorados.salvar_perfil(criadora.id, "instagram", "marianax")
+    chave = f"primeira_busca_disparada:{criadora.id}"
+    consulta = [{"modelo": "M1", "consulta": "marianax"}]
+
+    token = _csrf(criadora.cliente.get("/onboarding?passo=4").text)
+    with (
+        patch.dict(os.environ, {"SERPAPI_API_KEY": "chave-teste"}),
+        patch(
+            "app.main.consultas_vazamento.gerar_consultas_busca",
+            return_value=consulta,
+        ),
+        patch(
+            "app.main.fluxo_busca.executar",
+            side_effect=RuntimeError("provedor fora do ar"),
+        ),
+    ):
+        falhou = criadora.cliente.post(
+            "/onboarding/comecar",
+            data={"csrf_token": token},
+            follow_redirects=False,
+        )
+    assert falhou.status_code == 303
+    assert db.obter_configuracao(chave) in (None, "")
+
+    token = _csrf(criadora.cliente.get("/onboarding?passo=4").text)
+    with (
+        patch.dict(os.environ, {"SERPAPI_API_KEY": "chave-teste"}),
+        patch(
+            "app.main.consultas_vazamento.gerar_consultas_busca",
+            return_value=consulta,
+        ),
+        patch("app.main.fluxo_busca.executar", return_value={}),
+    ):
+        tentou_de_novo = criadora.cliente.post(
+            "/onboarding/comecar",
+            data={"csrf_token": token},
+            follow_redirects=False,
+        )
+    assert tentou_de_novo.status_code == 303
+    assert db.obter_configuracao(chave) == "1"
+
+    # Depois de uma execução bem-sucedida, não dispara outra.
+    token = _csrf(criadora.cliente.get("/onboarding?passo=4").text)
+    with patch("app.main._executar_busca_provedor") as executar:
+        terceira = criadora.cliente.post(
+            "/onboarding/comecar",
+            data={"csrf_token": token},
+            follow_redirects=False,
+        )
+    assert terceira.status_code == 303
+    assert not executar.called
+
+
 def test_primeira_busca_sem_provedor_avisa_em_vez_de_quebrar(criadora):
     perfis_monitorados.salvar_perfil(criadora.id, "instagram", "marianax")
     token = _csrf(criadora.cliente.get("/onboarding?passo=3").text)
@@ -329,9 +503,9 @@ def test_primeira_busca_sem_provedor_avisa_em_vez_de_quebrar(criadora):
     )
     assert resposta.status_code == 303
     destino = resposta.headers["location"]
-    assert destino.startswith("/onboarding?passo=3")
+    assert destino.startswith("/onboarding?passo=4")
     assert "erro=" in destino
-    assert "SERPAPI_API_KEY" in destino
+    assert "A%20busca%20ainda%20n%C3%A3o%20est%C3%A1%20dispon%C3%ADvel" in destino
 
 
 def test_usuario_criado_pelo_admin_passa_pelo_onboarding_no_primeiro_acesso(criadora):
@@ -378,7 +552,7 @@ def test_usuario_criado_pelo_admin_passa_pelo_onboarding_no_primeiro_acesso(cria
 
             pagina = novo.get("/onboarding")
             assert pagina.status_code == 200
-            assert "Passo 1 de 3" in pagina.text
+            assert "Passo 1 de 4" in pagina.text
 
             # O aviso de primeiro acesso vale uma vez: depois segue o fluxo normal.
             token = _csrf(novo.get("/").text)

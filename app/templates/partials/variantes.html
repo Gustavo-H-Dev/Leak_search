@@ -11,7 +11,8 @@
       <h2 class="ds-card__titulo" id="variantes-titulo">Variações do nome</h2>
       <p class="ds-card__texto">
         É assim que seu nome costuma aparecer nos títulos: sem o <code>@</code>, sem
-        números no fim, sem letras repetidas. Só as ligadas contam na pontuação.
+        números no fim, sem letras repetidas. Só as ligadas entram na busca. Você
+        pode seguir com as sugestões marcadas.
       </p>
     </div>
     {% if estado.variantes %}{{ badge((estado.variantes|selectattr("ativo")|list|length) ~ " ligadas", "info") }}{% endif %}
@@ -57,6 +58,9 @@
 
     <div class="flex flex-wrap gap-2">
       <button type="submit" class="ds-btn ds-btn--primario">Salvar variações</button>
+      {% if passo == 2 %}
+      <button type="submit" name="seguir" value="1" class="ds-btn ds-btn--secundario">Está ótimo, seguir</button>
+      {% endif %}
     </div>
   </form>
 </section>

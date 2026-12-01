@@ -97,12 +97,12 @@
     <div>
       <span class="lp-badge">Monitoramento de conteúdo vazado</span>
       <h1 class="lp-title" id="lp-titulo">
-        Seu conteúdo vazou.
-        <em>Nós vamos tirar do ar.</em>
+        Você cria.
+        <em>A gente protege.</em>
       </h1>
       <p class="lp-lead">
-        Encontramos os links com o seu nome e os seus perfis, confirmamos o que é seu
-        e conduzimos a remoção — site, CDN, hospedagem e registrador —
+        Encontramos os links com o seu nome e os seus perfis, confirmamos com você
+        o que é seu e conduzimos a remoção —
         <strong>com texto pronto, prazo e histórico.</strong>
       </p>
       <div class="lp-actions">
@@ -126,28 +126,28 @@
       </div>
       <ul class="lp-queue">
         <li class="lp-queue__item">
-          <span class="lp-score">92</span>
+          <span class="lp-queue__marca" aria-hidden="true"></span>
           <div>
-            <p class="lp-queue__titulo">Álbum com 24 arquivos</p>
-            <p class="lp-queue__meta">files-exemplo.net · nome + @ no título</p>
+            <p class="lp-queue__titulo">Um álbum com o seu nome</p>
+            <p class="lp-queue__meta">o seu nome aparece no título</p>
           </div>
-          <span class="ds-badge ds-badge--perigo">Vazamento</span>
+          <span class="ds-badge ds-badge--alerta">É seu?</span>
         </li>
         <li class="lp-queue__item">
-          <span class="lp-score">74</span>
+          <span class="lp-queue__marca" aria-hidden="true"></span>
           <div>
-            <p class="lp-queue__titulo">Vídeo indexado</p>
-            <p class="lp-queue__meta">album-exemplo.org · domínio observado</p>
+            <p class="lp-queue__titulo">Um vídeo que cita você</p>
+            <p class="lp-queue__meta">o seu @ aparece no endereço</p>
           </div>
-          <span class="ds-badge ds-badge--alerta">Revisar</span>
+          <span class="ds-badge ds-badge--alerta">É seu?</span>
         </li>
         <li class="lp-queue__item">
-          <span class="lp-score lp-score--baixo">31</span>
+          <span class="lp-queue__marca" aria-hidden="true"></span>
           <div>
-            <p class="lp-queue__titulo">Página de busca</p>
-            <p class="lp-queue__meta">buscador-exemplo.com · abaixo do corte</p>
+            <p class="lp-queue__titulo">Uma página de busca</p>
+            <p class="lp-queue__meta">pode ser só uma menção</p>
           </div>
-          <span class="ds-badge ds-badge--neutro">Indefinido</span>
+          <span class="ds-badge ds-badge--alerta">É seu?</span>
         </li>
       </ul>
       <div class="lp-queue__acoes" aria-hidden="true">
@@ -171,7 +171,7 @@
       <li class="lp-step">
         <span class="lp-step__num">1</span>
         <h3>Encontramos</h3>
-        <p>Nome, @ e variações em 15 plataformas, com consultas agendadas e nota para cada resultado.</p>
+        <p>Procuramos seu nome, @ e variações nos lugares onde você publica.</p>
       </li>
       <li class="lp-step">
         <span class="lp-step__num">2</span>
@@ -181,7 +181,7 @@
       <li class="lp-step">
         <span class="lp-step__num">3</span>
         <h3>Removemos e escalamos</h3>
-        <p>Pedido pronto para site, CDN, hospedagem, registrador, Google e Bing — com prazos e reenvio até sair do ar.</p>
+        <p>Pedido pronto para o site, quem hospeda e os buscadores — com prazos e reenvio até sair do ar.</p>
       </li>
     </ol>
   </section>
@@ -195,18 +195,18 @@
     <div class="lp-features">
       <article class="lp-card">
         <span class="lp-icon">{{ icone_lp("busca") }}</span>
-        <h3>Busca em 15 plataformas</h3>
-        <p>Nome, @ e variações combinados com domínios e termos de vazamento.</p>
+        <h3>Seus perfis em 15 plataformas</h3>
+        <p>Cadastre seus perfis uma vez. A busca procura seu nome, @ e variações por onde você publica.</p>
       </article>
       <article class="lp-card">
         <span class="lp-icon">{{ icone_lp("olho") }}</span>
-        <h3>Nota com motivos</h3>
-        <p>Cada resultado mostra por que foi sinalizado: @ na URL, domínio de vazamento, padrão de álbum.</p>
+        <h3>Por que apareceu</h3>
+        <p>Cada resultado mostra, em uma frase, o motivo do alerta: seu nome no título, seu @ no endereço, um álbum.</p>
       </article>
       <article class="lp-card">
         <span class="lp-icon">{{ icone_lp("camadas") }}</span>
-        <h3>Cadeia do domínio</h3>
-        <p>Site, CDN, hospedagem e registrador identificados por DNS e RDAP, com contato de abuso.</p>
+        <h3>Quem está por trás do site</h3>
+        <p>Identificamos quem hospeda e quem registra o domínio, com o contato para reclamar.</p>
       </article>
       <article class="lp-card">
         <span class="lp-icon">{{ icone_lp("documento") }}</span>
@@ -216,7 +216,7 @@
       <article class="lp-card">
         <span class="lp-icon">{{ icone_lp("relogio") }}</span>
         <h3>Escalonamento com prazos</h3>
-        <p>Dia 0: site, hospedagem, Google e Bing. Dia 4: reenvio e DMCA. Dia 8: registrador e índices.</p>
+        <p>Dia 0: site e buscadores. Dia 4: reenvio e aviso formal. Dia 8: registro do domínio e índices.</p>
       </article>
       <article class="lp-card">
         <span class="lp-icon">{{ icone_lp("escudo") }}</span>
@@ -238,27 +238,38 @@
         <span class="lp-icon">{{ icone_lp("olho") }}</span>
         <h3>O site do vazamento nunca é aberto</h3>
         <p>
-          Nenhuma requisição ao site infrator, nenhuma mídia baixada. Quem responde
-          pelo link é identificado só por DNS e RDAP.
+          Nenhuma visita ao site, nenhuma mídia baixada. Quem responde pelo link é
+          identificado só por dados públicos de registro.
         </p>
       </article>
       <article class="lp-safety__item">
         <span class="lp-icon">{{ icone_lp("trava") }}</span>
         <h3>Senha e sessão protegidas</h3>
         <p>
-          Senha como hash Argon2, sessão guardada só como hash, CSRF em cada
-          formulário e bloqueio após 5 tentativas erradas.
+          Sua senha nunca é guardada como texto, cada formulário tem proteção e a
+          conta bloqueia após 5 tentativas erradas.
         </p>
       </article>
       <article class="lp-safety__item">
         <span class="lp-icon">{{ icone_lp("escudo") }}</span>
         <h3>Seus dados, só seus</h3>
         <p>
-          Cada conta vê apenas os próprios dados, com auditoria append-only.
+          Cada conta vê apenas os próprios dados, com registro de cada ação.
           Excluir a conta apaga tudo e anonimiza o histórico.
         </p>
       </article>
     </div>
+
+    <details class="lp-tecnico">
+      <summary>Detalhes técnicos</summary>
+      <ul>
+        <li>O site do vazamento nunca recebe requisição HTTP; não há download nem processamento de mídia.</li>
+        <li>CDN, hospedagem e registrador são identificados por DNS e RDAP, sem abrir a página.</li>
+        <li>Senhas usam Argon2; sessões são guardadas só como hash e cada formulário envia proteção CSRF.</li>
+        <li>A auditoria é append-only e a exclusão da conta anonimiza o vínculo do ator, preservando ação e data.
+        </li>
+      </ul>
+    </details>
 
     <div class="lp-never">
       <h3>O que nunca fazemos</h3>
@@ -277,7 +288,7 @@
     <div class="lp-head">
       <span class="lp-kicker">Planos</span>
       <h2 class="lp-h2" id="lp-planos">Escolha o tamanho da sua proteção.</h2>
-      <p class="lp-sub">Comece grátis. Suba de plano quando quiser mais perfis e varreduras mais frequentes.</p>
+      <p class="lp-sub">Comece grátis. Suba de plano quando quiser acompanhamento contínuo.</p>
     </div>
 
     <div class="lp-plans">
@@ -287,8 +298,7 @@
         <p class="lp-plan__desc">Para começar a proteger seus perfis hoje.</p>
         <ul class="lp-plan__lista">
           <li>{{ icone_lp("check") }} 5 perfis monitorados</li>
-          <li>{{ icone_lp("check") }} 4 buscas por dia</li>
-          <li>{{ icone_lp("check") }} Varredura diária</li>
+          <li>{{ icone_lp("check") }} 1 busca ao criar a conta</li>
           <li>{{ icone_lp("check") }} Fila de revisão e modelos de pedido</li>
         </ul>
         <a class="ds-btn ds-btn--secundario" href="/cadastro">Criar conta grátis</a>
@@ -300,11 +310,11 @@
         <p class="lp-plan__desc">Para quem precisa de cobertura maior e resposta mais rápida.</p>
         <ul class="lp-plan__lista">
           <li>{{ icone_lp("check") }} 20 perfis monitorados</li>
-          <li>{{ icone_lp("check") }} 12 buscas por dia</li>
-          <li>{{ icone_lp("check") }} Varredura a cada 6 horas</li>
+          <li>{{ icone_lp("check") }} Acompanhamento contínuo</li>
+          <li>{{ icone_lp("check") }} Buscas mais frequentes</li>
           <li>{{ icone_lp("check") }} Tudo do plano Gratuito</li>
         </ul>
-        <a class="ds-btn ds-btn--primario" href="https://wa.me/5547997752117?text=Quero%20saber%20sobre%20o%20plano%20Pro" target="_blank" rel="noopener">
+        <a class="ds-btn ds-btn--primario" href="https://wa.me/5548988664421?text=Quero%20saber%20sobre%20o%20plano%20Pro" target="_blank" rel="noopener">
           Falar sobre o Pro
           {{ icone_lp("seta") }}
         </a>
@@ -317,10 +327,10 @@
         <ul class="lp-plan__lista">
           <li>{{ icone_lp("check") }} Contas separadas por criadora</li>
           <li>{{ icone_lp("check") }} Operador com acesso só ao que foi atribuído</li>
-          <li>{{ icone_lp("check") }} Autorização com escopo e aprovação item a item</li>
+          <li>{{ icone_lp("check") }} Autorização com escopo e registro de cada ação</li>
           <li>{{ icone_lp("check") }} Suporte direto com a gente</li>
         </ul>
-        <a class="ds-btn ds-btn--secundario" href="https://wa.me/5547997752117?text=Quero%20saber%20sobre%20o%20plano%20Est%C3%BAdio" target="_blank" rel="noopener">Falar com a gente</a>
+        <a class="ds-btn ds-btn--secundario" href="https://wa.me/5548988664421?text=Quero%20saber%20sobre%20o%20plano%20Est%C3%BAdio" target="_blank" rel="noopener">Falar com a gente</a>
       </article>
     </div>
 
@@ -339,9 +349,10 @@
       <details>
         <summary>Vocês removem o conteúdo por mim?</summary>
         <p>
-          Encontramos, organizamos e preparamos cada pedido com texto, contato e prazo.
-          Você aprova o que sai — e, com autorização assinada, um operador de confiança
-          pode agir em seu nome, com cada envio registrado.
+          Encontramos os links, confirmamos com você o que é seu e preparamos cada
+          pedido com texto, contato e prazo. Você acompanha tudo — e, com autorização
+          assinada, um operador de confiança pode agir em seu nome, com cada envio
+          registrado.
         </p>
       </details>
       <details>
@@ -362,8 +373,8 @@
       <details>
         <summary>Meus dados ficam seguros?</summary>
         <p>
-          Sim. Cada conta acessa apenas os próprios dados, com CSRF em todos os
-          formulários e auditoria de ações sensíveis. Você exclui a conta e os dados
+          Sim. Cada conta acessa apenas os próprios dados, com proteção em todos os
+          formulários e registro das ações sensíveis. Você exclui a conta e os dados
           quando quiser, com confirmação por senha.
         </p>
       </details>
@@ -415,13 +426,13 @@
     </nav>
     <div class="lp-foot__contatos">
       <p class="lp-foot__rotulo">Contato</p>
-      <a href="https://wa.me/5547997752117" target="_blank" rel="noopener">
+      <a href="https://wa.me/5548988664421" target="_blank" rel="noopener">
         {{ icone_lp("telefone") }}
-        <span>WhatsApp · (47) 99775-2117</span>
+        <span>WhatsApp · (48) 98866-4421</span>
       </a>
-      <a href="mailto:gustavohdesouza548@gmail.com">
+      <a href="mailto:suporte@lsmonitoramento.com.br">
         {{ icone_lp("email") }}
-        <span>gustavohdesouza548@gmail.com</span>
+        <span>suporte@lsmonitoramento.com.br</span>
       </a>
     </div>
   </footer>
@@ -437,15 +448,15 @@
       </p>
     </div>
     <div class="lp-suporte__acoes">
-      <a class="ds-btn ds-btn--primario" href="https://wa.me/5547997752117?text=Preciso%20de%20suporte" target="_blank" rel="noopener">
+      <a class="ds-btn ds-btn--primario" href="https://wa.me/5548988664421?text=Preciso%20de%20suporte" target="_blank" rel="noopener">
         {{ icone_lp("telefone") }}
         WhatsApp
       </a>
-      <a class="ds-btn ds-btn--secundario" href="mailto:gustavohdesouza548@gmail.com?subject=Suporte">
+      <a class="ds-btn ds-btn--secundario" href="mailto:suporte@lsmonitoramento.com.br?subject=Suporte">
         {{ icone_lp("email") }}
         E-mail
       </a>
-      <p class="lp-suporte__dados">(47) 99775-2117 · gustavohdesouza548@gmail.com</p>
+      <p class="lp-suporte__dados">(48) 98866-4421 · suporte@lsmonitoramento.com.br</p>
     </div>
   </aside>
   {% endif %}

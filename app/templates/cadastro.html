@@ -7,17 +7,10 @@
   <div>
     <span class="ds-eyebrow">Nova conta</span>
     <h1 class="mt-2 mb-1 text-[clamp(1.75rem,6vw,2.25rem)] font-bold leading-tight tracking-tight text-texto">Criar conta</h1>
-    {% if confirmacao_email_obrigatoria %}
     <p class="ds-card__texto">
-      Cadastre sua conta e confirme seu e-mail antes de entrar. O @ do
-      Instagram é pedido no passo a passo, junto com os demais perfis.
+      Três campos e pronto. Seu nome e o seu @ do Instagram ficam para o passo
+      seguinte, junto com os demais perfis.
     </p>
-    {% else %}
-    <p class="ds-card__texto">
-      Cadastre sua conta. Ela será ativada imediatamente, sem envio de e-mail.
-      O @ do Instagram é pedido no passo a passo, junto com os demais perfis.
-    </p>
-    {% endif %}
   </div>
 
   {% if erro %}<p class="ds-alerta ds-alerta--erro" role="alert">{{ erro }}</p>{% endif %}
@@ -31,27 +24,16 @@
 
       {{ campo("register-email", "E-mail", "email", tipo="email", valor=email_valor or '', obrigatorio=true, autocomplete="email", erro_id="erro-email") }}
 
-      {{ campo("register-public-name", "Nome público", "nome_publico", valor=nome_publico_valor or '', obrigatorio=true, attrs="maxlength='80'", erro_id="erro-nome-publico") }}
+      {{ campo("register-password", "Senha (mínimo 12 caracteres)", "senha", tipo="password", obrigatorio=true, autocomplete="new-password", attrs="minlength='12' maxlength='128'", erro_id="erro-senha") }}
 
-      <div class="grid gap-4 sm:grid-cols-2">
-        {{ campo("register-password", "Senha (mínimo 12 caracteres)", "senha", tipo="password", obrigatorio=true, autocomplete="new-password", attrs="minlength='12' maxlength='128'", erro_id="erro-senha") }}
-        {{ campo("register-confirm", "Confirme a senha", "confirmar_senha", tipo="password", obrigatorio=true, autocomplete="new-password", attrs="minlength='12' maxlength='128'", erro_id="erro-confirmar") }}
-      </div>
+      <label class="flex items-center gap-2 text-sm text-texto-suave">
+        <input type="checkbox" id="mostrar-senha" class="h-4 w-4 accent-primaria">
+        <span>Mostrar senha</span>
+      </label>
 
       {{ botao("Cadastrar", tipo="submit", bloco=true, attrs='id="btn-cadastrar" disabled') }}
     </form>
   </section>
-
-  {% if confirmacao_email_obrigatoria %}
-  <details class="resend-details">
-    <summary>Precisa reenviar a confirmação?</summary>
-    <form method="post" action="/reenviar-confirmacao" class="ds-form mt-3">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      {{ campo("resend-email", "E-mail usado no cadastro", "email", tipo="email", autocomplete="email", obrigatorio=true) }}
-      {{ botao("Reenviar confirmação", tipo="submit") }}
-    </form>
-  </details>
-  {% endif %}
 
   <p class="ds-card__texto">Já tem conta? <a class="text-primaria-clara underline-offset-4 hover:underline" href="/login">Entrar</a>.</p>
 </div>
@@ -59,18 +41,14 @@
 <script>
 document.addEventListener('DOMContentLoaded', function() {
   const btnCadastrar = document.getElementById('btn-cadastrar');
-
   const inputUsername = document.getElementById('register-username');
   const inputEmail = document.getElementById('register-email');
-  const inputNomePublico = document.getElementById('register-public-name');
   const inputSenha = document.getElementById('register-password');
-  const inputConfirmar = document.getElementById('register-confirm');
+  const mostrarSenha = document.getElementById('mostrar-senha');
 
   const erroUsername = document.getElementById('erro-username');
   const erroEmail = document.getElementById('erro-email');
-  const erroNomePublico = document.getElementById('erro-nome-publico');
   const erroSenha = document.getElementById('erro-senha');
-  const erroConfirmar = document.getElementById('erro-confirmar');
 
   function mostrarErro(elementoErro, mensagem) {
     if (mensagem) {
@@ -113,20 +91,6 @@ document.addEventListener('DOMContentLoaded', function() {
     return true;
   }
 
-  function validarNomePublico() {
-    const v = inputNomePublico.value.trim();
-    if (!v) {
-      mostrarErro(erroNomePublico, 'Informe o nome público.');
-      return false;
-    }
-    if (v.length > 80) {
-      mostrarErro(erroNomePublico, 'O nome público deve ter no máximo 80 caracteres.');
-      return false;
-    }
-    mostrarErro(erroNomePublico, '');
-    return true;
-  }
-
   function validarSenha() {
     const v = inputSenha.value;
     if (!v) {
@@ -141,40 +105,17 @@ document.addEventListener('DOMContentLoaded', function() {
     return true;
   }
 
-  function validarConfirmar() {
-    const v = inputConfirmar.value;
-    if (!v) {
-      mostrarErro(erroConfirmar, 'Confirme a senha.');
-      return false;
-    }
-    if (v !== inputSenha.value) {
-      mostrarErro(erroConfirmar, 'As senhas não coincidem.');
-      return false;
-    }
-    mostrarErro(erroConfirmar, '');
-    return true;
-  }
-
   function atualizarEstadoBotao() {
-    const valido =
-      validarUsername() &&
-      validarEmail() &&
-      validarNomePublico() &&
-      validarSenha() &&
-      validarConfirmar();
-    btnCadastrar.disabled = !valido;
+    btnCadastrar.disabled = !(validarUsername() && validarEmail() && validarSenha());
   }
 
-  [inputUsername, inputEmail, inputNomePublico, inputSenha, inputConfirmar].forEach(function(input) {
+  [inputUsername, inputEmail, inputSenha].forEach(function(input) {
     input.addEventListener('input', atualizarEstadoBotao);
-    input.addEventListener('blur', function() {
-      if (input === inputUsername) validarUsername();
-      if (input === inputEmail) validarEmail();
-      if (input === inputNomePublico) validarNomePublico();
-      if (input === inputSenha) validarSenha();
-      if (input === inputConfirmar) validarConfirmar();
-      atualizarEstadoBotao();
-    });
+    input.addEventListener('blur', atualizarEstadoBotao);
+  });
+
+  mostrarSenha.addEventListener('change', function() {
+    inputSenha.type = mostrarSenha.checked ? 'text' : 'password';
   });
 
   atualizarEstadoBotao();

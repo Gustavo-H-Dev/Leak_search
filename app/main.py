@@ -560,15 +560,11 @@ async def cadastrar(
     request: Request,
     username: str = Form(...),
     email: str = Form(...),
-    nome_publico: str = Form(...),
     senha: str = Form(...),
-    confirmar_senha: str = Form(...),
 ):
-    # O @ do Instagram e pedido no passo 1 do onboarding, nao no cadastro.
+    # Nome e @ sao pedidos no onboarding; aqui so o essencial para entrar.
     try:
-        user_id, username, email = _criar_conta(
-            username, email, nome_publico, "", senha, confirmar_senha
-        )
+        user_id, username, email = _criar_conta(username, email, senha)
         confirmacao_email_obrigatoria = autenticacao.confirmacao_email_obrigatoria()
     except ValueError as erro:
         return templates.TemplateResponse(
@@ -580,7 +576,6 @@ async def cadastrar(
                 "confirmacao_email_obrigatoria": autenticacao.confirmacao_email_obrigatoria(),
                 "username_valor": username,
                 "email_valor": email,
-                "nome_publico_valor": nome_publico,
             },
             status_code=400,
         )
@@ -594,7 +589,6 @@ async def cadastrar(
                 "confirmacao_email_obrigatoria": autenticacao.confirmacao_email_obrigatoria(),
                 "username_valor": username,
                 "email_valor": email,
-                "nome_publico_valor": nome_publico,
             },
             status_code=400,
         )
@@ -642,18 +636,16 @@ async def cadastrar(
     return RedirectResponse("/onboarding", status_code=303)
 
 
-def _criar_conta(username, email, nome_publico, arroba, senha, confirmar_senha):
+def _criar_conta(username, email, senha, nome_publico=None, arroba=None):
     username = autenticacao.validar_usuario(username)
     email = autenticacao.validar_email(email)
-    nome_publico = nome_publico.strip()
-    if not nome_publico or len(nome_publico) > 80:
-        raise ValueError("Informe seu nome público com até 80 caracteres.")
+    nome_publico = (nome_publico or "").strip()
+    if nome_publico and len(nome_publico) > 80:
+        raise ValueError("Informe seu nome com até 80 caracteres.")
     # Sem @ no cadastro: o passo 1 do onboarding preenche o perfil monitorado.
     arroba = (arroba or "").strip()
     arroba = serpapi.validar_usuario_instagram(arroba) if arroba else None
     autenticacao.validar_senha(senha)
-    if senha != confirmar_senha:
-        raise ValueError("As senhas não coincidem.")
     if username.casefold() == ADMIN_USERNAME.casefold():
         raise ValueError("Esse nome de usuário está reservado.")
     if autenticacao.confirmacao_email_obrigatoria() and not autenticacao.email_configurado():
@@ -905,7 +897,7 @@ def _voltar_ao_formulario_edicao(criadora_id: int, mensagem: str):
 
 
 @app.get("/", response_class=HTMLResponse)
-def home(request: Request):
+def home(request: Request, mensagem: str = ""):
     usuario = request.state.user
     if usuario and usuario["role"] != "admin":
         limiar = pontuacao.limiar_revisao()
@@ -920,6 +912,7 @@ def home(request: Request):
                 ),
                 "agendamento": agendamento.estado(usuario["id"]),
                 "limiar": limiar,
+                "mensagem": mensagem,
             },
         )
     contexto = {"titulo": f"{produto.nome()} de Vazamentos"}
@@ -1166,6 +1159,12 @@ def _contexto_perfis(request: Request, erro: str = "", mensagem: str = "") -> di
             if texto not in textos
         ],
         "limite_perfis": db.limite_perfis_monitorados(criadora_id),
+        "paginas_oficiais": dados["paginas"],
+        "primeira_busca_feita": bool(
+            db.obter_configuracao(f"primeira_busca_disparada:{criadora_id}")
+        ),
+        "whatsapp_equipe": "https://wa.me/5548988664421?text="
+        + quote("Preciso de ajuda com o meu monitoramento"),
         "preferencias_aviso": db.obter_preferencia_aviso(criadora_id),
         "avisos_recentes": db.listar_avisos_usuario(criadora_id),
         "avisos_tipos": avisos_core.TIPOS,
@@ -1333,6 +1332,7 @@ def salvar_perfis_monitorados(
     request: Request,
     plataforma: list[str] = Form([]),
     arroba: list[str] = Form([]),
+    nome_publico: str = Form(""),
     voltar_para: str = Form(""),
 ):
     criadora_id = request.state.user["id"]
@@ -1358,11 +1358,30 @@ def salvar_perfis_monitorados(
                 )
         except ValueError as falha:
             return _redirecionar_com(destino, 1, "erro", str(falha))
-    if not adicionados:
+    nome = " ".join((nome_publico or "").split())
+    if len(nome) > 80:
+        return _redirecionar_com(
+            destino, 1, "erro", "Use um nome com até 80 caracteres."
+        )
+    if nome:
+        usuario = db.obter_usuario_por_id(criadora_id)
+        handle = (
+            (dict(usuario).get("public_handle") or instagram_salvo or "")
+            .strip()
+            .lstrip("@")
+            .lower()
+        )
+        db.atualizar_perfil_busca(criadora_id, nome, handle or None)
+    if not adicionados and not nome:
         return _redirecionar_com(
             destino, 1, "mensagem", "Nenhum perfil novo para salvar."
         )
     _espelhar_instagram_no_perfil_de_busca(criadora_id, instagram_salvo)
+    if destino == "/onboarding":
+        perfis_core.salvar_passo(criadora_id, 2)
+        return _redirecionar_com(
+            destino, 2, "mensagem", f"{adicionados} perfil(is) salvo(s)."
+        )
     return _redirecionar_com(
         destino, 1, "mensagem", f"{adicionados} perfil(is) salvo(s)."
     )
@@ -1459,7 +1478,7 @@ def salvar_variantes_do_onboarding(
         if criadas
         else "Lista de variações atualizada."
     )
-    return _redirecionar_com(destino, 2, "mensagem", mensagem)
+    return _redirecionar_com(destino, 3, "mensagem", mensagem)
 
 
 @app.post("/onboarding/variantes/{variante_id}/excluir", dependencies=_csrf())
@@ -1475,24 +1494,20 @@ def excluir_variante_do_onboarding(
 @app.post("/onboarding/concluir", dependencies=_csrf())
 def concluir_onboarding(request: Request):
     perfis_core.concluir(request.state.user["id"])
-    return RedirectResponse(
-        "/onboarding?passo=3&mensagem="
-        + quote("Configuração salva. Você pode ajustar isso depois em Configurações > Perfis."),
-        status_code=303,
-    )
+    return RedirectResponse("/onboarding?passo=4", status_code=303)
 
 
-@app.post("/onboarding/busca", dependencies=_csrf())
-def primeira_busca_do_onboarding(request: Request, tarefas: BackgroundTasks):
-    """Dispara o motor atual uma vez, pelo botão. Sem agendamento."""
-    criadora_id = request.state.user["id"]
+def _disparar_primeira_busca(
+    criadora_id: int, tarefas: BackgroundTasks
+) -> tuple[bool, str]:
+    """A busca inicial é uma só, incluída no cadastro (plano gratuito)."""
+    chave = f"primeira_busca_disparada:{criadora_id}"
+    if db.obter_configuracao(chave):
+        return True, "Sua busca inicial já foi feita."
     alvo = db.obter_usuario_por_id(criadora_id)
-    destino = "/onboarding"
     arrobas = perfis_core.arrobas_monitoradas(criadora_id)
     if not arrobas and not (alvo["public_handle"] or "").strip():
-        return _redirecionar_com(
-            destino, 3, "erro", "Adicione ao menos um perfil antes de buscar."
-        )
+        return False, "Adicione ao menos um perfil antes de buscar."
     provedor = next(
         (
             nome
@@ -1502,32 +1517,22 @@ def primeira_busca_do_onboarding(request: Request, tarefas: BackgroundTasks):
         "",
     )
     if not provedor:
-        return _redirecionar_com(
-            destino,
-            3,
-            "erro",
-            "Configure SERPAPI_API_KEY ou TINYFISH_API_KEY no servidor para rodar a busca.",
-        )
+        return False, "A busca ainda não está disponível. Fale com a equipe."
     atual = _status_vazamento(criadora_id)
     if atual.get("estado") == "rodando" and (
         time.time() - atual.get("iniciado", 0) < TEMPO_MAXIMO_BUSCA_VAZAMENTO
     ):
-        return _redirecionar_com(
-            destino, 3, "erro", "Já existe uma busca em andamento para esta conta."
-        )
+        return False, "Sua busca inicial já está em andamento."
     termos, sites = _config_vazamentos()
-    limite = _limite_consultas_busca()
     consultas = consultas_vazamento.gerar_consultas_busca(
         arrobas or [alvo["public_handle"]],
         termos,
         sites,
-        limite,
+        1,
         nome=alvo["public_name"] or "",
     )
     if not consultas:
-        return _redirecionar_com(
-            destino, 3, "erro", "Cadastre ao menos um termo ou site para pesquisar."
-        )
+        return False, "Ainda não há uma busca configurada. Fale com a equipe."
     _salvar_status_vazamento(
         criadora_id,
         {
@@ -1544,17 +1549,61 @@ def primeira_busca_do_onboarding(request: Request, tarefas: BackgroundTasks):
         provedor,
         termos,
         sites,
-        limite,
+        1,
         "google",
         {"gl": "br", "hl": "pt", "safe": "off"},
+        primeira_busca=True,
     )
+    return True, "Sua busca inicial começou. Os resultados aparecem na Revisão."
+
+
+@app.post("/onboarding/comecar", dependencies=_csrf())
+def comecar_onboarding(request: Request, tarefas: BackgroundTasks):
+    """Botão único do Combinado: conclui e roda a busca inicial uma vez."""
+    criadora_id = request.state.user["id"]
+    if not perfis_core.arrobas_monitoradas(criadora_id):
+        return _redirecionar_com(
+            "/onboarding",
+            1,
+            "erro",
+            "Adicione pelo menos o seu Instagram para começar.",
+        )
+    _ok, texto = _disparar_primeira_busca(criadora_id, tarefas)
     perfis_core.concluir(criadora_id)
+    return RedirectResponse("/?mensagem=" + quote(texto), status_code=303)
+
+
+@app.post("/onboarding/paginas", dependencies=_csrf())
+def salvar_pagina_do_onboarding(request: Request, url: str = Form("")):
+    if not (url or "").strip():
+        return _redirecionar_com(
+            "/onboarding", 3, "erro", "Informe o endereço da sua página."
+        )
+    try:
+        perfis_core.salvar_pagina(
+            request.state.user["id"], url, origem="onboarding"
+        )
+    except ValueError as erro:
+        return _redirecionar_com("/onboarding", 3, "erro", str(erro))
     return _redirecionar_com(
-        destino,
+        "/onboarding",
         3,
         "mensagem",
-        "Primeira busca iniciada em segundo plano. Os candidatos aparecem na Revisão.",
+        "Página adicionada às suas páginas oficiais.",
     )
+
+
+@app.post("/onboarding/paginas/continuar", dependencies=_csrf())
+def continuar_paginas_do_onboarding(request: Request):
+    perfis_core.marcar_paginas_vistas(request.state.user["id"])
+    return RedirectResponse("/onboarding?passo=4", status_code=303)
+
+
+@app.post("/onboarding/busca", dependencies=_csrf())
+def primeira_busca_do_onboarding(request: Request, tarefas: BackgroundTasks):
+    """Compatibilidade: o botão antigo agora é o mesmo do Começar."""
+    ok, texto = _disparar_primeira_busca(request.state.user["id"], tarefas)
+    return _redirecionar_com("/onboarding", 4, "mensagem" if ok else "erro", texto)
 
 
 @app.get(
@@ -1595,7 +1644,7 @@ async def novo_usuario(
     # O @ e os demais perfis ficam para o onboarding, como no cadastro publico.
     try:
         user_id, username, email = _criar_conta(
-            username, email, nome_publico, "", senha, confirmar_senha
+            username, email, senha, nome_publico=nome_publico
         )
     except ValueError as erro:
         return templates.TemplateResponse(
@@ -3179,7 +3228,9 @@ def _arrobas_para_busca(alvo) -> list[str]:
     return arrobas
 
 
-def _executar_busca_provedor(alvo, provedor, termos, sites, limite, engine, parametros):
+def _executar_busca_provedor(
+    alvo, provedor, termos, sites, limite, engine, parametros, primeira_busca=False
+):
     """Roda em segundo plano: Instagram, consultas, pontuacao e persistencia."""
     user_id = alvo["id"]
     inicio = _status_vazamento(user_id).get("iniciado", time.time())
@@ -3223,6 +3274,10 @@ def _executar_busca_provedor(alvo, provedor, termos, sites, limite, engine, para
             "erro": resumo.get("erro", ""),
         },
     )
+    # A busca unica so e consumida quando a execucao termina sem erro;
+    # falha do provedor devolve a chance de tentar de novo.
+    if primeira_busca and estado == "ok":
+        db.salvar_configuracao(f"primeira_busca_disparada:{user_id}", "1")
 
 
 def _executar_busca_vazamentos(alvo, api, consultas, parametros):
