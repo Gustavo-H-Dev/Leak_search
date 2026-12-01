@@ -48,6 +48,7 @@
     {% endfor %}
   </nav>
 
+  {% if current_user.role != "cliente" %}
   <form class="ds-card ds-form" method="get" action="/revisao" aria-label="Filtros da revisão">
     <input type="hidden" name="status" value="{{ status_atual }}">
     <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
@@ -98,6 +99,7 @@
          href="/revisao?target_user_id={{ target_user_id }}&status={{ status_atual }}">Limpar</a>
     </div>
   </form>
+  {% endif %}
 
   <div id="revisao-ignorar" class="ds-card" role="status" hidden>
     <p class="ds-card__texto" id="revisao-ignorar-texto"></p>
@@ -141,9 +143,11 @@
             {{ ((item.origem_removido_em or item.origem_leak_removido_em or "data não registrada")|string)[:10] }}
           </p>
         </div>
+        {% if current_user.role != "cliente" %}
         <span class="ds-badge ds-badge--{% if item.nivel == 'alta' %}perigo{% elif item.nivel == 'media' %}alerta{% else %}neutro{% endif %} shrink-0">
           Confiança {{ item.nivel }} · {{ item.nota }}/100
         </span>
+        {% endif %}
       </header>
 
       <div class="overflow-x-auto">
@@ -233,7 +237,8 @@
     <header class="ds-card__cabecalho">
       <div class="min-w-0">
         <p class="ds-lista__texto m-0 break-words">
-          {{ candidato.dominio or "site" }} · {{ candidato.engine_nome }}
+          {{ candidato.dominio or "site" }}
+          {% if current_user.role != "cliente" %}· {{ candidato.engine_nome }}{% endif %}
           · {{ (candidato.created_at|string)[:10] }}
           {% if candidato.novo %}· <strong>novo</strong>{% endif %}
         </p>
@@ -241,13 +246,19 @@
           {{ candidato.title|truncate(140) }}
         </h2>
       </div>
+      {% if current_user.role != "cliente" %}
       <span class="shrink-0 rounded-lg border border-borda px-2 py-1 text-sm font-bold" title="Nota por regras">
         {{ candidato.nota }}/100
       </span>
+      {% endif %}
     </header>
 
     {% if candidato.snippet %}
     <p class="ds-card__texto break-words">{{ candidato.snippet|truncate(320) }}</p>
+    {% endif %}
+
+    {% if current_user.role != "cliente" and candidato.nota_criadora %}
+    <p class="ds-dica mt-2">Mensagem da criadora no “não sei”: {{ candidato.nota_criadora }}</p>
     {% endif %}
 
     {% if candidato.motivos %}
@@ -313,6 +324,11 @@
       {% for id in grupo.ids %}
       <input type="hidden" name="ids" value="{{ id }}">
       {% endfor %}
+      <div class="ds-campo basis-full">
+        <label class="ds-rotulo" for="observacao-{{ candidato.id }}">Quer explicar para a equipe? (opcional)</label>
+        <textarea class="ds-input" id="observacao-{{ candidato.id }}" name="observacao" rows="2" maxlength="500"
+                  placeholder="Aparece só para a equipe, junto com o “não sei”."></textarea>
+      </div>
       {% for valor, rotulo, variante in acoes %}
       <button type="submit" name="status" value="{{ valor }}"
               class="ds-btn ds-btn--{{ variante }} ds-btn--pequeno">{{ rotulo }}</button>
@@ -344,12 +360,14 @@
 
   {% if status_atual == "pending" %}
   <p class="ds-card__texto">
+    {% if current_user.role != "cliente" %}
     {% if filtro_abaixo %}
     Mostrando os candidatos abaixo da nota mínima de {{ nota_minima }}.
     <a href="/revisao?target_user_id={{ target_user_id }}&status=pending">Voltar para os novos</a>.
     {% elif abaixo %}
     Há {{ abaixo }} candidato(s) abaixo da nota mínima de {{ nota_minima }}.
     <a href="/revisao?target_user_id={{ target_user_id }}&status=pending&abaixo=1">Ver abaixo do corte</a>.
+    {% endif %}
     {% endif %}
   </p>
   {% endif %}

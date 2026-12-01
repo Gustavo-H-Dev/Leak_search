@@ -40,35 +40,8 @@
   </section>
 
   <section class="profile-section">
-    <h2>Fotos para suas buscas</h2>
-    <p>Você pode salvar várias fotos e escolher uma delas ao fazer uma busca visual.</p>
-    <form class="search-form profile-search-form" method="post" action="/perfil-busca/fotos" enctype="multipart/form-data">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <label class="field-label" for="profile-photo">Enviar uma nova foto</label>
-      <input id="profile-photo" type="file" name="arquivo" accept="image/jpeg,image/png,image/webp" required>
-      <button type="submit">Salvar foto</button>
-    </form>
-    {% if fotos %}
-    <ul class="profile-photo-list">
-      {% for foto in fotos %}
-      <li>
-        <img src="/fotos-busca/{{ foto.id }}" alt="Foto salva para busca">
-        <span>{{ foto.nome_original }} · {{ foto.created_at }}</span>
-        <form method="post" action="/perfil-busca/fotos/{{ foto.id }}/excluir" onsubmit="return confirm('Remover esta foto salva?');">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <button class="button-danger" type="submit">Remover</button>
-        </form>
-      </li>
-      {% endfor %}
-    </ul>
-    {% else %}
-    <p>Você ainda não salvou fotos para busca.</p>
-    {% endif %}
-  </section>
-
-  <section class="profile-section">
     <h2>Perfis monitorados</h2>
-    <p>O que a busca procura (arrobas e variações do nome) fica em Configurações &gt; Perfis.</p>
+    <p>O que a busca procura (arrobas e variações do nome) fica em Minha conta &gt; Perfis.</p>
     {% if perfis %}
     <ul class="profile-site-list">
       {% for perfil in perfis %}

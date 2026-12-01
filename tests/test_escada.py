@@ -370,8 +370,10 @@ def test_tela_do_pedido_mostra_escada_e_tarefas(ambiente):
     assert "Este aviso pode ser repassado ao operador do site" in corpo
     assert "Aviso ao site" in corpo
     assert "Dia 8" in corpo
-    assert "Adicionar camada na mão" in corpo
-    assert "Ainda está no ar" in corpo
+    # A criadora acompanha o pedido; as ações ficam com a equipe.
+    assert "Adicionar camada na mão" not in corpo
+    assert "Ainda está no ar" not in corpo
+    assert "Esta é a sua visão do pedido" in corpo
 
 
 def test_declaracao_de_titularidade_libera_o_texto(ambiente):

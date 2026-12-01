@@ -9,11 +9,15 @@
   </header>
 
   {% if not smtp_configurado %}
+  {% if current_user.role in ("admin", "operador") %}
   <p class="ds-alerta" role="status">
     O envio ainda não está configurado no servidor
     (<code>SMTP_HOST</code> e <code>SMTP_FROM</code>). As preferências ficam
     salvas e os avisos esperam na fila.
   </p>
+  {% else %}
+  <p class="ds-dica" role="status">Avisos por e-mail: em breve.</p>
+  {% endif %}
   {% endif %}
 
   <form method="post" action="/configuracoes/avisos" class="ds-form">

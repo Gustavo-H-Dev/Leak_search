@@ -160,7 +160,9 @@ def _formatar_quando(iso: str | None, agora: datetime) -> str:
     return momento.strftime("%d/%m às %H:%M")
 
 
-def _busca_para_tela(estado: dict, agora: datetime) -> dict:
+def _busca_para_tela(
+    estado: dict, agora: datetime, autorizacao_ativa: bool = True
+) -> dict:
     ultima = estado.get("ultima") or {}
     proxima = estado.get("proxima")
     ativo = bool(estado.get("ativo"))
@@ -177,9 +179,17 @@ def _busca_para_tela(estado: dict, agora: datetime) -> dict:
         proxima_texto = "a confirmar"
     else:
         proxima_texto = ""
+    aviso = ""
+    if not ativo:
+        aviso = (
+            "Aguardando ativação"
+            if not autorizacao_ativa
+            else "Sem busca marcada"
+        )
     return {
         "configurado": bool(estado.get("configurado")),
         "ativo": ativo,
+        "aviso": aviso,
         "ultima": _formatar_quando(ultima.get("criada_em"), agora),
         "ultima_erro": bool(ultima.get("erro")),
         "erro_visivel": erro_visivel,
@@ -254,7 +264,9 @@ def resumo_dashboard(criadora_id: int, agora: datetime | None = None) -> dict:
     perfis = [dict(perfil) for perfil in db.listar_perfis_monitorados(criadora_id)]
     pendencias = db.contar_pendencias_criadora(criadora_id)
     situacao_autorizacao = representacao.situacao_para_tela(criadora_id, momento)
-    busca = _busca_para_tela(estado_busca, momento)
+    busca = _busca_para_tela(
+        estado_busca, momento, bool(situacao_autorizacao["ativa"])
+    )
 
     contadores = {
         "encontrados": (

@@ -246,6 +246,30 @@ def test_checagem_ausente_sugere_removido_sem_mudar_sozinha(ambiente):
     assert pedido["status"] == "enviado"
 
 
+def test_criadora_ve_pedido_somente_leitura(ambiente):
+    cliente = TestClient(app)
+    _entrar(cliente, "criadora_remocao")
+    pedido_id = _criar_pedido(cliente)
+
+    pagina = cliente.get(f"/remocao/{pedido_id}")
+    assert pagina.status_code == 200
+    assert "Esta é a sua visão do pedido" in pagina.text
+    assert f'action="/remocao/{pedido_id}/status"' not in pagina.text
+    assert f'action="/remocao/{pedido_id}/checar"' not in pagina.text
+    assert "Checar agora" not in pagina.text
+    assert "Adicionar camada na mão" not in pagina.text
+    assert "Copiar texto" in pagina.text
+
+    admin = TestClient(app)
+    _entrar(admin, "admin_remocao")
+    visao = admin.get(
+        f"/remocao/{pedido_id}?target_user_id={ambiente['criadora']}"
+    )
+    assert visao.status_code == 200
+    assert f'action="/remocao/{pedido_id}/status"' in visao.text
+    assert "Checar agora" in visao.text
+
+
 def test_checagem_presente_nao_sugere_remocao(ambiente):
     cliente = TestClient(app)
     _entrar(cliente, "criadora_remocao")

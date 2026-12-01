@@ -135,6 +135,47 @@ def test_criadora_nao_ve_candidatos_de_outra(ambiente):
     assert "https://site-vazado.com/bia" not in pagina.text
 
 
+def test_nao_sei_guarda_mensagem_opcional_para_a_equipe(ambiente):
+    _semear(ambiente.ana, [{"url": "https://site-vazado.com/ana", "nota": 90}])
+    candidato_id = _ids(ambiente.ana)["https://site-vazado.com/ana"]
+    token = _csrf(ambiente.cliente.get("/revisao").text)
+    resposta = ambiente.cliente.post(
+        "/revisao/acao",
+        data={
+            "csrf_token": token,
+            "ids": candidato_id,
+            "status": "unsure",
+            "observacao": "Acho que é uma foto antiga minha.",
+            "target_user_id": 0,
+        },
+        headers={"Accept": "application/json"},
+    )
+    assert resposta.status_code == 200
+    assert resposta.json()["observacao_salva"] is True
+    guardado = db.obter_candidato(candidato_id, ambiente.ana)
+    assert guardado["status"] == "unsure"
+    assert guardado["nota_criadora"] == "Acho que é uma foto antiga minha."
+
+    # A criadora não vê a própria mensagem; a equipe vê na fila.
+    assert "Acho que é uma foto antiga minha." not in ambiente.cliente.get(
+        "/revisao?status=unsure"
+    ).text
+    admin_id = db.criar_usuario(
+        "admin_revisao",
+        "admin_revisao@example.com",
+        autenticacao.hash_senha(SENHA),
+    )
+    db.confirmar_email(admin_id)
+    db.atualizar_perfil_usuario(admin_id, "admin")
+    with TestClient(app) as admin:
+        _entrar(admin, "admin_revisao")
+        equipe = admin.get(
+            f"/revisao?status=unsure&target_user_id={ambiente.ana}"
+        )
+    assert "Mensagem da criadora no “não sei”" in equipe.text
+    assert "Acho que é uma foto antiga minha." in equipe.text
+
+
 def test_acao_em_candidato_alheio_da_404(ambiente):
     _semear(ambiente.bia, [{"url": "https://site-vazado.com/bia", "nota": 95}])
     alheio = _ids(ambiente.bia)["https://site-vazado.com/bia"]

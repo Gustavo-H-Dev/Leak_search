@@ -168,6 +168,13 @@ def test_painel_nao_mostra_jargao_de_provedor(criadora):
         assert termo not in texto
 
 
+def test_painel_mostra_aguardando_ativacao_sem_autorizacao(criadora):
+    dashboard.limpar_cache()
+    texto = criadora.cliente.get("/").text
+    assert "Aguardando ativação" in texto
+    assert "Sua situação" in texto
+
+
 def test_cache_curto_evita_recalculo(criadora):
     dashboard.limpar_cache()
     with patch("app.core.dashboard.db.contar_painel_revisao", wraps=db.contar_painel_revisao) as contagem:

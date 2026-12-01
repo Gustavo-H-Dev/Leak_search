@@ -1083,21 +1083,14 @@ async def enviar_foto_busca(
     request: Request,
     arquivo: UploadFile = File(...),
 ):
-    try:
-        await _salvar_foto_busca(request.state.user["id"], arquivo)
-    except ValueError as erro:
-        return RedirectResponse(
-            "/perfil-busca?erro=" + quote(str(erro)),
-            status_code=303,
-        )
-    return RedirectResponse(
-        "/perfil-busca?mensagem=" + quote("Foto salva para suas buscas."),
-        status_code=303,
-    )
+    # A busca visual saiu do produto; as fotos antigas ficam guardadas até a
+    # exclusão da conta e não são mais recebidas.
+    raise HTTPException(status_code=404, detail="Recurso removido.")
 
 
 @app.get("/fotos-busca/{foto_id}")
 def obter_foto_busca(request: Request, foto_id: int):
+    raise HTTPException(status_code=404, detail="Recurso removido.")
     foto = db.obter_foto_busca(foto_id)
     if foto is None:
         raise HTTPException(status_code=404, detail="Foto não encontrada.")
@@ -1117,6 +1110,7 @@ def obter_foto_busca(request: Request, foto_id: int):
 
 @app.post("/perfil-busca/fotos/{foto_id}/excluir", dependencies=_csrf())
 def excluir_foto_busca(request: Request, foto_id: int):
+    raise HTTPException(status_code=404, detail="Recurso removido.")
     foto = db.obter_foto_busca(foto_id)
     if foto is None or foto["user_id"] != request.state.user["id"]:
         return RedirectResponse(
@@ -1531,6 +1525,111 @@ def concluir_onboarding(request: Request):
     return RedirectResponse("/onboarding?passo=4", status_code=303)
 
 
+def _executar_primeira_busca_provedores(
+    alvo, provedores, termos, sites, limite, engine, parametros
+):
+    """Roda a busca inicial em todos os provedores ativos, numa execução só.
+
+    A linha de `busca_execucao` é compartilhada para a busca continuar valendo
+    como uma só. A busca gratuita só é consumida quando ao menos um provedor
+    termina sem erro; se todos falharem, a criadora pode tentar de novo.
+    """
+    user_id = alvo["id"]
+    inicio = time.time()
+    rotulo = "+".join(provedores)
+    base = {"iniciado": inicio, "api": engine, "provedor": rotulo}
+    execucao_id = db.criar_busca_execucao(user_id, rotulo, termos)
+    agregado = {
+        "execucao_id": execucao_id,
+        "provedor": rotulo,
+        "provedores": list(provedores),
+        "total_resultados": 0,
+        "unicos": 0,
+        "novos": 0,
+        "atualizados": 0,
+        "descartados": 0,
+        "oficiais": 0,
+        "duplicados": 0,
+        "grupos": 0,
+        "possiveis_reuploads": 0,
+        "dominios_sugeridos": 0,
+        "nota_minima": pontuacao.limiar_revisao(),
+        "erros": [],
+        "por_consulta": [],
+        "arrobas": [],
+        "consultas": [],
+    }
+    falhos = []
+    for provedor in provedores:
+        try:
+            resumo = fluxo_busca.executar(
+                alvo,
+                provedor,
+                termos=termos,
+                sites=sites,
+                limite=limite,
+                engine=engine,
+                parametros=parametros,
+                execucao_id=execucao_id,
+                progresso=_progresso_do_status(user_id, base),
+            )
+        except Exception as erro:
+            logger.exception("Falha na busca inicial (%s)", provedor)
+            falhos.append(provedor)
+            agregado["erros"].append(f"{provedor}: {erro}")
+            continue
+        if resumo.get("erro"):
+            falhos.append(provedor)
+            agregado["erros"].append(f"{provedor}: {resumo['erro']}")
+        for chave in (
+            "total_resultados",
+            "unicos",
+            "novos",
+            "atualizados",
+            "descartados",
+            "oficiais",
+            "duplicados",
+            "grupos",
+            "possiveis_reuploads",
+            "dominios_sugeridos",
+        ):
+            agregado[chave] += int(resumo.get(chave) or 0)
+        agregado["erros"].extend(resumo.get("erros") or [])
+        agregado["por_consulta"].extend(resumo.get("por_consulta") or [])
+        for chave in ("arrobas", "consultas"):
+            for item in resumo.get(chave) or []:
+                if item not in agregado[chave]:
+                    agregado[chave].append(item)
+    estado = "ok" if len(falhos) < len(provedores) else "erro"
+    erro_final = ""
+    if estado == "erro":
+        erro_final = "; ".join(agregado["erros"][:3]) or "A busca falhou."
+    if erro_final:
+        db.atualizar_busca_execucao(
+            execucao_id, status="erro", erro=erro_final, resumo=agregado
+        )
+    else:
+        db.atualizar_busca_execucao(
+            execucao_id, status="concluida", resumo=agregado
+        )
+    _salvar_status_vazamento(
+        user_id,
+        {
+            **agregado,
+            "estado": estado,
+            "iniciado": inicio,
+            "fim": time.time(),
+            "api": engine,
+            "provedor": rotulo,
+            "resumo": agregado,
+            "erro": erro_final,
+            "falhas": falhos,
+        },
+    )
+    if estado == "ok":
+        db.salvar_configuracao(f"primeira_busca_disparada:{user_id}", "1")
+
+
 def _disparar_primeira_busca(
     criadora_id: int, tarefas: BackgroundTasks
 ) -> tuple[bool, str]:
@@ -1539,18 +1638,20 @@ def _disparar_primeira_busca(
     if db.obter_configuracao(chave):
         return True, "Sua busca inicial já foi feita."
     alvo = db.obter_usuario_por_id(criadora_id)
+    if not representacao_core.situacao_para_tela(criadora_id)["ativa"]:
+        return (
+            False,
+            "Tudo pronto. Sua busca começa quando a autorização estiver ativa.",
+        )
     arrobas = perfis_core.arrobas_monitoradas(criadora_id)
     if not arrobas and not (alvo["public_handle"] or "").strip():
         return False, "Adicione ao menos um perfil antes de buscar."
-    provedor = next(
-        (
-            nome
-            for nome in ("serpapi", "tinyfish")
-            if busca_provedores.configurado(nome)
-        ),
-        "",
-    )
-    if not provedor:
+    provedores = [
+        nome
+        for nome in ("serpapi", "tinyfish")
+        if busca_provedores.configurado(nome)
+    ]
+    if not provedores:
         return False, "A busca ainda não está disponível. Fale com a equipe."
     atual = _status_vazamento(criadora_id)
     if atual.get("estado") == "rodando" and (
@@ -1567,6 +1668,7 @@ def _disparar_primeira_busca(
     )
     if not consultas:
         return False, "Ainda não há uma busca configurada. Fale com a equipe."
+    rotulo = "+".join(provedores)
     _salvar_status_vazamento(
         criadora_id,
         {
@@ -1574,19 +1676,19 @@ def _disparar_primeira_busca(
             "iniciado": time.time(),
             "consultas": consultas,
             "api": "google",
-            "provedor": provedor,
+            "provedor": rotulo,
+            "provedores": provedores,
         },
     )
     tarefas.add_task(
-        _executar_busca_provedor,
+        _executar_primeira_busca_provedores,
         alvo,
-        provedor,
+        provedores,
         termos,
         sites,
         1,
         "google",
         {"gl": "br", "hl": "pt", "safe": "off"},
-        primeira_busca=True,
     )
     return True, "Sua busca inicial começou. Os resultados aparecem na Revisão."
 
@@ -1602,6 +1704,7 @@ def comecar_onboarding(request: Request, tarefas: BackgroundTasks):
             "erro",
             "Adicione pelo menos o seu Instagram para começar.",
         )
+    agendamento.garantir_padrao(criadora_id)
     _ok, texto = _disparar_primeira_busca(criadora_id, tarefas)
     perfis_core.concluir(criadora_id)
     return RedirectResponse("/?mensagem=" + quote(texto), status_code=303)
@@ -2225,13 +2328,14 @@ def acao_de_revisao(
     request: Request,
     ids: list[int] = Form([]),
     status: str = Form(...),
+    observacao: str = Form(""),
     target_user_id: int = Form(0),
 ):
     """Aplica "É meu", "Não é" ou "Não sei" em todos os itens do card."""
     alvo = _usuario_alvo_busca(request, target_user_id)
     try:
         resultado = revisao_core.aplicar(
-            alvo["id"], ids, status, request.state.user["id"]
+            alvo["id"], ids, status, request.state.user["id"], observacao=observacao
         )
     except ValueError as falha:
         if "application/json" in request.headers.get("accept", ""):
@@ -2242,14 +2346,17 @@ def acao_de_revisao(
         )
     except LookupError:
         raise HTTPException(status_code=404, detail="Candidato não encontrado.")
+    mensagem = "Revisão salva."
+    if resultado.get("observacao_salva"):
+        mensagem = "Revisão salva. Sua mensagem foi enviada para a equipe."
     return _resposta_revisao(
         request,
         {
-            "mensagem": "Revisão salva.",
+            "mensagem": mensagem,
             "grupo": {str(item): status for item in ids},
             **resultado,
         },
-        f"/revisao?target_user_id={alvo['id']}&mensagem={quote('Revisão salva.')}",
+        f"/revisao?target_user_id={alvo['id']}&mensagem={quote(mensagem)}",
     )
 
 
@@ -2864,6 +2971,9 @@ def buscar_serpapi_formulario():
     response_class=HTMLResponse,
 )
 def pagina_busca_na_web(request: Request, target_user_id: int = 0):
+    # A criadora não escolhe provedor nem vê cotas: a busca é invisível para ela.
+    if request.state.user["role"] == "cliente":
+        return RedirectResponse("/revisao", status_code=303)
     return _contexto_serpapi(request, target_user_id=target_user_id)
 
 
@@ -3848,6 +3958,7 @@ def detalhe_da_remocao(
             "target_user_id": alvo["id"],
             "pedido": pedido,
             "contato": contato,
+            "pode_editar": request.state.user["role"] != "cliente",
             "status_nomes": remocao_core.STATUS,
             "status_ordem": remocao_core.STATUS_PEDIDO,
             "aviso_modelo": remocao_core.AVISO_MODELO,
@@ -5132,7 +5243,9 @@ async def anexar_contrato_assinado(request: Request, autorizacao_id: int):
 
 
 @app.post("/autorizacao/{autorizacao_id}/assinar", dependencies=_csrf())
-async def assinar_autorizacao_da_criadora(request: Request, autorizacao_id: int):
+async def assinar_autorizacao_da_criadora(
+    request: Request, autorizacao_id: int, tarefas: BackgroundTasks
+):
     usuario = request.state.user
     autorizacao = _autorizacao_da_criadora(request, autorizacao_id)
     formulario = await request.form()
@@ -5167,6 +5280,9 @@ async def assinar_autorizacao_da_criadora(request: Request, autorizacao_id: int)
         autorizacao_id=autorizacao_id,
         autorizacao_versao=resultado.get("contrato_versao") or "",
     )
+    # Sem contrato a primeira busca não roda; ao ativar, ela começa aqui.
+    if perfis_core.estado(usuario["id"])["concluido"]:
+        _disparar_primeira_busca(usuario["id"], tarefas)
     return RedirectResponse(
         f"/autorizacao?mensagem={quote('Autorização ativa.')}", status_code=303
     )

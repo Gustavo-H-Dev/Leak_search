@@ -14,7 +14,7 @@ from app.core import agendamento, avisos, escada, representacao, reupload
 
 logger = logging.getLogger(__name__)
 INTERVALO = int(os.getenv("AGENDAMENTO_INTERVALO_SEGUNDOS", "30"))
-ABANDONADA_MINUTOS = int(os.getenv("EXECUCAO_ABANDONADA_MINUTOS", "90"))
+ABANDONADA_MINUTOS = int(os.getenv("EXECUCAO_ABANDONADA_MINUTOS", "30"))
 
 
 def executar_ciclo() -> list[dict]:

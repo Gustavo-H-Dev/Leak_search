@@ -385,13 +385,18 @@ class AutenticacaoTest(unittest.TestCase):
             with TestClient(app) as cliente:
                 token = re.search(r'name="csrf_token" value="([^"]+)"', cliente.get("/login").text).group(1)
                 cliente.post("/login", data={"username": "ana", "senha": "senha-cliente-teste-forte", "csrf_token": token})
-                pagina = cliente.get("/busca-web")
-                token = re.search(r'name="csrf_token" value="([^"]+)"', pagina.text).group(1)
-                self.assertEqual(pagina.status_code, 200)
-                self.assertNotIn('id="search-target"', pagina.text)
-                self.assertNotIn("Uso da conta SerpApi", pagina.text)
-                self.assertEqual(cliente.get(f"/busca-web?target_user_id={segundo}").status_code, 403)
+                pagina = cliente.get("/busca-web", follow_redirects=False)
+                self.assertEqual(pagina.status_code, 303)
+                self.assertEqual(pagina.headers["location"], "/revisao")
+                alheia = cliente.get(
+                    f"/busca-web?target_user_id={segundo}", follow_redirects=False
+                )
+                self.assertEqual(alheia.status_code, 303)
                 self.assertEqual(cliente.get(f"/valida?target_user_id={segundo}").status_code, 403)
+                token = re.search(
+                    r'name="csrf-token" content="([^"]+)"',
+                    cliente.get("/revisao").text,
+                ).group(1)
                 for endpoint in ("/buscar-vazamentos", "/buscar-serpapi"):
                     resposta = cliente.post(endpoint, data={
                         "csrf_token": token, "target_user_id": segundo,

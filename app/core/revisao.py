@@ -86,9 +86,17 @@ def _ajustar_feedback(url: str, status: str, sinal: int) -> None:
         pass
 
 
-def aplicar(criadora_id: int, ids, status: str, autor_id: int) -> dict:
-    """Aplica a acao em todos os ids do card e devolve o que o desfazer precisa."""
+def aplicar(
+    criadora_id: int, ids, status: str, autor_id: int, observacao: str = ""
+) -> dict:
+    """Aplica a acao em todos os ids do card e devolve o que o desfazer precisa.
+
+    No "não sei" a criadora pode deixar uma mensagem opcional para a equipe;
+    ela fica salva no candidato e não aparece na tela da criadora.
+    """
     ids = [int(item) for item in ids]
+    # Chamada direta (fora do FastAPI) pode trazer o marcador Form no lugar.
+    observacao = observacao.strip()[:500] if isinstance(observacao, str) else ""
     if status not in {"leaked", "not_me", "unsure", "official"}:
         raise ValueError("Ação de revisão inválida.")
     if not ids:
@@ -105,6 +113,8 @@ def aplicar(criadora_id: int, ids, status: str, autor_id: int) -> dict:
     for candidato in candidatos:
         anteriores[str(candidato["id"])] = candidato["status"]
         db.atualizar_status_candidato(candidato["id"], criadora_id, status)
+        if status == "unsure" and observacao:
+            db.salvar_nota_criadora(candidato["id"], criadora_id, observacao)
         if status in FEEDBACK:
             try:
                 dominios_suspeitos.registrar_feedback(candidato["url"], status)
@@ -151,6 +161,7 @@ def aplicar(criadora_id: int, ids, status: str, autor_id: int) -> dict:
         "anteriores": anteriores,
         "leaks_criados": leaks_criados,
         "sugerir_ignorar": sugestao,
+        "observacao_salva": bool(status == "unsure" and observacao),
     }
 
 

@@ -102,6 +102,16 @@ def salvar(criadora_id: int, frequencia: str, hora: int, dia_semana: int) -> dic
     return descricao(db.obter_agendamento_busca(criadora_id))
 
 
+def garantir_padrao(criadora_id: int) -> dict:
+    """Cria o agendamento semanal padrão se a conta ainda não tiver um."""
+    registro = db.obter_agendamento_busca(criadora_id)
+    if registro:
+        return descricao(registro)
+    return salvar(
+        criadora_id, PADRAO["frequencia"], PADRAO["hora"], PADRAO["dia_semana"]
+    )
+
+
 def desativar(criadora_id: int) -> bool:
     return db.desativar_agendamento_busca(criadora_id)
 
@@ -168,6 +178,14 @@ def pode_disparar_agora(criadora_id: int) -> tuple[bool, str]:
             False,
             f"Limite de {limite} busca(s) por dia atingido. "
             "A próxima janela abre à meia-noite (horário de Brasília).",
+        )
+    from app.core import representacao
+
+    if not representacao.situacao_para_tela(criadora_id)["ativa"]:
+        return (
+            False,
+            "Aguardando ativação da autorização: a busca começa quando o "
+            "contrato estiver ativo.",
         )
     if not provedor_padrao():
         return (

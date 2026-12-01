@@ -34,6 +34,12 @@
       <a class="text-primaria-clara" href="/revisao?target_user_id={{ target_user_id }}#reuploads">Revisar</a>.
     </p>
     {% endif %}
+    {% if not pode_editar %}
+    <p class="ds-card__texto mt-2">
+      Esta é a sua visão do pedido: você acompanha o andamento e pode copiar o
+      texto. Quem envia e atualiza cada etapa é a equipe.
+    </p>
+    {% endif %}
   </header>
 
   {% if mensagem %}
@@ -50,6 +56,7 @@
       A última checagem não encontrou a URL. Isso não prova a remoção, mas
       pode ser a hora de marcar o pedido como removido — só se você confirmar.
     </p>
+    {% if pode_editar %}
     <div class="flex flex-wrap gap-2">
       <form method="post" action="/remocao/{{ pedido.id }}/status">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -64,13 +71,17 @@
         <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">Checar de novo</button>
       </form>
     </div>
+    {% else %}
+    <p class="ds-dica">A equipe confirma a remoção antes de marcar como removido.</p>
+    {% endif %}
   </section>
   {% endif %}
 
   {% if pedido.vencido %}
   <p class="ds-alerta ds-alerta--sucesso" role="status">
-    A checagem de {{ dias_checagem }} dias venceu. Rode a checagem abaixo para
-    ver se a URL ainda aparece.
+    A checagem de {{ dias_checagem }} dias venceu.
+    {% if pode_editar %}Rode a checagem abaixo para ver se a URL ainda aparece.
+    {% else %}A equipe vai conferir se a URL ainda aparece.{% endif %}
   </p>
   {% endif %}
 
@@ -82,6 +93,7 @@
       </div>
       <span class="ds-badge ds-badge--alerta shrink-0">{{ aviso_modelo }}</span>
     </header>
+    {% if pode_editar %}
     <form method="post" action="/remocao/{{ pedido.id }}/texto" class="grid gap-2">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
@@ -92,6 +104,13 @@
         <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Salvar edição</button>
       </div>
     </form>
+    {% else %}
+    <textarea class="ds-input font-mono text-xs" id="texto-pedido-area" rows="14" readonly>{{ pedido.texto }}</textarea>
+    <div class="mt-2 flex flex-wrap gap-2">
+      <button type="button" class="ds-btn ds-btn--primario ds-btn--pequeno"
+              data-copiar="#texto-pedido-area">Copiar texto</button>
+    </div>
+    {% endif %}
   </section>
 
   <section class="ds-card" aria-labelledby="contato-dominio">
@@ -155,17 +174,20 @@
           RDAP. Nada aqui abre, baixa ou acessa a página do site.
         </p>
       </div>
+      {% if pode_editar %}
       <form method="post" action="/remocao/{{ pedido.id }}/cadeia" class="shrink-0">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
         <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Atualizar</button>
       </form>
+      {% endif %}
     </header>
 
     {% if not cadeia %}
     <p class="ds-alerta" role="status">
-      A cadeia deste domínio ainda não foi consultada. Use <strong>Atualizar</strong>
-      para consultar DNS e RDAP agora.
+      A cadeia deste domínio ainda não foi consultada.
+      {% if pode_editar %}Use <strong>Atualizar</strong> para consultar DNS e RDAP agora.
+      {% else %}A equipe consulta DNS e RDAP na próxima atualização.{% endif %}
     </p>
     {% else %}
     <p class="ds-dica">
@@ -214,6 +236,7 @@
       {% endfor %}
     </ol>
 
+    {% if pode_editar %}
     <form class="mt-3 grid gap-2" method="post" action="/remocao/{{ pedido.id }}/cadeia/host">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
@@ -232,6 +255,7 @@
       </div>
       <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Salvar hospedagem informada</button>
     </form>
+    {% endif %}
 
     {% if historico_cadeia|length > 1 %}
     <details class="mt-3">
@@ -270,8 +294,10 @@
           buscador e pelo seu botão de confirmação, nunca abrindo o site.
         </p>
       </div>
+      {% if pode_editar %}
       <a class="ds-btn ds-btn--fantasma ds-btn--pequeno shrink-0"
          href="/remocao-metricas.csv?target_user_id={{ target_user_id }}">Métricas CSV</a>
+      {% endif %}
     </header>
 
     <p class="ds-alerta ds-alerta--erro" role="note">{{ aviso_repasse }}</p>
@@ -390,7 +416,7 @@
              href="/remocao/{{ pedido.id }}?target_user_id={{ target_user_id }}&degrau={{ linha.acao.id }}#texto-degrau">
             Gerar texto para esta camada
           </a>
-          {% if linha.acao.estado_sem_atalho is not defined and escada_proximas.get(linha.acao.status) %}
+          {% if pode_editar and linha.acao.estado_sem_atalho is not defined and escada_proximas.get(linha.acao.status) %}
           <form class="grid gap-2" method="post"
                 action="/remocao/{{ pedido.id }}/escada/{{ linha.acao.id }}/status">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -404,6 +430,7 @@
             <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Atualizar degrau</button>
           </form>
           {% endif %}
+          {% if pode_editar %}
           <form class="flex gap-2" method="post"
                 action="/remocao/{{ pedido.id }}/escada/{{ linha.acao.id }}/confirmar">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -413,6 +440,7 @@
             <button type="submit" name="resultado" value="saiu"
                     class="ds-btn ds-btn--fantasma ds-btn--pequeno">Já saiu</button>
           </form>
+          {% endif %}
         </div>
         {% endif %}
       </li>
@@ -435,7 +463,7 @@
         <div class="flex shrink-0 flex-col gap-2">
           <a class="ds-btn ds-btn--fantasma ds-btn--pequeno"
              href="/remocao/{{ pedido.id }}?target_user_id={{ target_user_id }}&degrau={{ acao.id }}#texto-degrau">Gerar texto</a>
-          {% if escada_proximas.get(acao.status) %}
+          {% if pode_editar and escada_proximas.get(acao.status) %}
           <form class="grid gap-2" method="post"
                 action="/remocao/{{ pedido.id }}/escada/{{ acao.id }}/status">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -454,6 +482,7 @@
     </ul>
     {% endif %}
 
+    {% if pode_editar %}
     <details class="mt-3">
       <summary class="text-sm font-semibold text-primaria-clara">Adicionar camada na mão</summary>
       <form class="mt-2 grid gap-2" method="post"
@@ -476,6 +505,7 @@
         <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Adicionar camada</button>
       </form>
     </details>
+    {% endif %}
   </section>
 
   {% if acao_ativa %}
@@ -569,6 +599,7 @@
     </details>
   </section>
 
+  {% if pode_editar %}
   <section class="ds-card" aria-labelledby="status-pedido">
     <h2 class="ds-card__titulo" id="status-pedido">Status e anotação</h2>
     <form class="grid gap-3" method="post" action="/remocao/{{ pedido.id }}/status">
@@ -592,6 +623,7 @@
       <button type="submit" class="ds-btn ds-btn--primario ds-btn--pequeno">Atualizar status</button>
     </form>
   </section>
+  {% endif %}
 
   <section class="ds-card" aria-labelledby="checagem">
     <h2 class="ds-card__titulo" id="checagem">Checagem</h2>
@@ -625,11 +657,15 @@
         </div>
       </li>
     </ul>
+    {% if pode_editar %}
     <form method="post" action="/remocao/{{ pedido.id }}/checar" class="mt-2">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
       <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Checar agora</button>
     </form>
+    {% else %}
+    <p class="ds-dica mt-2">A checagem é feita pela equipe nas datas acima.</p>
+    {% endif %}
   </section>
 
   <section class="ds-card" aria-labelledby="links-confirmados">

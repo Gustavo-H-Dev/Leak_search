@@ -103,6 +103,39 @@ def test_redirecionamento_preserva_mensagem(criadora):
     assert "mensagem=Salvo" in resposta.headers["location"]
 
 
+def test_revisao_da_criadora_nao_mostra_nota_provedor_nem_confianca(criadora):
+    pagina = criadora.cliente.get("/revisao")
+    assert pagina.status_code == 200
+    for termo in ("Nota mínima", "filtro-provedor", "Confiança"):
+        assert termo not in pagina.text, termo
+
+
+def test_perfil_busca_nao_tem_mais_upload_de_fotos(criadora):
+    pagina = criadora.cliente.get("/perfil-busca")
+    assert pagina.status_code == 200
+    assert "Fotos para suas buscas" not in pagina.text
+    assert "Salvar foto" not in pagina.text
+    assert "busca visual" not in pagina.text.lower()
+
+
+def test_upload_de_foto_foi_removido(criadora):
+    token = _csrf(criadora.cliente.get("/perfil-busca").text)
+    resposta = criadora.cliente.post(
+        "/perfil-busca/fotos",
+        data={"csrf_token": token},
+        files={"arquivo": ("foto.jpg", b"x", "image/jpeg")},
+        follow_redirects=False,
+    )
+    assert resposta.status_code == 404
+
+
+def test_aviso_tecnico_de_smtp_nao_aparece_para_a_criadora(criadora):
+    pagina = criadora.cliente.get("/conta?secao=perfis")
+    assert pagina.status_code == 200
+    assert "SMTP_HOST" not in pagina.text
+    assert "Avisos por e-mail: em breve" in pagina.text
+
+
 def test_acompanhar_e_somente_leitura(criadora):
     pagina = criadora.cliente.get("/acompanhar")
     assert pagina.status_code == 200

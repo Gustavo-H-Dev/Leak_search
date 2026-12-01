@@ -15,7 +15,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import db, worker
-from app.core import agendamento, autenticacao, fila_buscas, limite_taxa
+from app.core import (
+    agendamento,
+    autenticacao,
+    fila_buscas,
+    limite_taxa,
+    representacao,
+)
 from app.main import app
 
 SENHA = "senha-teste-agendamento"
@@ -25,6 +31,26 @@ def _csrf(html: str) -> str:
     achado = re.search(r'name="csrf-token" content="([^"]+)"', html)
     assert achado, "token CSRF nao encontrado na pagina"
     return achado.group(1)
+
+
+def _autorizar(criadora_id):
+    perfis = [perfil["id"] for perfil in db.listar_perfis_monitorados(criadora_id)]
+    autorizacao_id = db.criar_autorizacao(
+        criadora_id,
+        ["monitoramento"],
+        perfis,
+        representacao.modos_padrao(),
+        contrato_versao="2026-11",
+        contrato_referencia="teste",
+        criado_por=criadora_id,
+    )
+    db.assinar_autorizacao(
+        autorizacao_id,
+        criadora_id,
+        "referencia_externa",
+        contrato_versao="2026-11",
+    )
+    return autorizacao_id
 
 
 def _entrar(cliente: TestClient, usuario: str) -> None:
@@ -62,6 +88,7 @@ def criadora(tmp_path):
         )
         db.confirmar_email(user_id)
         db.adicionar_perfil_monitorado(user_id, "instagram", "marianax")
+        _autorizar(user_id)
         with TestClient(app) as cliente:
             _entrar(cliente, "criadora_agenda")
             yield SimpleNamespace(cliente=cliente, id=user_id)
@@ -127,6 +154,20 @@ def test_uma_busca_em_andamento_impede_outra(criadora):
 
 
 # ------------------------------------------------------- fila e idempotencia
+
+
+def test_sem_autorizacao_ativa_a_busca_nao_dispara(criadora):
+    outra = db.criar_usuario(
+        "sem_contrato",
+        "sem_contrato@example.com",
+        autenticacao.hash_senha(SENHA),
+        public_name="Sem",
+        public_handle="semcontrato",
+    )
+    db.confirmar_email(outra)
+    ok, motivo = agendamento.pode_disparar_agora(outra)
+    assert ok is False
+    assert "Aguardando ativação" in motivo
 
 
 def test_scheduler_dispara_uma_vez_por_horario_mesmo_repetindo_o_ciclo(criadora):

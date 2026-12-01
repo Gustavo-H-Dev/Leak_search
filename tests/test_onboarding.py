@@ -14,8 +14,8 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from app import db
-from app.core import autenticacao, fluxo_busca, perfis_monitorados
+from app import db, main
+from app.core import autenticacao, fluxo_busca, perfis_monitorados, representacao
 from app.main import app
 
 SENHA = "senha-teste-onboarding"
@@ -25,6 +25,25 @@ def _csrf(html: str) -> str:
     achado = re.search(r'name="csrf-token" content="([^"]+)"', html)
     assert achado, "token CSRF nao encontrado na pagina"
     return achado.group(1)
+
+
+def _autorizar(criadora_id):
+    autorizacao_id = db.criar_autorizacao(
+        criadora_id,
+        ["monitoramento"],
+        [],
+        representacao.modos_padrao(),
+        contrato_versao="2026-11",
+        contrato_referencia="teste",
+        criado_por=criadora_id,
+    )
+    db.assinar_autorizacao(
+        autorizacao_id,
+        criadora_id,
+        "referencia_externa",
+        contrato_versao="2026-11",
+    )
+    return autorizacao_id
 
 
 def _entrar(cliente: TestClient, usuario: str) -> None:
@@ -59,6 +78,7 @@ def criadora(tmp_path):
             public_handle="marianax",
         )
         db.confirmar_email(user_id)
+        _autorizar(user_id)
         with TestClient(app) as cliente:
             _entrar(cliente, "criadora_nova")
             yield SimpleNamespace(cliente=cliente, id=user_id)
@@ -76,6 +96,26 @@ def test_onboarding_abre_no_passo_1_com_quatro_etapas(criadora):
         "Combinado",
     ):
         assert titulo in pagina.text
+
+
+def test_onboarding_deixa_o_agendamento_semanal_ativo(criadora):
+    perfis_monitorados.salvar_perfil(criadora.id, "instagram", "marianax")
+    token = _csrf(criadora.cliente.get("/onboarding?passo=4").text)
+    with (
+        patch.dict(os.environ, {"SERPAPI_API_KEY": "chave-teste"}),
+        patch("app.main.consultas_vazamento.gerar_consultas_busca", return_value=[]),
+        patch("app.main._executar_busca_provedor"),
+    ):
+        resposta = criadora.cliente.post(
+            "/onboarding/comecar",
+            data={"csrf_token": token},
+            follow_redirects=False,
+        )
+    assert resposta.status_code == 303
+    registro = db.obter_agendamento_busca(criadora.id)
+    assert registro is not None
+    assert int(registro["ativo"]) == 1
+    assert registro["frequencia"] == "semanal"
 
 
 def test_status_da_busca_expoe_o_progresso_ao_vivo(criadora):
@@ -412,8 +452,11 @@ def test_busca_inicial_roda_uma_vez_com_uma_consulta(criadora):
     perfis_monitorados.salvar_perfil(criadora.id, "instagram", "marianax")
     token = _csrf(criadora.cliente.get("/onboarding?passo=4").text)
     with (
-        patch.dict(os.environ, {"SERPAPI_API_KEY": "chave-teste"}),
-        patch("app.main._executar_busca_provedor") as executar,
+        patch.dict(
+            os.environ,
+            {"SERPAPI_API_KEY": "chave-teste", "TINYFISH_API_KEY": ""},
+        ),
+        patch("app.main._executar_primeira_busca_provedores") as executar,
         patch(
             "app.main.consultas_vazamento.gerar_consultas_busca",
             return_value=[{"modelo": "M1", "consulta": "marianax"}],
@@ -437,6 +480,50 @@ def test_busca_inicial_roda_uma_vez_com_uma_consulta(criadora):
         )
         assert repetida.status_code == 303
         assert executar.call_count == 1
+
+
+def test_busca_inicial_percorre_todos_os_provedores_ativos(criadora):
+    perfis_monitorados.salvar_perfil(criadora.id, "instagram", "marianax")
+    token = _csrf(criadora.cliente.get("/onboarding?passo=4").text)
+    with (
+        patch.dict(
+            os.environ,
+            {"SERPAPI_API_KEY": "chave-teste", "TINYFISH_API_KEY": "outra-chave"},
+        ),
+        patch("app.main._executar_primeira_busca_provedores") as executar,
+        patch(
+            "app.main.consultas_vazamento.gerar_consultas_busca",
+            return_value=[{"modelo": "M1", "consulta": "marianax"}],
+        ),
+    ):
+        resposta = criadora.cliente.post(
+            "/onboarding/comecar",
+            data={"csrf_token": token},
+            follow_redirects=False,
+        )
+    assert resposta.status_code == 303
+    assert executar.call_count == 1
+    assert executar.call_args.args[1] == ["serpapi", "tinyfish"]
+
+
+def test_primeira_busca_agrega_os_provedores_numa_execucao_so(criadora):
+    perfis_monitorados.salvar_perfil(criadora.id, "instagram", "marianax")
+    alvo = db.obter_usuario_por_id(criadora.id)
+    resumo = {"novos": 3, "total_resultados": 5, "consultas": ["marianax"]}
+    with patch("app.main.fluxo_busca.executar", return_value=resumo) as executar:
+        main._executar_primeira_busca_provedores(
+            alvo, ["serpapi", "tinyfish"], ["termo"], ["site"], 1, "google", {}
+        )
+    assert executar.call_count == 2
+    assert [chamada.args[1] for chamada in executar.call_args_list] == [
+        "serpapi",
+        "tinyfish",
+    ]
+    assert db.obter_configuracao(f"primeira_busca_disparada:{criadora.id}") == "1"
+    status = main._status_vazamento(criadora.id)
+    assert status["estado"] == "ok"
+    assert status["provedor"] == "serpapi+tinyfish"
+    assert status["novos"] == 6
 
 
 def test_falha_do_provedor_nao_queima_a_busca_inicial(criadora):

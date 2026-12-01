@@ -1111,6 +1111,7 @@ COLUNAS_BUSCA_PROVEDORES = {
     "chave_grupo": "TEXT NOT NULL DEFAULT ''",
     "consulta_log_id": "BIGINT",
     "posicao_busca": "INTEGER",
+    "nota_criadora": "TEXT NOT NULL DEFAULT ''",
 }
 _COLUNAS_BUSCA_PROVEDORES_SQLITE = {
     "execucao_id": "INTEGER",
@@ -1126,6 +1127,7 @@ _COLUNAS_BUSCA_PROVEDORES_SQLITE = {
     "chave_grupo": "TEXT NOT NULL DEFAULT ''",
     "consulta_log_id": "INTEGER",
     "posicao_busca": "INTEGER",
+    "nota_criadora": "TEXT NOT NULL DEFAULT ''",
 }
 
 
@@ -2516,6 +2518,7 @@ def listar_candidatos(user_id, status=None):
                phash, status, created_at, execucao_id, url_normalizada, dominio,
                nota, motivos_json, classificacao, primeira_vez_em, ultima_vez_em,
                novo_para_criadora, chave_grupo, consulta_log_id, posicao_busca,
+               nota_criadora,
                (SELECT modelo FROM consulta_log
                  WHERE id = search_candidates.consulta_log_id) AS consulta_modelo,
                (SELECT consulta_exata FROM consulta_log
@@ -2539,6 +2542,7 @@ def listar_candidatos_revisao(user_id, status=None, nota_minima=None):
                phash, status, created_at, execucao_id, url_normalizada, dominio,
                nota, motivos_json, classificacao, primeira_vez_em, ultima_vez_em,
                novo_para_criadora, chave_grupo, consulta_log_id, posicao_busca,
+               nota_criadora,
                (SELECT modelo FROM consulta_log
                  WHERE id = search_candidates.consulta_log_id) AS consulta_modelo,
                (SELECT consulta_exata FROM consulta_log
@@ -3210,6 +3214,7 @@ def listar_candidatos_revisao_filtrada(
                phash, status, created_at, execucao_id, url_normalizada, dominio,
                nota, motivos_json, classificacao, primeira_vez_em, ultima_vez_em,
                novo_para_criadora, chave_grupo, consulta_log_id, posicao_busca,
+               nota_criadora,
                (SELECT modelo FROM consulta_log
                  WHERE id = search_candidates.consulta_log_id) AS consulta_modelo,
                (SELECT consulta_exata FROM consulta_log
@@ -3372,7 +3377,7 @@ _COLUNAS_CANDIDATO = """
     id, user_id, url, title, source, snippet, thumbnail, engine, phash, status,
     created_at, execucao_id, url_normalizada, dominio, nota, motivos_json,
     classificacao, primeira_vez_em, ultima_vez_em, novo_para_criadora,
-    chave_grupo, consulta_log_id, posicao_busca
+    chave_grupo, consulta_log_id, posicao_busca, nota_criadora
 """
 
 
@@ -3461,7 +3466,7 @@ def obter_candidato(candidate_id, user_id):
             """
             SELECT id, user_id, url, title, source, snippet, thumbnail, engine,
                    phash, status, created_at, dominio, nota, motivos_json,
-                   chave_grupo, novo_para_criadora
+                   chave_grupo, novo_para_criadora, nota_criadora
             FROM search_candidates WHERE id = ? AND user_id = ?
             """,
             (candidate_id, user_id),
@@ -3476,6 +3481,17 @@ def atualizar_status_candidato(candidate_id, user_id, status):
             "UPDATE search_candidates SET status = ?, reviewed_at = ?"
             " WHERE id = ? AND user_id = ?",
             (status, _agora_utc(), candidate_id, user_id),
+        )
+        return cur.rowcount > 0
+
+
+def salvar_nota_criadora(candidate_id, user_id, texto):
+    """Mensagem opcional da criadora junto do "não sei", só para a equipe."""
+    with conexao() as conn:
+        cur = conn.execute(
+            "UPDATE search_candidates SET nota_criadora = ?"
+            " WHERE id = ? AND user_id = ?",
+            ((texto or "").strip()[:500], candidate_id, user_id),
         )
         return cur.rowcount > 0
 
