@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block titulo %}Acompanhar{% endblock %}
+{% block conteudo %}
+<div class="mx-auto grid w-full max-w-3xl gap-5 py-2">
+
+  <header>
+    <span class="ds-eyebrow">Acompanhar</span>
+    <h1 class="mt-2 mb-1 text-[clamp(1.6rem,5vw,2.25rem)] font-bold leading-tight tracking-tight text-texto">
+      O que está sendo feito
+    </h1>
+    <p class="ds-card__texto">
+      Só para acompanhar: status, prazos e o que já aconteceu. A equipe executa
+      e registra cada passo; você não precisa fazer nada aqui.
+    </p>
+  </header>
+
+  {% if mensagem %}<p class="ds-alerta ds-alerta--sucesso" role="status">{{ mensagem }}</p>{% endif %}
+
+  <section class="ds-card" aria-labelledby="pedidos-titulo">
+    <header class="ds-card__cabecalho">
+      <div>
+        <h2 class="ds-card__titulo" id="pedidos-titulo">Pedidos de retirada</h2>
+        <p class="ds-card__texto">Onde cada pedido está e quando a equipe checa de novo.</p>
+      </div>
+    </header>
+    {% if pedidos %}
+    <ul class="ds-lista">
+      {% for pedido in pedidos %}
+      <li class="ds-lista__item">
+        <div class="min-w-0">
+          <p class="ds-lista__titulo">{{ pedido.dominio or "Site" }}</p>
+          <p class="ds-lista__texto">
+            {{ status_nomes.get(pedido.status, pedido.status) }}
+            {% if pedido.proxima_checagem_em %}· próxima checagem em {{ pedido.proxima_checagem_em[:10] }}{% endif %}
+            {% if pedido.vencido %}· checagem atrasada{% endif %}
+          </p>
+          {% if pedido.url %}<p class="ds-dica break-words">{{ pedido.url }}</p>{% endif %}
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="ds-dica">Nenhum pedido de retirada aberto. Quando houver, ele aparece aqui.</p>
+    {% endif %}
+  </section>
+
+  <section class="ds-card" aria-labelledby="historico-titulo">
+    <header class="ds-card__cabecalho">
+      <div>
+        <h2 class="ds-card__titulo" id="historico-titulo">O que já aconteceu</h2>
+        <p class="ds-card__texto">Os últimos passos, sem detalhe técnico.</p>
+      </div>
+    </header>
+    {% if eventos %}
+    <ul class="ds-lista">
+      {% for evento in eventos %}
+      <li class="ds-lista__item">
+        <div class="min-w-0">
+          <p class="ds-lista__titulo">{{ evento.titulo }}</p>
+          <p class="ds-lista__texto">{{ evento.texto }}</p>
+          {% if evento.quando %}<p class="ds-dica">{{ evento.quando }}</p>{% endif %}
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="ds-dica">As primeiras ações aparecem aqui.</p>
+    {% endif %}
+  </section>
+
+  <div class="flex flex-wrap gap-2">
+    <a class="ds-btn ds-btn--secundario ds-btn--pequeno" href="{{ whatsapp_equipe }}" rel="noopener">Falar com a equipe</a>
+    <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/conta?secao=autorizacao">Ver autorização</a>
+  </div>
+</div>
+{% endblock %}

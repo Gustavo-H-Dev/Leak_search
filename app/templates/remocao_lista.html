@@ -34,7 +34,7 @@
   <p class="ds-alerta ds-alerta--sucesso" role="status">{{ mensagem }}</p>
   {% endif %}
 
-  {% if tarefas_escada %}
+  {% if tarefas_escada and current_user.role != "cliente" %}
   <section class="ds-card" aria-labelledby="tarefas-hoje">
     <h2 class="ds-card__titulo" id="tarefas-hoje">Tarefas de hoje ({{ tarefas_escada|length }})</h2>
     <p class="ds-card__texto">

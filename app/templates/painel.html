@@ -1,104 +1,156 @@
 {% extends "base.html" %}
-{% block titulo %}Painel{% endblock %}
+{% block titulo %}Início{% endblock %}
 {% block conteudo %}
+{% set s = resumo.situacao %}
 <div class="mx-auto grid w-full max-w-3xl gap-5 py-2">
 
   <header>
-    <span class="ds-eyebrow">Painel</span>
+    <span class="ds-eyebrow">Início</span>
     <h1 class="mt-2 mb-1 text-[clamp(1.6rem,5vw,2.25rem)] font-bold leading-tight tracking-tight text-texto">
-      {{ current_user.public_name or current_user.username }}
+      Olá, {{ current_user.public_name or current_user.username }}
     </h1>
-    <p class="ds-card__texto">
-      O que a busca encontrou, o que você já decidiu e quando ela roda de novo.
-    </p>
+    <p class="ds-card__texto">Como está o seu monitoramento e o que precisa de você agora.</p>
   </header>
 
   {% if mensagem %}<p class="ds-alerta ds-alerta--sucesso" role="status">{{ mensagem }}</p>{% endif %}
 
-  <section aria-label="Contadores da revisão" class="grid grid-cols-2 gap-3">
-    <a class="ds-card min-w-0 no-underline" href="/revisao">
-      <p class="m-0 text-[2rem] font-bold leading-none text-primaria-clara">{{ contadores.novos }}</p>
-      <p class="ds-card__texto mb-0 mt-2">Novos para revisar</p>
-    </a>
-    <a class="ds-card min-w-0 no-underline" href="/revisao?status=leaked">
-      <p class="m-0 text-[2rem] font-bold leading-none text-texto">{{ contadores.no_ar }}</p>
-      <p class="ds-card__texto mb-0 mt-2">No ar</p>
-    </a>
-    <a class="ds-card min-w-0 no-underline" href="/remocao">
-      <p class="m-0 text-[2rem] font-bold leading-none text-texto">{{ contadores.em_remocao }}</p>
-      <p class="ds-card__texto mb-0 mt-2">Em remoção</p>
-    </a>
-    <a class="ds-card min-w-0 no-underline" href="/remocao?status=removido">
-      <p class="m-0 text-[2rem] font-bold leading-none text-texto">{{ contadores.removidos }}</p>
-      <p class="ds-card__texto mb-0 mt-2">Removidos</p>
-    </a>
-    <a class="ds-card min-w-0 no-underline" href="/revisao">
-      <p class="m-0 text-[2rem] font-bold leading-none text-primaria-clara">{{ possiveis_reuploads }}</p>
-      <p class="ds-card__texto mb-0 mt-2">O mesmo conteúdo voltou</p>
-    </a>
-  </section>
-
-  {% if contadores.novos %}
-  <a class="ds-btn ds-btn--primario w-full justify-center sm:w-auto" href="/revisao">
-    Revisar {{ contadores.novos }} novo(s)
-  </a>
-  {% else %}
-  <p class="ds-alerta ds-alerta--sucesso" role="status">
-    Nada novo para revisar agora. Quando a próxima busca encontrar algo, aparece aqui.
-  </p>
+  {% if resumo.busca.em_andamento %}
+  <script>window.setTimeout(function () { window.location.reload(); }, 15000);</script>
   {% endif %}
 
-  <section class="ds-card" aria-labelledby="buscas-titulo">
+  <section class="ds-card ds-card--situacao ds-card--{{ s.tom }}" aria-labelledby="situacao-titulo">
+    <p class="ds-eyebrow">Sua situação</p>
+    <h2 class="ds-card__titulo mt-1" id="situacao-titulo">{{ s.titulo }}</h2>
+    <p class="ds-card__texto mb-0">{{ s.texto }}</p>
+  </section>
+
+  <section aria-labelledby="agora-titulo">
+    <h2 class="ds-card__titulo" id="agora-titulo">O que fazer agora</h2>
+    {% if resumo.tarefas %}
+    <ul class="ds-lista mt-2">
+      {% for tarefa in resumo.tarefas %}
+      <li class="ds-lista__item">
+        <div class="min-w-0">
+          <p class="ds-lista__titulo">{{ tarefa.titulo }}</p>
+          <p class="ds-lista__texto">{{ tarefa.texto }}</p>
+        </div>
+        <a class="ds-btn ds-btn--primario ds-btn--pequeno shrink-0" href="{{ tarefa.href }}">{{ tarefa.acao }}</a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="ds-alerta ds-alerta--sucesso mt-2" role="status">
+      Nada para você agora. Nós cuidamos do resto.
+    </p>
+    {% endif %}
+  </section>
+
+  {% if resumo.contadores.para_ver %}
+  <section class="ds-card" aria-labelledby="lote-titulo">
     <header class="ds-card__cabecalho">
       <div>
-        <h2 class="ds-card__titulo" id="buscas-titulo">Buscas</h2>
+        <h2 class="ds-card__titulo" id="lote-titulo">Para você ver</h2>
         <p class="ds-card__texto">
-          {% if agendamento.ativo %}
-          Agendado: {{ agendamento.resumo }}{% if agendamento.proxima %}, próxima em {{ agendamento.proxima }}{% endif %}.
+          {% if resumo.lote.tamanho < resumo.contadores.para_ver %}
+          Comece por {{ resumo.lote.tamanho }}. Você pode parar quando quiser.
           {% else %}
-          Nenhuma busca marcada ainda. O acompanhamento contínuo é combinado com a equipe.
+          São {{ resumo.contadores.para_ver }} no total. Dá para começar agora.
           {% endif %}
         </p>
       </div>
+      <span class="ds-badge ds-badge--alerta">{{ resumo.contadores.para_ver }}</span>
     </header>
+    {% if resumo.lote.total %}
+    <div class="mb-2 h-2 w-full overflow-hidden rounded-full bg-superficie-alta" role="img"
+         aria-label="{{ resumo.lote.decididos }} de {{ resumo.lote.total }} já decididos">
+      <span class="block h-full rounded-full bg-primaria" style="width: {{ resumo.lote.percentual }}%"></span>
+    </div>
+    <p class="ds-dica">{{ resumo.lote.decididos }} de {{ resumo.lote.total }} já decididos.</p>
+    {% endif %}
+    <a class="ds-btn ds-btn--primario ds-btn--pequeno mt-2" href="/revisao">
+      Comece por {{ resumo.lote.tamanho or 1 }}
+    </a>
+  </section>
+  {% endif %}
+
+  <section class="ds-card" aria-labelledby="acontecendo-titulo">
+    <header class="ds-card__cabecalho">
+      <div>
+        <h2 class="ds-card__titulo" id="acontecendo-titulo">O que está acontecendo</h2>
+        <p class="ds-card__texto">
+          {% if resumo.busca.ultima %}
+          Última busca: {{ resumo.busca.ultima }}.
+          {% else %}
+          Nenhuma busca concluída ainda.
+          {% endif %}
+          {% if resumo.busca.proxima %} Próxima: {{ resumo.busca.proxima }}.{% endif %}
+        </p>
+      </div>
+    </header>
+    <div class="grid grid-cols-2 gap-3">
+      <div class="min-w-0 rounded-xl border border-borda p-3">
+        <p class="m-0 text-[1.6rem] font-bold leading-none text-texto">{{ resumo.contadores.encontrados }}</p>
+        <p class="ds-card__texto mb-0 mt-1">Encontrados</p>
+      </div>
+      <div class="min-w-0 rounded-xl border border-borda p-3">
+        <p class="m-0 text-[1.6rem] font-bold leading-none text-texto">{{ resumo.contadores.em_andamento }}</p>
+        <p class="ds-card__texto mb-0 mt-1">Em andamento</p>
+      </div>
+      <div class="min-w-0 rounded-xl border border-borda p-3">
+        <p class="m-0 text-[1.6rem] font-bold leading-none text-texto">{{ resumo.contadores.removidos }}</p>
+        <p class="ds-card__texto mb-0 mt-1">Removidos</p>
+      </div>
+      <div class="min-w-0 rounded-xl border border-borda p-3">
+        <p class="m-0 text-[1.6rem] font-bold leading-none text-texto">{{ resumo.contadores.voltaram }}</p>
+        <p class="ds-card__texto mb-0 mt-1">Voltaram a aparecer</p>
+      </div>
+    </div>
+    {% if resumo.busca.em_andamento %}
+    <p class="ds-alerta mt-3" role="status">Estamos procurando. Você pode sair e voltar; avisamos quando terminar.</p>
+    {% elif resumo.busca.erro_visivel %}
+    <p class="ds-alerta mt-3" role="note">
+      A última busca teve um problema e a equipe já está cuidando. Nada do que você
+      já decidiu foi perdido.
+    </p>
+    {% endif %}
+    <div class="mt-3 flex flex-wrap gap-2">
+      <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/acompanhar">Ver removidos</a>
+      <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/revisao?status=leaked">Ainda no ar</a>
+    </div>
+  </section>
+
+  <section class="ds-card" aria-labelledby="fizemos-titulo">
+    <header class="ds-card__cabecalho">
+      <div>
+        <h2 class="ds-card__titulo" id="fizemos-titulo">O que fizemos</h2>
+        <p class="ds-card__texto">Os últimos passos, sem detalhe técnico.</p>
+      </div>
+    </header>
+    {% if resumo.eventos %}
     <ul class="ds-lista">
+      {% for evento in resumo.eventos %}
       <li class="ds-lista__item">
-        <div>
-          <p class="ds-lista__titulo">Última busca</p>
-          <p class="ds-lista__texto">
-            {% if agendamento.ultima %}
-            {{ (agendamento.ultima.criada_em|string)[:16]|replace("T", " ") }} UTC ·
-            {{ agendamento.ultima.resumo_json.get("novos", 0) }} novo(s)
-            {% if agendamento.ultima.erro %}· {{ agendamento.ultima.erro }}{% endif %}
-            {% else %}
-            Nenhuma execução registrada ainda.
-            {% endif %}
-          </p>
+        <div class="min-w-0">
+          <p class="ds-lista__titulo">{{ evento.titulo }}</p>
+          <p class="ds-lista__texto">{{ evento.texto }}</p>
+          {% if evento.quando %}<p class="ds-dica">{{ evento.quando }}</p>{% endif %}
         </div>
-        <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/configuracoes/historico">Histórico</a>
       </li>
-      <li class="ds-lista__item">
-        <div>
-          <p class="ds-lista__titulo">Remoções</p>
-          <p class="ds-lista__texto">Pedidos enviados, prazos de checagem e histórico.</p>
-        </div>
-        <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/remocao">Acompanhar</a>
-      </li>
-      <li class="ds-lista__item">
-        <div>
-          <p class="ds-lista__titulo">Linha do tempo</p>
-          <p class="ds-lista__texto">Detectado, revisado, enviado e removido, link por link.</p>
-        </div>
-        <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/linha-do-tempo">Abrir</a>
-      </li>
-      <li class="ds-lista__item">
-        <div>
-          <p class="ds-lista__titulo">Ajustes</p>
-          <p class="ds-lista__texto">Perfis monitorados, variações e avisos.</p>
-        </div>
-        <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/configuracoes/perfis">Configurar</a>
-      </li>
+      {% endfor %}
     </ul>
+    {% else %}
+    <p class="ds-dica">As primeiras ações aparecem aqui.</p>
+    {% endif %}
+    <a class="ds-btn ds-btn--fantasma ds-btn--pequeno mt-2" href="/acompanhar">Ver tudo o que foi feito</a>
+  </section>
+
+  <section class="ds-card" aria-labelledby="ajuda-titulo">
+    <h2 class="ds-card__titulo" id="ajuda-titulo">Precisa de ajuda?</h2>
+    <p class="ds-card__texto">Fale com a equipe ou registre um pedido. A resposta fica registrada.</p>
+    <div class="flex flex-wrap gap-2">
+      <a class="ds-btn ds-btn--secundario ds-btn--pequeno" href="{{ whatsapp_equipe }}" rel="noopener">Falar com a equipe</a>
+      <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/precisa-de-voce#responder-operador">Pedir uma ação</a>
+    </div>
   </section>
 </div>
 {% endblock %}

@@ -328,8 +328,8 @@ def test_tela_de_revisao_mostra_e_permite_descartar_reupload(ambiente):
         _entrar(cliente, "criadora_reupload")
         pagina = cliente.get("/revisao")
         assert pagina.status_code == 200
-        assert "Possíveis reuploads (1)" in pagina.text
-        assert "Possível reupload de item removido" in pagina.text
+        assert "O mesmo conteúdo voltou a aparecer (1)" in pagina.text
+        assert "Este conteúdo voltou a aparecer em" in pagina.text
         token = _csrf(pagina.text)
         resposta = cliente.post(
             f"/revisao/reupload/{alerta['id']}",

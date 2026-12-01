@@ -323,9 +323,11 @@ def test_painel_conta_fila_e_varreduras(ambiente):
 
     painel = ambiente.cliente.get("/")
     assert painel.status_code == 200
-    assert "Novos para revisar" in painel.text
-    assert "No ar" in painel.text
-    assert "Revisar 1 novo(s)" in painel.text
+    assert "Sua situação" in painel.text
+    assert "Precisa de você" in painel.text
+    assert "O que fazer agora" in painel.text
+    assert "Ainda no ar" in painel.text
+    assert "Comece por 1" in painel.text
     assert "Última busca" in painel.text
 
 

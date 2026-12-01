@@ -113,9 +113,9 @@
   {% if reuploads %}
   <section class="grid gap-3" id="reuploads" aria-labelledby="reuploads-titulo">
     <header>
-      <span class="ds-eyebrow">Monitor de reupload</span>
+      <span class="ds-eyebrow">O mesmo conteúdo voltou</span>
       <h2 class="ds-card__titulo" id="reuploads-titulo">
-        Possíveis reuploads ({{ reuploads|length }})
+        O mesmo conteúdo voltou a aparecer ({{ reuploads|length }})
       </h2>
       <p class="ds-card__texto">
         Um link novo com metadados parecidos com um item já confirmado ou
@@ -128,7 +128,7 @@
       <header class="ds-card__cabecalho">
         <div class="min-w-0">
           <p class="ds-lista__texto m-0">
-            <span class="ds-badge ds-badge--alerta">Possível reupload</span>
+            <span class="ds-badge ds-badge--alerta">Voltou a aparecer</span>
             {% if item.novo_dominio in dominios_reincidentes %}
             <span class="ds-badge ds-badge--perigo">domínio reincidente</span>
             {% endif %}
@@ -137,7 +137,7 @@
             {{ item.novo_titulo|truncate(140) }}
           </h3>
           <p class="ds-lista__texto mt-1">
-            Possível reupload de item removido em
+            Este conteúdo voltou a aparecer em
             {{ ((item.origem_removido_em or item.origem_leak_removido_em or "data não registrada")|string)[:10] }}
           </p>
         </div>
@@ -149,7 +149,7 @@
       <div class="overflow-x-auto">
         <table class="ds-tabela">
           <thead>
-            <tr><th>Metadado</th><th>Item removido</th><th>Possível reupload</th></tr>
+            <tr><th>Metadado</th><th>Item removido</th><th>Agora</th></tr>
           </thead>
           <tbody>
             <tr>

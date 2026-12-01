@@ -170,12 +170,14 @@ def test_cliente_nao_ve_historico_de_execucoes(ambiente):
     _entrar(cliente, "cliente_design")
     pagina = cliente.get("/")
     assert pagina.status_code == 200
-    # Sem o menu "Admin": a barra continua com o mesmo fluxo de quatro itens.
+    # Menu da criadora: quatro itens, sem busca na web e sem telas do operador.
     assert len(_itens_da_barra_inferior(pagina.text)) == 4
+    barra = _barra_inferior(pagina.text)
+    for destino in ('href="/"', 'href="/revisao"', 'href="/acompanhar"', 'href="/conta"'):
+        assert destino in barra, destino
     topo = _barra_superior(pagina.text)
     assert "Mais" in topo
-    assert 'href="/busca-web"' in topo
-    assert 'href="/configuracoes/conta"' in topo
+    assert 'href="/busca-web"' not in topo
     assert "Admin" not in topo
     assert "/execucoes" not in pagina.text
     assert "/usuarios" not in pagina.text

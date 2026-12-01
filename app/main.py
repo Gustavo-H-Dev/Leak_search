@@ -39,6 +39,7 @@ from app.core import (
     cadeia as cadeia_core,
     candidatos as candidatos_core,
     consultas_vazamento,
+    dashboard as dashboard_core,
     dominios_suspeitos as dominios_core,
     escada as escada_core,
     fluxo_busca,
@@ -905,12 +906,10 @@ def home(request: Request, mensagem: str = ""):
             request,
             "painel.html",
             {
-                "titulo": "Painel",
-                "contadores": db.contar_painel_revisao(usuario["id"], limiar),
-                "possiveis_reuploads": db.contar_possiveis_reuploads(
-                    usuario["id"]
-                ),
-                "agendamento": agendamento.estado(usuario["id"]),
+                "titulo": "Início",
+                "resumo": dashboard_core.resumo_dashboard(usuario["id"]),
+                "whatsapp_equipe": "https://wa.me/5548988664421?text="
+                + quote("Preciso de ajuda com o meu monitoramento"),
                 "limiar": limiar,
                 "mensagem": mensagem,
             },
@@ -1191,8 +1190,43 @@ def onboarding(request: Request, passo: int = 0, erro: str = "", mensagem: str =
     return templates.TemplateResponse(request, "onboarding.html", contexto)
 
 
+def _ir_para_conta(secao: str, erro: str = "", mensagem: str = ""):
+    destino = f"/conta?secao={secao}"
+    if erro:
+        destino += "&erro=" + quote(erro)
+    if mensagem:
+        destino += "&mensagem=" + quote(mensagem)
+    return RedirectResponse(destino, status_code=303)
+
+
+@app.get("/conta", response_class=HTMLResponse)
+def minha_conta(
+    request: Request,
+    secao: str = "perfis",
+    erro: str = "",
+    mensagem: str = "",
+):
+    """Conta da criadora em um só lugar: perfis, autorização, aparência, dados."""
+    if request.state.user["role"] == "operador":
+        return RedirectResponse("/operador", status_code=303)
+    secoes = {"perfis", "autorizacao", "aparencia", "dados"}
+    if secao not in secoes:
+        secao = "perfis"
+    contexto = _contexto_perfis(request, erro, mensagem)
+    contexto["passo"] = 1
+    if secao == "autorizacao":
+        contexto.update(_contexto_autorizacao(request, erro, mensagem))
+    elif secao == "dados":
+        contexto.update(_contexto_dados_conta(request, erro, mensagem))
+    contexto["secao"] = secao
+    contexto["titulo"] = "Minha conta"
+    return templates.TemplateResponse(request, "conta.html", contexto)
+
+
 @app.get("/configuracoes/perfis", response_class=HTMLResponse)
 def configuracoes_perfis(request: Request, erro: str = "", mensagem: str = ""):
+    if request.state.user["role"] == "cliente":
+        return _ir_para_conta("perfis", erro, mensagem)
     contexto = _contexto_perfis(request, erro, mensagem)
     contexto["passo"] = 1
     return templates.TemplateResponse(request, "perfis_monitorados.html", contexto)
@@ -4376,19 +4410,24 @@ def _apagar_arquivos_do_usuario(arquivos):
     return falha
 
 
+def _contexto_dados_conta(request: Request, erro: str = "", mensagem: str = ""):
+    return {
+        "titulo": "Minha conta",
+        "dados": db.contar_dados_conta(request.state.user["id"]),
+        "retencao_dias": db.dias_retencao_auditoria(),
+        "erro": erro,
+        "mensagem": mensagem,
+    }
+
+
 @app.get("/configuracoes/conta", response_class=HTMLResponse)
 def configuracao_conta(request: Request, erro: str = "", mensagem: str = ""):
-    usuario = request.state.user
+    if request.state.user["role"] == "cliente":
+        return _ir_para_conta("dados", erro, mensagem)
     return templates.TemplateResponse(
         request,
-        "conta.html",
-        {
-            "titulo": "Minha conta",
-            "dados": db.contar_dados_conta(usuario["id"]),
-            "retencao_dias": db.dias_retencao_auditoria(),
-            "erro": erro,
-            "mensagem": mensagem,
-        },
+        "conta_dados.html",
+        _contexto_dados_conta(request, erro, mensagem),
     )
 
 
@@ -4897,41 +4936,47 @@ def _autorizacao_visivel(request: Request, autorizacao_id: int):
     return autorizacao
 
 
-@app.get("/autorizacao", response_class=HTMLResponse)
-def autorizacao_da_criadora(request: Request, mensagem: str = "", erro: str = ""):
-    """Contrato de representação: escopos, perfis, PDF e linha do tempo."""
-    usuario = request.state.user
-    if usuario["role"] == "operador":
-        return RedirectResponse("/operador", status_code=303)
-    criadora_id = usuario["id"]
+def _contexto_autorizacao(request: Request, erro: str = "", mensagem: str = ""):
+    criadora_id = request.state.user["id"]
     autorizacoes = db.listar_autorizacoes(criadora_id)
     # Uma autorização por criadora; revogada libera criar outra (D98).
     pode_criar = not any(item["status"] != "revogada" for item in autorizacoes)
     eventos = {
         item["id"]: db.listar_eventos_autorizacao(item["id"]) for item in autorizacoes
     }
+    return {
+        "titulo": "Autorização de representação",
+        "autorizacoes": autorizacoes,
+        "pode_criar": pode_criar,
+        "eventos": eventos,
+        "escopos": representacao_core.ESCOPOS,
+        "modos": representacao_core.MODOS,
+        "modos_padrao": representacao_core.modos_padrao(),
+        "status_autorizacao": representacao_core.STATUS_AUTORIZACAO,
+        "situacao": representacao_core.situacao_para_tela(criadora_id),
+        "perfis": db.listar_perfis_monitorados(criadora_id),
+        "operadores": db.operadores_da_criadora(criadora_id),
+        "aviso_ciencia": representacao_core.AVISO_CIENCIA,
+        "aviso_anonimato": representacao_core.AVISO_ANONIMATO,
+        "aviso_contrato": representacao_core.AVISO_CONTRATO,
+        "retencao_meses": representacao_core.meses_retencao_contrato(),
+        "mensagem": mensagem,
+        "erro": erro,
+    }
+
+
+@app.get("/autorizacao", response_class=HTMLResponse)
+def autorizacao_da_criadora(request: Request, mensagem: str = "", erro: str = ""):
+    """Contrato de representação: escopos, perfis, PDF e linha do tempo."""
+    usuario = request.state.user
+    if usuario["role"] == "operador":
+        return RedirectResponse("/operador", status_code=303)
+    if usuario["role"] == "cliente":
+        return _ir_para_conta("autorizacao", erro, mensagem)
     return templates.TemplateResponse(
         request,
         "autorizacao.html",
-        {
-            "titulo": "Autorização de representação",
-            "autorizacoes": autorizacoes,
-            "pode_criar": pode_criar,
-            "eventos": eventos,
-            "escopos": representacao_core.ESCOPOS,
-            "modos": representacao_core.MODOS,
-            "modos_padrao": representacao_core.modos_padrao(),
-            "status_autorizacao": representacao_core.STATUS_AUTORIZACAO,
-            "situacao": representacao_core.situacao_para_tela(criadora_id),
-            "perfis": db.listar_perfis_monitorados(criadora_id),
-            "operadores": db.operadores_da_criadora(criadora_id),
-            "aviso_ciencia": representacao_core.AVISO_CIENCIA,
-            "aviso_anonimato": representacao_core.AVISO_ANONIMATO,
-            "aviso_contrato": representacao_core.AVISO_CONTRATO,
-            "retencao_meses": representacao_core.meses_retencao_contrato(),
-            "mensagem": mensagem,
-            "erro": erro,
-        },
+        _contexto_autorizacao(request, erro, mensagem),
     )
 
 
@@ -5262,6 +5307,31 @@ def exportar_autorizacao_csv(request: Request, autorizacao_id: int):
             )
         },
     )
+
+@app.get("/acompanhar", response_class=HTMLResponse)
+def acompanhar(request: Request, mensagem: str = ""):
+    """Acompanhamento somente leitura: pedidos, prazos e o que já aconteceu."""
+    usuario = request.state.user
+    if usuario["role"] == "operador":
+        return RedirectResponse("/operador", status_code=303)
+    criadora_id = usuario["id"]
+    pedidos = _pedidos_com_prazo(db.listar_pedidos_remocao(criadora_id))
+    return templates.TemplateResponse(
+        request,
+        "acompanhar.html",
+        {
+            "titulo": "Acompanhar",
+            "pedidos": pedidos,
+            "status_nomes": remocao_core.STATUS,
+            "eventos": dashboard_core.eventos_recentes(
+                db.dados_linha_do_tempo(criadora_id), limite=20
+            ),
+            "whatsapp_equipe": "https://wa.me/5548988664421?text="
+            + quote("Preciso de ajuda com o meu monitoramento"),
+            "mensagem": mensagem,
+        },
+    )
+
 
 @app.get("/precisa-de-voce", response_class=HTMLResponse)
 def precisa_de_voce(request: Request, mensagem: str = "", erro: str = ""):
