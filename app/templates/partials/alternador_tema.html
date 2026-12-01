@@ -1,0 +1,31 @@
+{# Alternador de tema: Claro, Escuro e Automático.
+
+   Rádios nativos (teclado: Tab para entrar no grupo, setas para trocar), com
+   rótulo em cada opção. Trocar envia o formulário sem recarregar a página na
+   mão (ui.js); sem JavaScript, o botão "Aplicar" aparece dentro de <noscript>. #}
+{% macro alternador(prefixo="tema", variante="compacto", proximo="/") -%}
+<form class="ds-tema ds-tema--{{ variante }}" method="post" action="/tema"
+      data-tema-form role="group" aria-label="Tema da interface">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="proximo" value="{{ proximo }}">
+  {% for opcao in tema_opcoes %}
+  <input class="ds-tema__radio" type="radio" name="tema" id="{{ prefixo }}-{{ opcao }}"
+         value="{{ opcao }}"{% if tema == opcao %} checked{% endif %}>
+  <label class="ds-tema__opcao" for="{{ prefixo }}-{{ opcao }}">
+    <svg class="ds-tema__icone" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+         aria-hidden="true" focusable="false">
+      {%- if opcao == "claro" -%}
+      <circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>
+      {%- elif opcao == "escuro" -%}
+      <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>
+      {%- else -%}
+      <circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" stroke="none"/>
+      {%- endif -%}
+    </svg>
+    <span class="ds-tema__rotulo">{{ tema_rotulos[opcao] }}</span>
+  </label>
+  {% endfor %}
+  <noscript><button class="ds-btn ds-btn--secundario ds-btn--pequeno" type="submit">Aplicar</button></noscript>
+</form>
+{%- endmacro %}

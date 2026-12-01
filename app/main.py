@@ -57,6 +57,7 @@ from app.core import (
     seguranca,
     serpapi,
     sites_oficiais,
+    tema as tema_core,
     tinyfish,
 )
 from app.core.middleware_auth import AutenticacaoMiddleware
@@ -101,13 +102,14 @@ _remover_criadoras_antigas()
 app = FastAPI(title="Monitoramento de Vazamentos")
 session_secret = db.obter_segredo_sessao()
 app.add_middleware(AutenticacaoMiddleware)
+COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() in {"1", "true", "yes"}
 app.add_middleware(
     SessionMiddleware,
     secret_key=session_secret,
     session_cookie="leak_search_session",
     max_age=14 * 24 * 60 * 60,
     same_site="lax",
-    https_only=os.getenv("COOKIE_SECURE", "false").lower() in {"1", "true", "yes"},
+    https_only=COOKIE_SECURE,
 )
 app.add_middleware(seguranca.CabecalhosSeguranca)
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
@@ -115,9 +117,18 @@ app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
 def _contexto_template(request: Request):
     session = request.scope.get("session", {})
+    usuario = getattr(request.state, "user", None)
+    # O tema vai no <html> ja na primeira resposta: nenhuma piscada.
+    tema = tema_core.resolver(usuario, request)
     return {
         "csrf_token": session.get("csrf_token", ""),
-        "current_user": getattr(request.state, "user", None),
+        "current_user": usuario,
+        "tema": tema,
+        "tema_cor": tema_core.cor_do_tema(tema),
+        "tema_cores_auto": tema_core.COR_DO_TEMA_AUTO,
+        "tema_opcoes": tema_core.TEMAS,
+        "tema_rotulos": tema_core.ROTULOS,
+        "caminho_atual": request.url.path,
     }
 
 
@@ -256,6 +267,31 @@ def _proximo_caminho(valor: str) -> str:
     if valor.startswith("/") and not valor.startswith("//") and not re.search(r"[\r\n]", valor):
         return valor
     return "/"
+
+
+@app.post("/tema", dependencies=_csrf())
+def definir_tema(
+    request: Request,
+    tema: str = Form(...),
+    proximo: str = Form("/"),
+):
+    """Troca o tema: grava no banco (se logada) e no cookie (vale no login)."""
+    valor = tema_core.normalizar(tema)
+    if valor is None:
+        raise HTTPException(status_code=400, detail="Tema inválido.")
+    usuario = getattr(request.state, "user", None)
+    if usuario:
+        db.definir_tema_usuario(usuario["id"], valor)
+        db.registrar_auditoria(
+            "tema_alterado",
+            actor=usuario,
+            alvo_tipo="usuario",
+            alvo_id=usuario["id"],
+            detalhe=f"Tema: {valor}.",
+        )
+    resposta = RedirectResponse(_proximo_caminho(proximo), status_code=303)
+    tema_core.aplicar_cookie(resposta, valor, secure=COOKIE_SECURE)
+    return resposta
 
 
 def _nova_sessao(request: Request, user_id: int):
@@ -400,11 +436,17 @@ async def login(
         )
     db.limpar_tentativas_login(username, ip)
     _nova_sessao(request, usuario["id"])
+    # A conta manda: o cookie passa a refletir o tema salvo na pessoa.
+    tema_salvo = tema_core.do_usuario(usuario)
     # Conta criada pelo admin entra no onboarding no primeiro acesso.
     if (usuario["role"] != "admin"
             and perfis_core.consumir_onboarding_pendente(usuario["id"])):
-        return RedirectResponse("/onboarding", status_code=303)
-    return RedirectResponse(_proximo_caminho(next), status_code=303)
+        resposta = RedirectResponse("/onboarding", status_code=303)
+    else:
+        resposta = RedirectResponse(_proximo_caminho(next), status_code=303)
+    if tema_salvo:
+        tema_core.aplicar_cookie(resposta, tema_salvo, secure=COOKIE_SECURE)
+    return resposta
 
 
 @app.get("/cadastro", response_class=HTMLResponse)

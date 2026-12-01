@@ -151,6 +151,7 @@ def iniciar_banco():
                 email_verified INTEGER NOT NULL DEFAULT 0,
                 role TEXT NOT NULL DEFAULT 'cliente',
                 plano TEXT NOT NULL DEFAULT 'gratis',
+                tema TEXT NOT NULL DEFAULT 'claro',
                 public_name TEXT,
                 public_handle TEXT,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -635,6 +636,7 @@ def _iniciar_banco_postgresql():
             email_verified INTEGER NOT NULL DEFAULT 0,
             role TEXT NOT NULL DEFAULT 'cliente',
             plano TEXT NOT NULL DEFAULT 'gratis',
+            tema TEXT NOT NULL DEFAULT 'claro',
             public_name TEXT,
             public_handle TEXT,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -1894,6 +1896,9 @@ def _migrar_usuarios():
             conn.execute(
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS public_handle TEXT"
             )
+            conn.execute(
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS tema TEXT NOT NULL DEFAULT 'claro'"
+            )
         else:
             colunas = {
                 coluna["name"] for coluna in conn.execute("PRAGMA table_info(users)")
@@ -1902,6 +1907,10 @@ def _migrar_usuarios():
                 conn.execute("ALTER TABLE users ADD COLUMN public_name TEXT")
             if "public_handle" not in colunas:
                 conn.execute("ALTER TABLE users ADD COLUMN public_handle TEXT")
+            if "tema" not in colunas:
+                conn.execute(
+                    "ALTER TABLE users ADD COLUMN tema TEXT NOT NULL DEFAULT 'claro'"
+                )
         conn.execute(
             "UPDATE users SET role = 'cliente' WHERE role = 'user'"
         )
@@ -1990,7 +1999,7 @@ def obter_usuario_por_login(login):
     with conexao() as conn:
         return conn.execute(
             """
-            SELECT id, username, email, password_hash, email_verified, role
+            SELECT id, username, email, password_hash, email_verified, role, tema
             FROM users WHERE lower(username) = lower(?)
                OR lower(email) = lower(?)
             LIMIT 1
@@ -2014,7 +2023,7 @@ def obter_usuario_por_id(user_id):
     with conexao() as conn:
         return conn.execute(
             """
-            SELECT id, username, email, email_verified, role, public_name,
+            SELECT id, username, email, email_verified, role, tema, public_name,
                    public_handle, created_at
             FROM users WHERE id = ?
             """,
@@ -2047,6 +2056,21 @@ def atualizar_perfil_usuario(user_id, role):
         cur = conn.execute(
             "UPDATE users SET role = ? WHERE id = ?",
             (role, user_id),
+        )
+        return cur.rowcount > 0
+
+
+def definir_tema_usuario(user_id: int, tema: str) -> bool:
+    """Guarda a preferencia de tema da pessoa (claro, escuro ou auto)."""
+    from app.core import tema as tema_core
+
+    valor = tema_core.normalizar(tema)
+    if valor is None:
+        raise ValueError("Tema inválido.")
+    with conexao() as conn:
+        cur = conn.execute(
+            "UPDATE users SET tema = ? WHERE id = ?",
+            (valor, user_id),
         )
         return cur.rowcount > 0
 
@@ -3749,7 +3773,7 @@ def obter_usuario_da_sessao(token_hash):
         return conn.execute(
             """
             SELECT u.id, u.username, u.email, u.role,
-                   u.public_name, u.public_handle
+                   u.tema, u.public_name, u.public_handle
             FROM auth_sessions s JOIN users u ON u.id = s.user_id
             WHERE s.token_hash = ? AND s.expires_at > ?
             """,

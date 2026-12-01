@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/alternador_tema.html" import alternador with context %}
 {% block titulo %}Minha conta{% endblock %}
 {% block conteudo %}
 <div class="mx-auto grid w-full max-w-3xl gap-5 py-2">
@@ -16,6 +17,16 @@
 
   {% if mensagem %}<p class="ds-alerta ds-alerta--sucesso" role="status">{{ mensagem }}</p>{% endif %}
   {% if erro %}<p class="ds-alerta ds-alerta--erro" role="alert">{{ erro }}</p>{% endif %}
+
+  <section class="ds-card" aria-labelledby="aparencia">
+    <h2 class="ds-card__titulo" id="aparencia">Aparência</h2>
+    <p class="ds-card__texto">
+      Escolha o tema da interface. “Automático” segue a configuração do seu
+      sistema operacional; sem preferência do sistema, fica claro. A escolha
+      fica salva na sua conta.
+    </p>
+    {{ alternador("tema-conta", "completo", request.url.path) }}
+  </section>
 
   <section class="ds-card" aria-labelledby="o-que-sai">
     <h2 class="ds-card__titulo" id="o-que-sai">O que será apagado</h2>

@@ -20,6 +20,7 @@ ROTAS_PUBLICAS = {
     "/verificar-instagram",
     "/debug-instagram",
     "/test-instagram",
+    "/tema",
 }
 
 

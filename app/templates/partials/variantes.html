@@ -29,7 +29,7 @@
         <span class="text-sm text-texto">{{ variante.texto }}</span>
         <span class="flex items-center gap-2 text-xs text-texto-suave">
           {{ "gerada" if variante.origem == "gerada" else "manual" }}
-          <input type="checkbox" name="variante_ativa" value="{{ variante.id }}" class="h-5 w-5 accent-[#f078ad]"{% if variante.ativo %} checked{% endif %}>
+          <input type="checkbox" name="variante_ativa" value="{{ variante.id }}" class="h-5 w-5 accent-primaria"{% if variante.ativo %} checked{% endif %}>
         </span>
       </label>
       {% endfor %}
@@ -41,7 +41,7 @@
       {% for sugestao in sugestoes %}
       <label class="flex items-center justify-between gap-3 rounded-xl border border-borda bg-fundo px-3 py-2.5">
         <span class="text-sm text-texto">{{ sugestao }}</span>
-        <input type="checkbox" name="nova_variante" value="{{ sugestao }}" checked class="h-5 w-5 accent-[#f078ad]">
+        <input type="checkbox" name="nova_variante" value="{{ sugestao }}" checked class="h-5 w-5 accent-primaria">
       </label>
       {% endfor %}
     </fieldset>

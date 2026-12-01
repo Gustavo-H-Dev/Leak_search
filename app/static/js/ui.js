@@ -98,6 +98,16 @@
     );
   });
 
+  // Alternador de tema: trocar o radio ja aplica a escolha no servidor.
+  document.addEventListener("change", function (evento) {
+    var campo = evento.target;
+    if (!campo || campo.type !== "radio") return;
+    var form = campo.closest("[data-tema-form]");
+    if (!form) return;
+    if (typeof form.requestSubmit === "function") form.requestSubmit();
+    else form.submit();
+  });
+
   function elemento(alvo) {
     return typeof alvo === "string" ? document.getElementById(alvo) : alvo;
   }

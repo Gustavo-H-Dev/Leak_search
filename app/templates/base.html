@@ -1,11 +1,15 @@
 <!doctype html>
-<html lang="pt-br">
+<html lang="pt-br" data-tema="{{ tema }}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="{{ csrf_token }}">
-  <meta name="theme-color" content="#111014">
+  <meta name="theme-color" content="{{ tema_cor }}">
+  {% if tema == "auto" %}
+  {% for media, cor in tema_cores_auto %}<meta name="theme-color" content="{{ cor }}" media="{{ media }}">
+  {% endfor %}{% endif %}
   <title>{% block titulo %}Monitoramento{% endblock %}</title>
+  <link rel="stylesheet" href="/static/css/tema.css">
   <link rel="stylesheet" href="/static/css/legado.css">
   <link rel="stylesheet" href="/static/css/app.css">
   <script src="/static/js/ui.js" defer></script>
@@ -14,6 +18,8 @@
   <script src="/static/js/remocao.js" defer></script>
 </head>
 {% from "componentes/_toast.html" import area_toast %}
+{% from "partials/alternador_tema.html" import alternador with context %}
+{% set destino_tema = caminho ~ ("?" ~ request.url.query if request.url.query else "") %}
 <body>
 {% set caminho = request.url.path %}
 {% set status_fila = request.query_params.get("status") %}
@@ -87,7 +93,7 @@
 {%- endmacro %}
 
 {% if current_user %}
-  <a class="fixed left-[-9999px] top-0 z-[80] rounded-br-xl bg-primaria px-4 py-2 text-sm font-semibold text-[#21131a] focus:left-0" href="#conteudo">Pular para o conteúdo</a>
+  <a class="fixed left-[-9999px] top-0 z-[80] rounded-br-xl bg-primaria px-4 py-2 text-sm font-semibold text-primaria-contraste focus:left-0" href="#conteudo">Pular para o conteúdo</a>
 
   <div class="lg:grid lg:grid-cols-[17rem_minmax(0,1fr)]">
     <aside class="hidden lg:flex lg:sticky lg:top-0 lg:h-dvh lg:flex-col lg:gap-6 lg:overflow-y-auto lg:border-r lg:border-borda lg:bg-superficie lg:px-4 lg:py-6">
@@ -112,6 +118,7 @@
       {% endif %}
 
       <div class="mt-auto grid gap-3 border-t border-borda pt-4">
+        {{ alternador("tema-lateral", "compacto", destino_tema) }}
         <p class="m-0 px-2 text-[0.8125rem] text-texto-suave">
           <span class="block font-semibold text-texto">{{ current_user.public_name or current_user.username }}</span>
           {% if current_user.role == "admin" %}Administrador{% elif current_user.role == "operador" %}Operador de representação{% else %}Cliente{% endif %}
@@ -130,6 +137,7 @@
       </a>
 
       <div class="flex items-center gap-1">
+        {{ alternador("tema-topo", "compacto", destino_tema) }}
         <details class="ds-topo-menu" data-nav-superior-menu>
           <summary class="ds-btn ds-btn--fantasma ds-btn--pequeno">{{ icone("mais") }}<span>Mais</span></summary>
           <div class="ds-nav-menu__painel">
@@ -165,6 +173,7 @@
         <span class="hidden sm:inline">Monitoramento</span>
       </a>
       <nav aria-label="Navegação principal" class="flex items-center gap-2">
+        {{ alternador("tema-publico", "compacto", destino_tema) }}
         <a class="ds-btn ds-btn--fantasma ds-btn--pequeno whitespace-nowrap" href="/login">Entrar</a>
         <a class="ds-btn ds-btn--primario ds-btn--pequeno whitespace-nowrap" href="/cadastro">Criar conta</a>
       </nav>

@@ -1,0 +1,252 @@
+/* Tokens de cor do produto: este e o unico lugar com valor de cor.
+
+   Dois temas coexistem, escolhidos por `data-tema` no <html> (definido no
+   servidor, antes da primeira pintura):
+   - claro (padrao): `:root` e [data-tema="claro"];
+   - escuro: [data-tema="escuro"] — a identidade que o produto ja tinha;
+   - auto: segue o sistema; sem preferencia do sistema, fica claro.
+
+   Quem consome cor usa var(--token) ou, quando precisa de transparencia,
+   rgb(var(--token-rgb) / N%).
+
+   Regras:
+   - nenhum hex/rgb/hsl fora deste arquivo (ver scripts/verificar_cores.py);
+   - icones herdam currentColor;
+   - texto 4.5:1 e foco/icones 3:1 nos dois temas (scripts/contraste.py). */
+
+:root {
+  color-scheme: light;
+
+  /* Superficies */
+  --bg: #fbf8f5;
+  --bg-rgb: 251 248 245;
+  --surface: #ffffff;
+  --surface-2: #fce8ef;
+  --surface-inset: #f7f3f1;
+  --surface-panel: #fdf4f7;
+  --surface-deep: #fbf3f0;
+  --surface-scan: #f8f3f1;
+  --surface-hover: #fdf1f5;
+  --skeleton-mid: #ede7ec;
+
+  /* Texto */
+  --text: #1e2a47;
+  --text-body: #33405c;
+  --text-muted: #5b6478;
+  --text-muted-legado: #5b6478;
+  --text-icon: #6b7280;
+
+  /* Bordas */
+  --border: #e6e1ea;
+  --border-rgb: 230 225 234;
+  --border-strong: #cfc7d6;
+  --border-strong-hover: #b9aec3;
+  --border-panel: #e6e1ea;
+  --border-inset: #e6e1ea;
+
+  /* Marca */
+  --primary: #c2255c;
+  --primary-rgb: 194 37 92;
+  --primary-soft: #a31b4d;
+  --primary-soft-rgb: 163 27 77;
+  --primary-contrast: #ffffff;
+  --accent-soft: rgb(var(--primary-rgb) / 8%);
+
+  /* Sucesso */
+  --success: #2a8464;
+  --success-rgb: 42 132 100;
+  --success-bg: #dff3ea;
+  --success-border: #b4dcc9;
+  --success-border-strong: #8fcbb2;
+  --success-text: #1d6b4e;
+  --success-text-strong: #175843;
+
+  /* Aviso */
+  --warning: #9a6208;
+  --warning-rgb: 217 138 31;
+  --warning-bg: #fdf0d8;
+  --warning-border: #ebcb93;
+  --warning-text: #8a5a00;
+
+  /* Perigo */
+  --danger: #b42318;
+  --danger-rgb: 180 35 24;
+  --danger-bg: #fde8e6;
+  --danger-bg-deep: #fbddda;
+  --danger-bg-hover: #f9cfca;
+  --danger-border: #e7b3ad;
+  --danger-border-strong: #d08a82;
+  --danger-border-deep: #c98b84;
+  --danger-text: #8a1c13;
+  --danger-text-strong: #7a1910;
+
+  /* Sobreposicoes, brilhos e sombras */
+  --overlay-rgb: 0 0 0;
+  --shadow-rgb: 32 24 40;
+  /* Painel e CTA escuros da landing: sao uma amostra do produto, nao a
+     superficie da pagina, entao ficam iguais nos dois temas. */
+  --painel-a: #241f28;
+  --painel-b: #17151a;
+  --cta-a: #1e1a22;
+  --cta-b: #151318;
+  --panel-shadow-rgb: 0 0 0;
+  --wash-rgb: 255 255 255;
+  --text-on-panel: #f5f0f5;
+  --text-on-panel-muted: #b3aab6;
+  --glow-rgb: 255 226 236;
+  --scan-glow-rgb: 252 232 239;
+  --shadow: 0 18px 40px rgb(var(--shadow-rgb) / 12%);
+
+  /* Foco: azul-tinta com 2px de contorno visivel em fundo claro */
+  --focus-ring: #1e2a47;
+}
+
+[data-tema="escuro"] {
+  color-scheme: dark;
+
+  /* Superficies */
+  --bg: #111014;
+  --bg-rgb: 17 16 20;
+  --surface: #19171d;
+  --surface-2: #201d24;
+  --surface-inset: #151319;
+  --surface-panel: #211d25;
+  --surface-deep: #17151a;
+  --surface-scan: #17151b;
+  --surface-hover: #1d1920;
+  --skeleton-mid: #2a252f;
+
+  /* Texto */
+  --text: #f5f0f5;
+  --text-body: #ded7e0;
+  --text-muted: #b3aab6;
+  --text-muted-legado: #aaa1ad;
+  --text-icon: #827984;
+
+  /* Bordas */
+  --border: #302b34;
+  --border-rgb: 48 43 52;
+  --border-strong: #463f4c;
+  --border-strong-hover: #51434e;
+  --border-panel: #38303a;
+  --border-inset: #39333e;
+
+  /* Marca */
+  --primary: #f078ad;
+  --primary-rgb: 240 120 173;
+  --primary-soft: #ffacd0;
+  --primary-soft-rgb: 255 172 208;
+  --primary-contrast: #21131a;
+  --accent-soft: rgb(var(--primary-rgb) / 10%);
+
+  /* Sucesso */
+  --success: #6fd79b;
+  --success-rgb: 111 215 155;
+  --success-bg: #192a21;
+  --success-border: #3d6652;
+  --success-border-strong: #456b55;
+  --success-text: #a9e3be;
+  --success-text-strong: #b7e8c5;
+
+  /* Aviso */
+  --warning: #f0b45a;
+  --warning-rgb: 240 180 90;
+  --warning-bg: #2e281b;
+  --warning-border: #765d34;
+  --warning-text: #f0d7a4;
+
+  /* Perigo */
+  --danger: #ff8fab;
+  --danger-rgb: 255 143 171;
+  --danger-bg: #422331;
+  --danger-bg-deep: #321b25;
+  --danger-bg-hover: #5a2c40;
+  --danger-border: #754052;
+  --danger-border-strong: #a74b70;
+  --danger-border-deep: #6c364a;
+  --danger-text: #ffd9e8;
+  --danger-text-strong: #ffb4c8;
+
+  /* Sobreposicoes, brilhos e sombras */
+  --overlay-rgb: 255 255 255;
+  --shadow-rgb: 0 0 0;
+  --glow-rgb: 148 49 97;
+  --scan-glow-rgb: 165 64 111;
+  --shadow: 0 18px 40px rgb(var(--shadow-rgb) / 35%);
+
+  /* Foco */
+  --focus-ring: var(--primary-soft);
+}
+
+/* Automatico: quem decide e o sistema operacional. */
+[data-tema="auto"] {
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-tema="auto"] {
+    --bg: #111014;
+    --bg-rgb: 17 16 20;
+    --surface: #19171d;
+    --surface-2: #201d24;
+    --surface-inset: #151319;
+    --surface-panel: #211d25;
+    --surface-deep: #17151a;
+    --surface-scan: #17151b;
+    --surface-hover: #1d1920;
+    --skeleton-mid: #2a252f;
+
+    --text: #f5f0f5;
+    --text-body: #ded7e0;
+    --text-muted: #b3aab6;
+    --text-muted-legado: #aaa1ad;
+    --text-icon: #827984;
+
+    --border: #302b34;
+    --border-rgb: 48 43 52;
+    --border-strong: #463f4c;
+    --border-strong-hover: #51434e;
+    --border-panel: #38303a;
+    --border-inset: #39333e;
+
+    --primary: #f078ad;
+    --primary-rgb: 240 120 173;
+    --primary-soft: #ffacd0;
+    --primary-soft-rgb: 255 172 208;
+    --primary-contrast: #21131a;
+    --accent-soft: rgb(var(--primary-rgb) / 10%);
+
+    --success: #6fd79b;
+    --success-rgb: 111 215 155;
+    --success-bg: #192a21;
+    --success-border: #3d6652;
+    --success-border-strong: #456b55;
+    --success-text: #a9e3be;
+    --success-text-strong: #b7e8c5;
+
+    --warning: #f0b45a;
+    --warning-rgb: 240 180 90;
+    --warning-bg: #2e281b;
+    --warning-border: #765d34;
+    --warning-text: #f0d7a4;
+
+    --danger: #ff8fab;
+    --danger-rgb: 255 143 171;
+    --danger-bg: #422331;
+    --danger-bg-deep: #321b25;
+    --danger-bg-hover: #5a2c40;
+    --danger-border: #754052;
+    --danger-border-strong: #a74b70;
+    --danger-border-deep: #6c364a;
+    --danger-text: #ffd9e8;
+    --danger-text-strong: #ffb4c8;
+
+    --overlay-rgb: 255 255 255;
+    --shadow-rgb: 0 0 0;
+    --glow-rgb: 148 49 97;
+    --scan-glow-rgb: 165 64 111;
+    --shadow: 0 18px 40px rgb(var(--shadow-rgb) / 35%);
+
+    --focus-ring: var(--primary-soft);
+  }
+}
