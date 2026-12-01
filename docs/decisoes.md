@@ -998,3 +998,24 @@ cada chamada num contador por dia no mesmo store do limite de 30/min (Redis
 quando existe, memória senão). `tinyfish.pesquisar` reserva antes de pedir e
 levanta `TinyFishLimiteDiario` ao passar do teto, com a hora do reset;
 `/limites` mostra usadas, teto e quanto resta.
+
+### D98 — Agendamento da busca é decisão do admin
+
+A criadora decidia frequência, horário e disparo da própria busca, o que
+contraria a operação: o ritmo de varredura é do serviço. A seção saiu de
+`/configuracoes/perfis` (`partials/agendamento.html` foi removido) e as rotas
+`/configuracoes/agendamento*` e `/configuracoes/escanear-agora` deram lugar a
+`/admin/agendamentos`, que lista as contas `cliente` com o agendamento de cada
+uma, salva, desliga e dispara com auditoria (`agendamento_alterado`). A criadora
+continua vendo quando a próxima busca roda no painel e no histórico; ela só não
+decide mais. No `/painel`, o atalho de Ajustes deixou de citar horário.
+
+### D99 — Uma autorização por criadora, sem exigir PDF
+
+Duas autorizações ao mesmo tempo deixavam dois contratos vigentes e duas listas
+de escopo para a mesma ação. Agora `POST /autorizacao` recusa quando já existe
+uma com status diferente de `revogada`, e a tela troca o formulário por um aviso
+apontando "Suas autorizações"; revogar libera criar outra. A assinatura não
+exige mais PDF anexado nem referência do contrato: basta o aceite de ciência, e
+o PDF continua opcional no upload. O texto de retenção e exportação continua
+valendo para quando o arquivo existir.

@@ -34,6 +34,7 @@
     {% endif %}
   </p>
 
+  {% if pode_criar %}
   <section class="ds-card" aria-labelledby="nova-autorizacao">
     <header class="ds-card__cabecalho">
       <div>
@@ -95,7 +96,7 @@
       </div>
 
       <div class="ds-campo">
-        <label class="ds-rotulo" for="contrato-arquivo">PDF assinado (opcional agora)</label>
+        <label class="ds-rotulo" for="contrato-arquivo">PDF assinado (opcional)</label>
         <input class="ds-input" id="contrato-arquivo" name="arquivo" type="file" accept="application/pdf">
         <p class="ds-dica">Só PDF até 10 MB. Fica na pasta privada do servidor, fora de /static.</p>
       </div>
@@ -103,6 +104,12 @@
       <button type="submit" class="ds-btn ds-btn--primario">Criar autorização</button>
     </form>
   </section>
+  {% else %}
+  <p class="ds-alerta" role="note">
+    Você já tem uma autorização. Edite a existente em “Suas autorizações”, abaixo.
+    Só depois de revogá-la é possível criar outra.
+  </p>
+  {% endif %}
 
   {% if autorizacoes %}
   <section class="ds-card" aria-labelledby="minhas-autorizacoes">

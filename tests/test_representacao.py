@@ -398,3 +398,60 @@ def test_lembrete_de_perfis_e_gerado_no_prazo(ambiente):
     assert perfil["conferido_em"]
     assert perfil["conferido_por"] == "operador_r"
     assert perfil["conferido_como"] == "manual"
+
+
+def test_uma_autorizacao_por_criadora(ambiente):
+    criadora = TestClient(app)
+    _entrar(criadora, "criadora_r")
+    pagina = criadora.get("/autorizacao")
+    dados = {
+        "csrf_token": _csrf(pagina.text),
+        "escopo": "avisos_site",
+        "perfil": str(ambiente["perfil"]),
+        "contrato_versao": "2026-12",
+    }
+    primeira = criadora.post("/autorizacao", data=dados, follow_redirects=True)
+    assert "Autoriza" in primeira.text
+    assert len(db.listar_autorizacoes(ambiente["criadora"])) == 1
+
+    pagina = criadora.get("/autorizacao")
+    assert "Criar autorização" not in pagina.text
+    dados["csrf_token"] = _csrf(pagina.text)
+    segunda = criadora.post("/autorizacao", data=dados, follow_redirects=True)
+    assert "já tem uma autorização" in segunda.text
+    assert len(db.listar_autorizacoes(ambiente["criadora"])) == 1
+
+
+def test_revogada_libera_criar_outra(ambiente):
+    autorizacao_id = _autorizacao(ambiente)
+    db.mudar_status_autorizacao(
+        autorizacao_id, ambiente["criadora"], "revogada", "teste"
+    )
+    criadora = TestClient(app)
+    _entrar(criadora, "criadora_r")
+    assert "Criar autorização" in criadora.get("/autorizacao").text
+
+
+def test_assinar_nao_exige_pdf_nem_referencia(ambiente):
+    autorizacao_id = db.criar_autorizacao(
+        ambiente["criadora"],
+        ["avisos_site"],
+        [ambiente["perfil"]],
+        representacao.modos_padrao(),
+        contrato_versao="2026-12",
+        criado_por=ambiente["criadora"],
+    )
+    criadora = TestClient(app)
+    _entrar(criadora, "criadora_r")
+    token = _csrf(criadora.get("/autorizacao").text)
+    resposta = criadora.post(
+        f"/autorizacao/{autorizacao_id}/assinar",
+        data={
+            "csrf_token": token,
+            "ciencia": "1",
+            "metodo_assinatura": "referencia_externa",
+        },
+        follow_redirects=True,
+    )
+    assert "Autorização ativa." in resposta.text
+    assert db.obter_autorizacao(autorizacao_id)["status"] == "ativa"

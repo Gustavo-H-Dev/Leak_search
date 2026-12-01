@@ -4618,6 +4618,7 @@ ACAO_AUDITORIA = {
     "modelo_texto": "Modelo de texto alterado",
     "plano_alterado": "Limite de plano alterado",
     "perfil_criado": "Perfil monitorado criado",
+    "agendamento_alterado": "Agendamento de busca alterado",
     "perfil_removido": "Perfil monitorado removido",
     "usuario_excluido": "Usuário excluído pelo admin",
 }

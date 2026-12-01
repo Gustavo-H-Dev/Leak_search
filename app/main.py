@@ -1222,35 +1222,95 @@ def salvar_preferencias_de_aviso(
     return _voltar_para_perfis("mensagem", "Preferências de aviso salvas.")
 
 
-@app.post("/configuracoes/agendamento", dependencies=_csrf())
-def salvar_agendamento_da_criadora(
+# ------------------------------------ agendamento (decisao do admin)
+
+def _voltar_para_agendamentos(chave: str, texto: str):
+    return RedirectResponse(
+        f"/admin/agendamentos?{chave}={quote(texto)}", status_code=303
+    )
+
+
+@app.get(
+    "/admin/agendamentos",
+    response_class=HTMLResponse,
+    dependencies=[Depends(exigir_admin)],
+)
+def admin_agendamentos(request: Request, mensagem: str = "", erro: str = ""):
+    """Só o admin decide quando cada criadora é escaneada."""
+    contas = [
+        {"usuario": dict(usuario), "agendamento": agendamento.estado(usuario["id"])}
+        for usuario in db.listar_usuarios()
+        if usuario["role"] == "cliente"
+    ]
+    return templates.TemplateResponse(
+        request,
+        "admin_agendamentos.html",
+        {
+            "titulo": "Agendamentos",
+            "contas": contas,
+            "frequencias": agendamento.FREQUENCIAS,
+            "dias_semana": agendamento.DIAS_SEMANA,
+            "horas": agendamento.HORAS,
+            "status_textos": agendamento.STATUS_TEXTOS,
+            "motivos": agendamento.MOTIVOS_FALHA,
+            "mensagem": mensagem,
+            "erro": erro,
+        },
+    )
+
+
+def _auditar_agendamento(request: Request, usuario_id: int, detalhe: str):
+    db.registrar_auditoria(
+        "agendamento_alterado",
+        actor=request.state.user,
+        alvo_tipo="usuario",
+        alvo_id=usuario_id,
+        detalhe=detalhe,
+        ip=seguranca.ip_do_cliente(request),
+        em_nome_de=usuario_id,
+    )
+
+
+@app.post("/admin/agendamentos/{usuario_id}", dependencies=_admin_csrf())
+def admin_salvar_agendamento(
     request: Request,
+    usuario_id: int,
     frequencia: str = Form("semanal"),
     hora: str = Form("9"),
     dia_semana: str = Form("0"),
 ):
-    """Agenda diaria ou semanal da propria criadora (padrao: semanal)."""
+    if db.obter_usuario_por_id(usuario_id) is None:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado.")
     try:
-        agendamento.salvar(request.state.user["id"], frequencia, hora, dia_semana)
+        agendamento.salvar(usuario_id, frequencia, hora, dia_semana)
     except ValueError as falha:
-        return _voltar_para_perfis("erro", str(falha))
-    return _voltar_para_perfis("mensagem", "Agendamento salvo.")
-
-
-@app.post("/configuracoes/agendamento/desligar", dependencies=_csrf())
-def desligar_agendamento_da_criadora(request: Request):
-    if not agendamento.desativar(request.state.user["id"]):
-        return _voltar_para_perfis("mensagem", "Não havia agendamento para desligar.")
-    return _voltar_para_perfis("mensagem", "Agendamento desligado.")
-
-
-@app.post("/configuracoes/escanear-agora", dependencies=_csrf())
-def escanear_agora(request: Request):
-    """Coloca uma busca na fila sem esperar o horario agendado."""
-    execucao_id, mensagem = agendamento.disparar_agora(
-        request.state.user["id"], origem="manual"
+        return _voltar_para_agendamentos("erro", str(falha))
+    _auditar_agendamento(
+        request, usuario_id, f"Frequência {frequencia}, {hora}h, dia {dia_semana}."
     )
-    return _voltar_para_perfis("mensagem" if execucao_id else "erro", mensagem)
+    return _voltar_para_agendamentos("mensagem", "Agendamento salvo.")
+
+
+@app.post("/admin/agendamentos/{usuario_id}/desligar", dependencies=_admin_csrf())
+def admin_desligar_agendamento(request: Request, usuario_id: int):
+    if db.obter_usuario_por_id(usuario_id) is None:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado.")
+    if not agendamento.desativar(usuario_id):
+        return _voltar_para_agendamentos(
+            "mensagem", "Não havia agendamento para desligar."
+        )
+    _auditar_agendamento(request, usuario_id, "Agendamento desligado.")
+    return _voltar_para_agendamentos("mensagem", "Agendamento desligado.")
+
+
+@app.post("/admin/agendamentos/{usuario_id}/escanear-agora", dependencies=_admin_csrf())
+def admin_escanear_agora(request: Request, usuario_id: int):
+    if db.obter_usuario_por_id(usuario_id) is None:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado.")
+    execucao_id, mensagem = agendamento.disparar_agora(usuario_id, origem="manual")
+    if execucao_id:
+        _auditar_agendamento(request, usuario_id, "Busca disparada pelo admin.")
+    return _voltar_para_agendamentos("mensagem" if execucao_id else "erro", mensagem)
 
 
 @app.get("/configuracoes/historico", response_class=HTMLResponse)
@@ -4790,6 +4850,8 @@ def autorizacao_da_criadora(request: Request, mensagem: str = "", erro: str = ""
         return RedirectResponse("/operador", status_code=303)
     criadora_id = usuario["id"]
     autorizacoes = db.listar_autorizacoes(criadora_id)
+    # Uma autorização por criadora; revogada libera criar outra (D98).
+    pode_criar = not any(item["status"] != "revogada" for item in autorizacoes)
     eventos = {
         item["id"]: db.listar_eventos_autorizacao(item["id"]) for item in autorizacoes
     }
@@ -4799,6 +4861,7 @@ def autorizacao_da_criadora(request: Request, mensagem: str = "", erro: str = ""
         {
             "titulo": "Autorização de representação",
             "autorizacoes": autorizacoes,
+            "pode_criar": pode_criar,
             "eventos": eventos,
             "escopos": representacao_core.ESCOPOS,
             "modos": representacao_core.MODOS,
@@ -4822,8 +4885,17 @@ async def criar_autorizacao_da_criadora(request: Request):
     usuario = request.state.user
     if usuario["role"] == "operador":
         raise HTTPException(status_code=403, detail="Só a criadora cria a autorização.")
-    formulario = await request.form()
     criadora_id = usuario["id"]
+    existentes = db.listar_autorizacoes(criadora_id)
+    if any(item["status"] != "revogada" for item in existentes):
+        return RedirectResponse(
+            "/autorizacao?erro="
+            + quote(
+                "Você já tem uma autorização. Edite a existente em vez de criar outra."
+            ),
+            status_code=303,
+        )
+    formulario = await request.form()
     escopo = formulario.getlist("escopo")
     perfis = formulario.getlist("perfil")
     versao = str(formulario.get("contrato_versao") or "").strip()
@@ -4968,14 +5040,6 @@ async def assinar_autorizacao_da_criadora(request: Request, autorizacao_id: int)
     if ciencia not in {"1", "on", "true", "sim"}:
         return RedirectResponse(
             f"/autorizacao?erro={quote('Marque o aviso de ciência antes de assinar.')}",
-            status_code=303,
-        )
-    if not (
-        autorizacao.get("contrato_arquivo") or autorizacao.get("contrato_referencia")
-    ):
-        return RedirectResponse(
-            "/autorizacao?erro="
-            + quote("Anexe o PDF assinado ou informe a referência do contrato."),
             status_code=303,
         )
     resultado = db.assinar_autorizacao(

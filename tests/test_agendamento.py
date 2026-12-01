@@ -266,15 +266,34 @@ def test_duas_criadoras_juntas_respeitam_30_por_minuto():
 # --------------------------------------------------------------------- telas
 
 
-def test_tela_de_perfis_mostra_agendamento_e_salva(criadora):
+def _admin(nome="admin_agenda") -> TestClient:
+    admin_id = db.criar_usuario(
+        nome, f"{nome}@example.com", autenticacao.hash_senha(SENHA)
+    )
+    db.atualizar_perfil_usuario(admin_id, "admin")
+    db.confirmar_email(admin_id)
+    admin = TestClient(app)
+    _entrar(admin, nome)
+    return admin
+
+
+def test_criadora_nao_ve_nem_agenda_a_busca(criadora):
     pagina = criadora.cliente.get("/configuracoes/perfis")
     assert pagina.status_code == 200
-    assert "Escaneamento agendado" in pagina.text
-    assert "Escanear agora" in pagina.text
+    assert "Escaneamento agendado" not in pagina.text
+    assert "Escanear agora" not in pagina.text
+    assert criadora.cliente.get("/admin/agendamentos").status_code == 403
 
-    token = _csrf(pagina.text)
-    resposta = criadora.cliente.post(
-        "/configuracoes/agendamento",
+
+def test_admin_agenda_e_dispara_na_conta_da_criadora(criadora):
+    admin = _admin()
+    lista = admin.get("/admin/agendamentos")
+    assert lista.status_code == 200
+    assert "criadora_agenda" in lista.text
+
+    token = _csrf(lista.text)
+    resposta = admin.post(
+        f"/admin/agendamentos/{criadora.id}",
         data={
             "csrf_token": token,
             "frequencia": "semanal",
@@ -291,16 +310,14 @@ def test_tela_de_perfis_mostra_agendamento_e_salva(criadora):
         2,
     )
 
-
-def test_escanear_agora_avisa_quando_a_fila_nao_esta_configurada(criadora):
-    token = _csrf(criadora.cliente.get("/configuracoes/perfis").text)
+    token = _csrf(resposta.text)
     with patch.dict(os.environ, {"TINYFISH_API_KEY": "chave-teste"}):
-        resposta = criadora.cliente.post(
-            "/configuracoes/escanear-agora",
+        disparo = admin.post(
+            f"/admin/agendamentos/{criadora.id}/escanear-agora",
             data={"csrf_token": token},
             follow_redirects=True,
         )
-    assert "REDIS_URL" in resposta.text
+    assert "REDIS_URL" in disparo.text
     execucao = db.ultima_execucao(criadora.id)
     assert execucao["status"] == "erro"
     assert execucao["motivo_falha"] == "fila"

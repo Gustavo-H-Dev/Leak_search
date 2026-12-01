@@ -108,6 +108,21 @@
     else form.submit();
   });
 
+  // Menus do topo no celular ("Mais" e "Admin"): um de cada vez.
+  document.addEventListener(
+    "toggle",
+    function (evento) {
+      var aberto = evento.target;
+      if (!aberto.matches || !aberto.matches("details[data-nav-superior-menu]")) return;
+      if (!aberto.open) return;
+      var menus = document.querySelectorAll("details[data-nav-superior-menu][open]");
+      Array.prototype.forEach.call(menus, function (outro) {
+        if (outro !== aberto) outro.open = false;
+      });
+    },
+    true
+  );
+
   function elemento(alvo) {
     return typeof alvo === "string" ? document.getElementById(alvo) : alvo;
   }

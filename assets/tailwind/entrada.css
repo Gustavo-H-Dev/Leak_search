@@ -443,7 +443,9 @@
     font-size: 0.8125rem;
     line-height: 1.55;
     color: var(--color-texto-suave);
-    overflow-wrap: anywhere;
+    /* break-word: so quebra quando a palavra nao cabe sozinha na linha.
+       anywhere encolhia o item no flex e quebrava no meio ("monitora/mento"). */
+    overflow-wrap: break-word;
   }
 
   /* ---------- Estado vazio ---------- */
