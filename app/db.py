@@ -3460,6 +3460,31 @@ def listar_execucoes(limite=30):
     return resultado
 
 
+def rendimento_por_modelo(limite_execucoes=20):
+    """Yield por modelo no `consulta_log`: consultas, resultados e candidatos.
+
+    Lê as últimas execuções e soma por modelo (M1–M5 e L1, a busca por
+    imagem). `aproveitamento` é quantos resultados viraram candidato na Valida;
+    é o número que mostra se vale manter um modelo ligado.
+    """
+    agregado: dict[str, dict] = {}
+    for execucao in listar_execucoes(limite_execucoes):
+        for consulta in execucao["consultas"]:
+            modelo = consulta.get("modelo") or "—"
+            item = agregado.setdefault(
+                modelo,
+                {"modelo": modelo, "consultas": 0, "resultados": 0, "candidatos": 0},
+            )
+            item["consultas"] += 1
+            item["resultados"] += int(consulta.get("resultados") or 0)
+            item["candidatos"] += int(consulta.get("candidatos") or 0)
+    for item in agregado.values():
+        item["aproveitamento"] = (
+            item["candidatos"] / item["resultados"] if item["resultados"] else 0.0
+        )
+    return sorted(agregado.values(), key=lambda item: item["modelo"])
+
+
 def obter_candidato(candidate_id, user_id):
     with conexao() as conn:
         return conn.execute(
@@ -6177,14 +6202,24 @@ def listar_candidatos_novos_da_execucao(execucao_id):
 
 
 def listar_candidatos_origem(criadora_id, limite=500):
-    """Itens confirmados/removidos da criadora que servem de comparacao."""
+    """Itens confirmados E já removidos que servem de comparação.
+
+    Comparar com item só marcado como vazado dava alerta do tipo "parecido com
+    algo que talvez seja seu". Só entra o que tem uma ação de remoção com
+    status `removido`: aí o reaparecimento é um fato, não uma suspeita.
+    """
     with conexao() as conn:
         return [
             dict(linha)
             for linha in conn.execute(
-                f"SELECT {_COLUNAS_CANDIDATO} FROM search_candidates"
-                " WHERE user_id = ? AND status = 'leaked'"
-                " ORDER BY COALESCE(reviewed_at, created_at) DESC, id DESC"
+                f"SELECT {_COLUNAS_CANDIDATO} FROM search_candidates c"
+                " WHERE c.user_id = ? AND c.status = 'leaked'"
+                "   AND EXISTS ("
+                "     SELECT 1 FROM acao_remocao a"
+                "       JOIN pedido_remocao_item i ON i.pedido_id = a.pedido_id"
+                "      WHERE a.criadora_id = c.user_id AND i.url = c.url"
+                "        AND a.status = 'removido')"
+                " ORDER BY COALESCE(c.reviewed_at, c.created_at) DESC, c.id DESC"
                 " LIMIT ?",
                 (criadora_id, max(1, int(limite))),
             ).fetchall()

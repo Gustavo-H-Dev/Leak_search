@@ -49,6 +49,9 @@ TRANSICOES = {
     "descartado": set(),
 }
 
+LIMITE_VERIFICACOES = 10
+TIMEOUT_VERIFICACAO = 4.0
+
 AVISO_SEM_TRECHO = (
     "O aviso leva apenas dominio, titulo e a contagem de possiveis reuploads. "
     "Nenhum trecho, imagem ou endereco do site vai no e-mail."
@@ -345,6 +348,65 @@ def garantir_impressao(candidato, criadora_id=None, nomes=None, regras=None) -> 
     return {**dados, "candidato_id": candidato["id"], "criadora_id": criadora_id}
 
 
+def situacao_da_url(url: str, timeout: float | None = None) -> str:
+    """Confere se o link novo ainda responde, sem baixar mídia.
+
+    - "no_ar": respondeu (2xx/3xx);
+    - "barrada": o site está no ar, só recusa o nosso pedido (401/403/429...);
+    - "sumiu": 404/410;
+    - "erro": rede, tempo esgotado ou resposta inesperada.
+
+    Só as duas primeiras provam que o conteúdo voltou a aparecer.
+    """
+    import httpx
+
+    url = (url or "").strip()
+    if not url.startswith(("http://", "https://")):
+        return "erro"
+    cabecalhos = {
+        "User-Agent": "Mozilla/5.0 (compatible; LSMonitoramento/1.0)",
+        "Accept": "text/html,*/*",
+    }
+    try:
+        with httpx.Client(
+            follow_redirects=True,
+            timeout=timeout or TIMEOUT_VERIFICACAO,
+            headers=cabecalhos,
+        ) as cliente:
+            resposta = cliente.head(url)
+            if resposta.status_code in {405, 501}:
+                # Alguns sites recusam HEAD; aí sim abrimos só o começo da página.
+                with cliente.stream("GET", url) as resposta:
+                    codigo = resposta.status_code
+            else:
+                codigo = resposta.status_code
+    except Exception:
+        return "erro"
+    if 200 <= codigo < 400:
+        return "no_ar"
+    if codigo in {401, 403, 405, 429, 451, 503}:
+        return "barrada"
+    if codigo in {404, 410}:
+        return "sumiu"
+    return "erro"
+
+
+def _link_no_ar(url: str, verificar=None) -> bool:
+    if verificar is not None:
+        return bool(verificar(url))
+    return situacao_da_url(url) in {"no_ar", "barrada"}
+
+
+def _chave_impressao(impressao: dict) -> str:
+    """Agrupa o mesmo álbum pelo nome-base + contagem de arquivos + tamanho."""
+    nome = (impressao.get("nome_base_casado") or "").strip()
+    n_arquivos = impressao.get("n_arquivos")
+    tamanho = impressao.get("tamanho_bytes")
+    if not nome or not n_arquivos or not tamanho:
+        return ""
+    return f"nome:{nome}|n:{int(n_arquivos)}|t:{int(tamanho)}"
+
+
 def garantir_impressoes(criadora_id, candidato_ids=None, execucao_id=None) -> int:
     """Gera as impressoes que faltam para uma execucao/lista de candidatos."""
     from app import db
@@ -481,11 +543,17 @@ def _formatar_tamanho(valor) -> str:
     return f"{int(valor)} B"
 
 
-def detectar_reuploads(execucao_id=None, candidato_ids=None) -> int:
-    """Compara candidatos novos com itens confirmados/removidos da criadora.
+def detectar_reuploads(execucao_id=None, candidato_ids=None, verificar=None) -> int:
+    """Compara candidatos novos com itens removidos da criadora.
+
+    Só entra na comparação o que ela confirmou **e** já foi removido: sem isso
+    o alerta seria "parecido com algo que talvez seja seu". Além dos metadados,
+    confere se o link novo responde (`verificar` permite trocar a checagem nos
+    testes) — link que sumiu não é reupload.
 
     Chamado ao fim de cada execucao de busca. Cria no maximo um alerta por
-    `chave_grupo` (debounce) e nunca compara criadoras diferentes.
+    álbum (chave_grupo ou nome-base + arquivos + tamanho) e nunca compara
+    criadoras diferentes.
     """
     from app import db
 
@@ -504,6 +572,7 @@ def detectar_reuploads(execucao_id=None, candidato_ids=None) -> int:
 
     regras = carregar_regras()
     criados = 0
+    verificacoes = 0
     por_criadora: dict[int, list] = {}
     for candidato in candidatos:
         por_criadora.setdefault(int(candidato["user_id"]), []).append(candidato)
@@ -532,8 +601,19 @@ def detectar_reuploads(execucao_id=None, candidato_ids=None) -> int:
                     melhor_nota = resultado["nota"]
             if not melhor:
                 continue
-            chave = (candidato.get("chave_grupo") or "").strip() or (
-                f"url:{candidato['id']}"
+            if verificacoes >= LIMITE_VERIFICACOES:
+                continue
+            verificacoes += 1
+            if not _link_no_ar(candidato.get("url") or "", verificar):
+                logger.info(
+                    "Possível reupload ignorado: link sem resposta (%s)",
+                    candidato.get("url"),
+                )
+                continue
+            chave = (
+                (candidato.get("chave_grupo") or "").strip()
+                or _chave_impressao(nova)
+                or f"url:{candidato['id']}"
             )
             if db.existe_alerta_reupload(criadora_id, chave):
                 continue

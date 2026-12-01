@@ -39,6 +39,20 @@ A página de busca usa dois provedores de texto, ambos com a mesma interface
   (HTTP 402). Consulte a
   [referência da API](https://docs.tinyfish.ai/search-api/reference.md).
 
+Por padrão cada execução roda só os modelos **M1** (`@` com termo de vazamento)
+e **M2** (nome-base + host aprovado), que são os que trazem resultado novo;
+`CONSULTAS_MODELOS` (por exemplo `M1,M2,M3,M4,M5`) religa M3, M4 e M5 sem mudar
+código. A página **Execuções** mostra o rendimento por modelo (consultas,
+resultados e candidatos) somando as últimas execuções, para decidir com número
+na mão.
+
+Com `SERPAPI_API_KEY` configurada, cada execução faz também até
+`BUSCA_IMAGEM_LIMITE` consultas de **Google Lens** (padrão 2; 0 desliga) usando
+as miniaturas públicas das postagens do Instagram como referência. Achar a
+própria imagem numa página é sinal de identidade: o resultado entra como
+indefinido ou provável conforme o resto dos sinais, mesmo quando o título não
+repete o nome. Falha da Lens não derruba a busca por texto.
+
 As variáveis `BRAVE_SEARCH_API_KEY`, `TINEYE_API_KEY`, `DATAFORSEO_LOGIN`,
 `DATAFORSEO_PASSWORD` e `SEARXNG_BASE_URL` podem ser preparadas no `.env`, mas
 configurá-las não ativa essas integrações. Google Cloud Vision continua
@@ -387,7 +401,9 @@ Depois que um link é marcado como **removido**, a Fase 5D vigia se o mesmo
 conteúdo reaparece em outro link, álbum ou domínio. Tudo é feito com metadados
 que a busca já devolveu — título, trecho, URL, domínio, número de arquivos e
 tamanho extraídos por regex ("25 files", "25 arquivos", "2.63 GB"). O app
-**não abre a página do site, não baixa mídia e não compara imagem ou hash**.
+**não baixa mídia e não compara imagem ou hash**. A única coisa que o app faz no
+site novo é uma checagem de resposta (HEAD) para confirmar que o link está no
+ar: link que sumiu não vira alerta.
 
 As regras ficam em `app/core/reupload_regras.yaml` (similaridade de título,
 palavras genéricas, tolerância de tamanho, 8 semanas de vigilância semanal,
@@ -400,15 +416,18 @@ extensão no PostgreSQL.
   (`album`, `pasta`, `arquivo`, `pagina`), nº de arquivos, tamanho, domínio e
   nome-base casado. É gerada ao salvar e ao atualizar o candidato.
 - `detectar_reuploads(execucao_id)` roda no fim de cada busca: compara os
-  candidatos **novos daquela execução** com os itens da **mesma criadora** com
-  status `leaked` (confirmado/removido). Mesmo título + mesmos arquivos + outro
-  domínio é confiança **alta**; título diferente com mesmos arquivos e tamanho
-  é **média**; título só de palavras genéricas ou sem o nome/variação da
-  criadora não gera alerta. Um alerta por `chave_grupo` (debounce).
+  candidatos **novos daquela execução** com os itens da **mesma criadora** que
+  tenham uma `acao_remocao` com status `removido` — item só marcado como “É
+  meu” ainda não saiu do ar, então não serve de origem. Mesmo título + mesmos
+  arquivos + outro domínio é confiança **alta**; título diferente com mesmos
+  arquivos e tamanho é **média**; título só de palavras genéricas ou sem o
+  nome/variação da criadora não gera alerta. Um alerta por álbum (debounce por
+  `chave_grupo` ou nome-base + arquivos + tamanho).
 - `possivel_reupload` é a fila da criadora, com nível, nota, motivos e status
-  (`novo`, `confirmado`, `descartado`, `nao_sei`). A tela **Revisão** ganhou o
-  cartão "Possível reupload de item removido em DATA", comparação lado a lado
-  só de metadados e os botões **É reupload**, **Não é** e **Não sei**.
+  (`novo`, `confirmado`, `descartado`, `nao_sei`). Na tela **Revisão** o cartão
+  se chama "Parecido com um item que você confirmou" — sem nota nem grau de
+  confiança, com comparação lado a lado só de metadados e os botões **É
+  reupload**, **Não é** e **Não sei**.
 - **É reupload** cria um pedido novo com anotação `reincidência` e já abre a
   ação no degrau configurado (dia 4), não no dia 0; o candidato vira `leaked` e
   entra na escada 5C. O contador **Possíveis reuploads** aparece no painel.

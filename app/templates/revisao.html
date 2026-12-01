@@ -115,14 +115,15 @@
   {% if reuploads %}
   <section class="grid gap-3" id="reuploads" aria-labelledby="reuploads-titulo">
     <header>
-      <span class="ds-eyebrow">O mesmo conteúdo voltou</span>
+      <span class="ds-eyebrow">Parecido com o que você confirmou</span>
       <h2 class="ds-card__titulo" id="reuploads-titulo">
-        O mesmo conteúdo voltou a aparecer ({{ reuploads|length }})
+        Parecido com um item que você confirmou ({{ reuploads|length }})
       </h2>
       <p class="ds-card__texto">
-        Um link novo com metadados parecidos com um item já confirmado ou
-        removido. Só título, domínio, número de arquivos e tamanho: o app não
-        abre o site nem compara imagem. Quem decide é você.
+        Um link novo tem título, número de arquivos e tamanho parecidos com um
+        item que você confirmou e que já foi removido. Antes de avisar, o app
+        confere se o link está no ar — só isso, sem baixar imagem nem vídeo.
+        Quem decide se é o mesmo conteúdo é você.
       </p>
     </header>
     {% for item in reuploads %}
@@ -130,7 +131,7 @@
       <header class="ds-card__cabecalho">
         <div class="min-w-0">
           <p class="ds-lista__texto m-0">
-            <span class="ds-badge ds-badge--alerta">Voltou a aparecer</span>
+            <span class="ds-badge ds-badge--alerta">Parecido</span>
             {% if item.novo_dominio in dominios_reincidentes %}
             <span class="ds-badge ds-badge--perigo">domínio reincidente</span>
             {% endif %}
@@ -139,15 +140,10 @@
             {{ item.novo_titulo|truncate(140) }}
           </h3>
           <p class="ds-lista__texto mt-1">
-            Este conteúdo voltou a aparecer em
+            A remoção deste item foi confirmada em
             {{ ((item.origem_removido_em or item.origem_leak_removido_em or "data não registrada")|string)[:10] }}
           </p>
         </div>
-        {% if current_user.role != "cliente" %}
-        <span class="ds-badge ds-badge--{% if item.nivel == 'alta' %}perigo{% elif item.nivel == 'media' %}alerta{% else %}neutro{% endif %} shrink-0">
-          Confiança {{ item.nivel }} · {{ item.nota }}/100
-        </span>
-        {% endif %}
       </header>
 
       <div class="overflow-x-auto">

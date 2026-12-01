@@ -58,6 +58,29 @@ def buscar_serpapi(
     return candidatos
 
 
+def buscar_imagem(url_imagem: str) -> list[Candidato]:
+    """Google Lens: onde a imagem de uma foto dela já apareceu.
+
+    Só a SerpApi oferece isso; o TinyFish continua sendo busca por texto.
+    """
+    dados = serpapi.pesquisar(
+        "google_lens", url=url_imagem, hl="pt", gl="br", safe="off"
+    )
+    candidatos = []
+    for item in serpapi.normalizar_resultados(dados, "google_lens"):
+        candidato = _candidato(
+            "serpapi",
+            item.get("link", ""),
+            item.get("titulo", ""),
+            item.get("resumo", ""),
+            item.get("miniatura", ""),
+            {"engine": "google_lens", "imagem": url_imagem, "resultado": item},
+        )
+        if candidato:
+            candidatos.append(candidato)
+    return candidatos
+
+
 def buscar_tinyfish(query: str) -> list[Candidato]:
     dados = tinyfish.pesquisar(query)
     candidatos = []

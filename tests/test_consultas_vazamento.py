@@ -28,7 +28,9 @@ def test_modelo_m2_usa_nome_base_e_host_aprovado():
 
 
 def test_modelo_m3_variacoes_de_conteudo():
-    planos = cv.gerar_consultas_priorizadas(ARROBAS, ["vazado"], [], 30)
+    planos = cv.gerar_consultas_priorizadas(
+        ARROBAS, ["vazado"], [], 30, modelos=cv.MODELOS
+    )
     consultas = [p["consulta"] for p in planos if p["modelo"] == "M3"]
     assert consultas == [
         "morph1ne fotos",
@@ -39,10 +41,14 @@ def test_modelo_m3_variacoes_de_conteudo():
 
 
 def test_modelo_m4_fica_desligado_por_padrao():
-    desligado = cv.gerar_consultas_priorizadas(ARROBAS, ["vazado"], [], 30)
+    desligado = cv.gerar_consultas_priorizadas(
+        ARROBAS, ["vazado"], [], 30, modelos=cv.MODELOS
+    )
     assert not any(p["modelo"] == "M4" for p in desligado)
     ligado = cv.gerar_consultas_priorizadas(
-        ARROBAS, ["vazado"], [], 40, site_ativo=True
+        ARROBAS, ["vazado"], [], 40,
+        modelos=cv.MODELOS,
+        site_ativo=True,
     )
     assert any(
         p["modelo"] == "M4" and p["consulta"] == "morph1ne site:bunkr.cr"
@@ -51,7 +57,9 @@ def test_modelo_m4_fica_desligado_por_padrao():
 
 
 def test_ordem_de_prioridade_dos_modelos():
-    planos = cv.gerar_consultas_priorizadas(ARROBAS, ["vazado"], [], 30)
+    planos = cv.gerar_consultas_priorizadas(
+        ARROBAS, ["vazado"], [], 30, modelos=cv.MODELOS
+    )
     ordem = ["M1", "M2", "M3", "M4", "M5"]
     posicoes = [ordem.index(p["modelo"]) for p in planos]
     assert posicoes == sorted(posicoes)
@@ -70,13 +78,15 @@ def test_gera_consultas_por_arroba_com_limite():
     assert len(consultas) == 4
     assert consultas[0] == "ana OR aninha vazado"
 
-    arroba_site = cv.gerar_consultas_busca(["ana"], ["vazado"], ["erome.com"], 30)
+    arroba_site = cv.gerar_consultas_busca(
+        ["ana"], ["vazado"], ["erome.com"], 30, modelos=cv.MODELOS
+    )
     assert '"@ana" site:erome.com' in arroba_site
 
 
 def test_consultas_genericas_incluem_arroba_sozinho_e_nome():
     consultas = cv.gerar_consultas_busca(
-        ["ana"], ["vazado"], [], 18, nome="Ana Silva"
+        ["ana"], ["vazado"], [], 18, nome="Ana Silva", modelos=cv.MODELOS
     )
     assert '"@ana" "vazado"' in consultas
     assert '"@ana"' in consultas
@@ -86,6 +96,17 @@ def test_consultas_genericas_incluem_arroba_sozinho_e_nome():
     # Sem sites configurados os dominios conhecidos entram sozinhos.
     assert any("site:erome.com" in consulta for consulta in consultas)
     assert len(consultas) <= 18
+
+
+def test_modelos_padrao_so_ligam_m1_e_m2(monkeypatch):
+    monkeypatch.delenv("CONSULTAS_MODELOS", raising=False)
+    planos = cv.gerar_consultas_priorizadas(ARROBAS, ["vazado"], [], 30)
+    assert {plano["modelo"] for plano in planos} == {"M1", "M2"}
+    monkeypatch.setenv("CONSULTAS_MODELOS", "M1,M5")
+    planos = cv.gerar_consultas_priorizadas(ARROBAS, ["vazado"], [], 30)
+    assert {plano["modelo"] for plano in planos} == {"M1", "M5"}
+    monkeypatch.setenv("CONSULTAS_MODELOS", "nada")
+    assert cv.modelos_ativos() == cv.MODELOS_PADRAO
 
 
 def test_agrupa_em_poucas_consultas():

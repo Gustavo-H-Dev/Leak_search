@@ -2602,6 +2602,7 @@ def execucoes_de_busca(request: Request):
         "execucoes.html",
         {
             "execucoes": db.listar_execucoes(),
+            "rendimento": db.rendimento_por_modelo(),
             "limiar": pontuacao.limiar_revisao(),
         },
     )

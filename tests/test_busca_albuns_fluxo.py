@@ -134,3 +134,45 @@ def test_executar_informa_o_progresso_de_cada_consulta(monkeypatch):
     # Uma chamada por consulta, na ordem, com o acumulado de resultados.
     assert [etapa[1] for etapa in etapas[1:-1]] == list(range(1, total + 1))
     assert all(etapa[2] == total for etapa in etapas[1:])
+
+
+def test_fluxo_usa_imagem_e_registra_modelo_l1(monkeypatch):
+    criadora = _criadora_teste()
+    monkeypatch.setattr(fluxo_busca, "_passo_instagram", lambda alvo: ("", False))
+    monkeypatch.setattr(
+        fluxo_busca,
+        "dados_do_perfil",
+        lambda alvo: (["Morph1ne2.0"], ["morph1ne2.0", "morph1ne"], []),
+    )
+    monkeypatch.setattr(busca_provedores, "buscar", lambda *args, **opcoes: [])
+    monkeypatch.setattr(
+        fluxo_busca.busca_imagem,
+        "planos",
+        lambda criadora_id: [
+            {
+                "modelo": "L1",
+                "consulta": "imagem: https://cdn.example/a.jpg",
+                "parametros": {"engine": "google_lens"},
+                "imagem_url": "https://cdn.example/a.jpg",
+            }
+        ],
+    )
+    imagem_url = "https://site-novo.example/post/1"
+    monkeypatch.setattr(
+        busca_provedores,
+        "buscar_imagem",
+        lambda url: [_candidato(imagem_url, "Ensaio", "")],
+    )
+
+    resumo = fluxo_busca.executar(
+        criadora, "serpapi", termos=["vazado"], sites=[], limite=1
+    )
+
+    log = db.listar_consulta_log(resumo["execucao_id"])
+    assert [item["modelo"] for item in log] == ["M1", "L1"]
+    candidatos = {
+        linha["url"]: linha
+        for linha in db.listar_candidatos_revisao(criadora["id"], "pending", 0)
+    }
+    assert imagem_url in candidatos
+    assert "imagem das suas fotos" in candidatos[imagem_url]["motivos_json"]

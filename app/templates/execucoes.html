@@ -11,6 +11,39 @@
     candidatos com nota a partir de {{ limiar }}; os demais ficam em
     "Abaixo do corte".
   </p>
+  {% if rendimento %}
+  <article class="serpapi-card">
+    <h2>Rendimento por modelo</h2>
+    <p>
+      Soma das últimas execuções: quantas consultas cada modelo gastou, quantos
+      resultados veio do provedor e quantos viraram candidato na Valida. Modelo
+      que gasta consulta sem virar candidato é candidato a sair de
+      <code>CONSULTAS_MODELOS</code>.
+    </p>
+    <table style="width:100%; border-collapse:collapse; font-size:.84rem;">
+      <thead>
+        <tr style="text-align:left; color:var(--text-muted-legado);">
+          <th style="padding:.3rem .4rem;">Modelo</th>
+          <th style="padding:.3rem .4rem;">Consultas</th>
+          <th style="padding:.3rem .4rem;">Resultados</th>
+          <th style="padding:.3rem .4rem;">Candidatos</th>
+          <th style="padding:.3rem .4rem;">Aproveitamento</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in rendimento %}
+        <tr style="border-top:1px solid var(--border);">
+          <td style="padding:.3rem .4rem;">{{ item.modelo }}</td>
+          <td style="padding:.3rem .4rem;">{{ item.consultas }}</td>
+          <td style="padding:.3rem .4rem;">{{ item.resultados }}</td>
+          <td style="padding:.3rem .4rem;">{{ item.candidatos }}</td>
+          <td style="padding:.3rem .4rem;">{{ "%.0f"|format(item.aproveitamento * 100) }}%</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </article>
+  {% endif %}
   {% for execucao in execucoes %}
   <article class="serpapi-card">
     <h2>Execução {{ execucao.execucao_id }}</h2>

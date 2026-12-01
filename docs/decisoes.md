@@ -1019,3 +1019,51 @@ apontando "Suas autorizações"; revogar libera criar outra. A assinatura não
 exige mais PDF anexado nem referência do contrato: basta o aceite de ciência, e
 o PDF continua opcional no upload. O texto de retenção e exportação continua
 valendo para quando o arquivo existir.
+
+### D100 — "Provável vazamento" exige sinal de identidade
+
+Domínio conhecido (+40) mais palavra suspeita (+30) chegava a 70 sem nada que
+ligasse o resultado à criadora: qualquer página de um site de vazamento virava
+"prova". Agora `pontuacao.avaliar` marca `sinal_identidade` quando encontra o @,
+o nome público, uma variante do nome ou o nome-base no título de um host
+aprovado (e, com a D102, quando a imagem dela aparece no resultado). Nota alta
+sem esse sinal vira `indefinido` com motivo explícito, por mais que o domínio e
+as palavras somem. A nota continua à vista da equipe: o que muda é o rótulo, não
+o número.
+
+### D101 — Reupload só compara com o que já foi removido e exige link no ar
+
+A comparação usava todo candidato `leaked`, inclusive o que a criadora tinha
+acabado de marcar como "É meu" e cuja remoção ninguém tinha pedido. O alerta
+dizia "voltou a aparecer" para algo que nunca saiu. `listar_candidatos_origem`
+agora exige uma `acao_remocao` com status `removido` para o mesmo link. Antes de
+criar o alerta, `detectar_reuploads` faz uma checagem de resposta (HEAD, com GET
+curto só quando o site recusa HEAD) na URL nova: 2xx/3xx, 401/403 ou 429 provam
+que a página existe (recusar o nosso pedido não é sumir); 404/410 e falha de
+rede não viram alerta. Continua sem baixar mídia e a checagem é limitada a 10
+links por execução. A chave de debounce passou a ser `chave_grupo` ou, quando
+não existe, nome-base + número de arquivos + tamanho: o mesmo álbum em dois links
+gera um alerta, não dois.
+
+### D102 — Busca por imagem (Google Lens) a partir das postagens do perfil
+
+O elo de prova que faltava era a imagem: o título pode repetir o nome em
+qualquer lugar, a foto não. A cada execução com SerpApi, `busca_imagem` pega as
+miniaturas públicas das postagens do Instagram já salvas no banco (até
+`BUSCA_IMAGEM_LIMITE`, padrão 2, 0 desliga) e consulta `engine=google_lens` com
+`url`. Os achados entram no mesmo `consulta_log` como modelo **L1**, com
+`origem_imagem` na pontuação: +35 e sinal de identidade, porque a imagem é dela.
+Não é preciso upload novo — a criadora não envia nada. Falha ou cota da Lens é
+registrada e a busca por texto segue. As miniaturas do Instagram são URLs
+assinadas e podem expirar: quando a Lens recusa, o erro fica no log da execução.
+
+### D103 — M1 e M2 por padrão, rendimento por modelo à vista
+
+As consultas logadas mostravam M3 e M5 gastando cota sem devolver candidato,
+enquanto M1 (@ com termo) e M2 (nome-base + host aprovado) traziam o que virava
+candidato. `CONSULTAS_MODELOS` escolhe os modelos por execução; o padrão é
+`M1,M2`. Os geradores de M3, M4 e M5 continuam no código e voltam com a variável
+(`M1,M2,M3,M4,M5`), sem mudança de lógica. Para decidir com número,
+`db.rendimento_por_modelo` soma consultas, resultados e candidatos das últimas
+execuções e a página **Execuções** mostra a tabela — incluindo L1. O corte de
+modelo passa a ser medido, não suposto.

@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 
 from app import db
 from app.core import (
+    busca_imagem,
     busca_provedores,
     consultas_vazamento,
     dominios_suspeitos,
@@ -178,6 +179,15 @@ def executar(
             {"modelo": "manual", "consulta": consulta, "parametros": {}}
             for consulta in list(consultas)[:total_consultas]
         ]
+    # Busca por imagem: onde as fotos dela já apareceram. Só a SerpApi tem
+    # Lens; com o TinyFish a etapa é pulada, sem afetar o texto.
+    planos_imagem = []
+    if provedor == "serpapi":
+        try:
+            planos_imagem = busca_imagem.planos(criadora_id)
+        except Exception:
+            logger.exception("Falha ao montar a busca por imagem")
+
     consultas = [plano["consulta"] for plano in planos]
 
     resumo = {
@@ -232,21 +242,27 @@ def executar(
 
     encontrados = []
     falhas = 0
+    urls_de_imagem: set[str] = set()
     origem_consulta: dict[str, tuple[int | None, int]] = {}
-    for indice, plano in enumerate(planos, start=1):
+    todos_planos = planos + planos_imagem
+    for indice, plano in enumerate(todos_planos, start=1):
         consulta = plano["consulta"]
+        imagem = plano.get("imagem_url") or ""
         try:
-            resultados = busca_provedores.buscar(
-                provedor,
-                consulta,
-                engine=engine,
-                parametros=parametros,
-            )
+            if imagem:
+                resultados = busca_provedores.buscar_imagem(imagem)
+            else:
+                resultados = busca_provedores.buscar(
+                    provedor,
+                    consulta,
+                    engine=engine,
+                    parametros=parametros,
+                )
         except serpapi.SemResultados:
             resultados = []
         except (serpapi.ErroSerpApi, tinyfish.ErroTinyFish) as erro:
             falhas += 1
-            resumo["erros"].append(f"{consulta}: {erro}")
+            resumo["erros"].append(f"{consulta[:120]}: {erro}")
             resultados = []
         try:
             log_id = db.registrar_consulta_log(
@@ -265,6 +281,8 @@ def executar(
             log_id = None
         for posicao, candidato in enumerate(resultados, start=1):
             origem_consulta.setdefault(candidato.url, (log_id, posicao))
+            if imagem:
+                urls_de_imagem.add(candidato.url)
         resumo["por_consulta"].append(
             {
                 "consulta": consulta,
@@ -274,7 +292,7 @@ def executar(
         )
         resumo["total_resultados"] += len(resultados)
         encontrados.extend(resultados)
-        avisar(consulta, indice, len(planos), len(encontrados))
+        avisar(consulta, indice, len(todos_planos), len(encontrados))
 
     avisar("Pontuando e salvando os resultados", len(planos), len(planos), len(encontrados))
 
@@ -303,6 +321,7 @@ def executar(
             nome_base=nome_base,
             dominios_aprovados=contexto_dominios["vazamento"],
             tipos_aprovados=contexto_dominios["tipos"],
+            origem_imagem=candidato.url in urls_de_imagem,
         )
         if avaliacao["classificacao"] == "oficial":
             resumo["oficiais"] += 1

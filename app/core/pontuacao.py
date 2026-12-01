@@ -317,6 +317,7 @@ def avaliar(
     nome_base: str = "",
     dominios_aprovados=None,
     tipos_aprovados=None,
+    origem_imagem: bool = False,
 ) -> dict:
     """Nota 0-100, motivos e classificacao de um candidato.
 
@@ -324,6 +325,10 @@ def avaliar(
     criadora sao oficiais, os dominios conhecidos de vazamento ja pontuam e o
     nome publico tambem conta. Paginas oficiais declaradas (perfil ou bio do
     Instagram) continuam valendo como reforco.
+
+    "Provavel vazamento" exige um sinal de identidade (o @, o nome, uma
+    variante ou a imagem da propria criadora). Dominio sozinho mais palavra
+    suspeita nao basta: vira "indefinido", por mais alta que seja a nota.
     """
     normalizada = normalizar_url(url)
     if not normalizada:
@@ -381,15 +386,18 @@ def avaliar(
                 }
 
     nota = 0
+    sinal_identidade = bool(origem_imagem)
     texto = f"{titulo or ''} {trecho or ''}".lower()
     for arroba in arrobas:
         if _arroba_em_texto(f"{titulo or ''} {normalizada}", arroba):
             nota += 30
+            sinal_identidade = True
             motivos.append(f"@{arroba} aparece no título ou na URL")
             break
 
     if nome and _nome_em_texto(texto, nome):
         nota += 20
+        sinal_identidade = True
         motivos.append(f"nome público \"{nome.strip()}\" aparece no resultado")
 
     # Variantes do arroba: o titulo do album costuma usar so o nome-base
@@ -403,6 +411,7 @@ def avaliar(
         titulo or "", base
     ):
         nota += 45
+        sinal_identidade = True
         motivos.append(
             f'nome-base \"{base}\" no título de {tipo_host} ({host}) — sinal mais forte'
         )
@@ -418,9 +427,14 @@ def avaliar(
         )
         if achada:
             nota += 25
+            sinal_identidade = True
             motivos.append(
                 f'variante do nome \"{achada}\" aparece no título, na URL ou no trecho'
             )
+
+    if origem_imagem:
+        nota += 35
+        motivos.append("apareceu na busca pela imagem das suas fotos")
 
     if dominio_vazamento:
         nota += 40
@@ -432,7 +446,13 @@ def avaliar(
         motivos.append("termos suspeitos: " + ", ".join(encontradas[:4]))
 
     nota = max(0, min(100, nota))
-    if nota >= limiar_vazamento():
+    if nota >= limiar_vazamento() and not sinal_identidade:
+        # Nota alta sem nome, @ ou imagem nao prova que o conteudo e dela.
+        classificacao = "indefinido"
+        motivos.append(
+            "sem nome, @ ou imagem da criadora no resultado: fica como indefinido"
+        )
+    elif nota >= limiar_vazamento():
         classificacao = "provavel_vazamento"
     elif nota >= limiar_revisao():
         classificacao = "indefinido"

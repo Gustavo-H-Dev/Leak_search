@@ -42,6 +42,22 @@ class AvaliacaoTest(unittest.TestCase):
         self.assertTrue(any("@ana" in motivo for motivo in resultado["motivos"]))
         self.assertTrue(any("erome.com" in motivo for motivo in resultado["motivos"]))
 
+    def test_dominio_de_vazamento_sem_identidade_nao_e_provavel(self):
+        # 40 do domínio + 30 de palavra suspeita = nota alta, mas nada liga o
+        # resultado à criadora: fica como indefinido, não como provável.
+        resultado = pontuacao.avaliar(
+            "https://www.erome.com/a/xyz",
+            "album completo 25 files",
+            "download do pack completo",
+            arrobas=["ana"],
+            dominios_vazamento=["erome.com"],
+        )
+        self.assertEqual(resultado["classificacao"], "indefinido")
+        self.assertGreaterEqual(resultado["nota"], 60)
+        self.assertTrue(
+            any("indefinido" in motivo for motivo in resultado["motivos"])
+        )
+
     def test_pagina_de_busca_generica(self):
         resultado = pontuacao.avaliar(
             "https://www.google.com/search?q=ana+vazado",

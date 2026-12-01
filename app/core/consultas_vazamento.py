@@ -21,6 +21,10 @@ MAXIMO_MODELOS_M1 = 4
 MAXIMO_ARROBAS_CONSULTA = 10
 SITES_POR_CONSULTA = 5
 MAXIMO_CONSULTAS_SITES = 2
+MODELOS = ("M1", "M2", "M3", "M4", "M5")
+# M1 (o @ com termo) e M2 (nome-base + host aprovado) são os que trazem
+# resultado novo; M3 e M5 repetiam buscas e gastavam cota sem retorno.
+MODELOS_PADRAO = ("M1", "M2")
 PERIODOS = {
     "": "Qualquer data",
     "d": "Último dia",
@@ -90,6 +94,34 @@ def _hosts_aprovados() -> list[dict]:
     return [dict(item) for item in hosts_busca.hosts(hosts_busca.TIPOS_CONSULTA)]
 
 
+def modelos_ativos(valor=None) -> tuple[str, ...]:
+    """Modelos ligados nesta execução.
+
+    `CONSULTAS_MODELOS` ("M1,M2,M3") escolhe; sem a variável valem só M1 e M2.
+    Modelo desconhecido é ignorado e lista vazia volta ao padrão.
+    """
+    if valor is None:
+        valor = os.getenv("CONSULTAS_MODELOS", "")
+    partes = [
+        item.strip().upper()
+        for item in str(valor or "").replace(";", ",").split(",")
+        if item.strip()
+    ]
+    escolhidos = [item for item in partes if item in MODELOS]
+    if not escolhidos:
+        return MODELOS_PADRAO
+    return tuple(dict.fromkeys(escolhidos))
+
+
+def _modelos(modelos) -> tuple[str, ...]:
+    if modelos is None:
+        return modelos_ativos()
+    if isinstance(modelos, str):
+        return modelos_ativos(modelos)
+    escolhidos = [str(item).strip().upper() for item in modelos]
+    return tuple(item for item in dict.fromkeys(escolhidos) if item in MODELOS)
+
+
 def _site_ativo(site_ativo) -> bool:
     if site_ativo is not None:
         return bool(site_ativo)
@@ -110,6 +142,7 @@ def gerar_consultas_priorizadas(
     *,
     hosts=None,
     site_ativo=None,
+    modelos=None,
 ) -> list[dict]:
     """Consultas em modelos, na ordem de prioridade M1, M2, M3, M4, M5.
 
@@ -118,11 +151,14 @@ def gerar_consultas_priorizadas(
 
     M1  todos os arrobas conhecidos com OR + termo de vazamento
     M2  {nome_base} videos {host} para hospedagem/indice aprovados
-    M3  {nome_base} {fotos|videos|album|solo}
+    M3  {nome_base} {fotos|videos|album|solo} (desligado por padrao)
     M4  {nome_base} site:{dominio} (experimental, desligado por padrao)
-    M5  consultas complementares ja usadas antes (@, termos, nome publico)
+    M5  consultas complementares ja usadas antes (desligado por padrao)
+
+    `modelos`/`CONSULTAS_MODELOS` escolhe quais rodam; o padrão é M1, M2.
     """
     limite = max(1, int(limite))
+    ativos = _modelos(modelos)
     arrobas = _arrobas_limpos(arrobas)
     termos_limpos = []
     for termo in termos or ():
@@ -155,7 +191,7 @@ def gerar_consultas_priorizadas(
 
     # M1: o arroba completo citado por inteiro costuma ser o unico jeito de
     # achar paginas que usam o @ como titulo. O OR junta as grafias conhecidas.
-    if arrobas:
+    if "M1" in ativos and arrobas:
         grupo = " OR ".join(arrobas)
         for termo in termos_limpos[:MAXIMO_MODELOS_M1]:
             adicionar(
@@ -166,7 +202,7 @@ def gerar_consultas_priorizadas(
 
     # M2: o titulo do album costuma usar o nome-base, e o indice do host e
     # encontravel pelo nome do host ("bunkr") junto de "videos".
-    if base:
+    if "M2" in ativos and base:
         for host in hosts_aprovados:
             termo_host = (host.get("termo") or "").strip()
             if not termo_host:
@@ -182,7 +218,7 @@ def gerar_consultas_priorizadas(
             )
 
     # M3: variacoes simples do tipo de conteudo do album.
-    if base:
+    if "M3" in ativos and base:
         for palavra in PALAVRAS_NOME_BASE:
             adicionar(
                 "M3",
@@ -191,7 +227,7 @@ def gerar_consultas_priorizadas(
             )
 
     # M4: operador site: e experimental no TinyFish; so entra com a flag.
-    if base and _site_ativo(site_ativo):
+    if "M4" in ativos and base and _site_ativo(site_ativo):
         for host in hosts_aprovados:
             adicionar(
                 "M4",
@@ -204,7 +240,8 @@ def gerar_consultas_priorizadas(
             )
 
     # M5: rede de seguranca com as consultas genericas que ja existiam.
-    _adicionar_complementares(adicionar, arrobas, termos_limpos, sites, nome)
+    if "M5" in ativos:
+        _adicionar_complementares(adicionar, arrobas, termos_limpos, sites, nome)
 
     return planos
 
@@ -253,12 +290,14 @@ def _adicionar_complementares(adicionar, arrobas, termos, sites, nome) -> None:
             )
 
 
-def gerar_consultas_busca(arrobas, termos, sites, limite: int = 18, nome: str = ""):
+def gerar_consultas_busca(
+    arrobas, termos, sites, limite: int = 18, nome: str = "", *, modelos=None
+):
     """Lista de consultas (texto) na ordem priorizada dos modelos."""
     return [
         plano["consulta"]
         for plano in gerar_consultas_priorizadas(
-            arrobas, termos, sites, limite, nome=nome
+            arrobas, termos, sites, limite, nome=nome, modelos=modelos
         )
     ]
 

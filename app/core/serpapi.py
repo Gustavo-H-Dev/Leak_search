@@ -104,14 +104,15 @@ def obter_status_conta() -> dict:
 
 
 def normalizar_resultados(dados: dict, engine: str) -> list[dict[str, str]]:
-    # Somente busca textual: a SerpApi devolve os resultados organicos da
-    # busca web do Google (engine=google).
+    # Busca textual (engine=google) e busca por imagem (engine=google_lens).
+    # Na Lens os mesmos campos chegam em exact_matches e visual_matches.
     chaves = {
         "google": ("organic_results",),
+        "google_lens": ("exact_matches", "visual_matches", "organic_results"),
     }
     resultados = []
     links_vistos = set()
-    for chave in chaves[engine]:
+    for chave in chaves.get(engine, ()):
         for item in dados.get(chave, []):
             if not isinstance(item, dict):
                 continue

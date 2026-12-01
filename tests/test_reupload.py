@@ -119,6 +119,10 @@ def _origem_confirmada(ambiente, execucao_id, url=URL_ORIGEM, **kwargs):
     return candidato_id
 
 
+def _no_ar(url):
+    return True
+
+
 def _criar_pedido_removido(ambiente, url=URL_ORIGEM):
     pedido_id = db.criar_pedido_remocao(
         ambiente["criadora"],
@@ -148,15 +152,22 @@ def _criar_pedido_removido(ambiente, url=URL_ORIGEM):
     return pedido, acao_id, vigilancia
 
 
+def _origem_removida(ambiente, execucao_id, url=URL_ORIGEM, **kwargs):
+    """Item confirmado e já removido: a única origem válida de reupload."""
+    candidato_id = _origem_confirmada(ambiente, execucao_id, url=url, **kwargs)
+    _criar_pedido_removido(ambiente, url=url)
+    return candidato_id
+
+
 # --- Casamento por metadados ----------------------------------------------
 
 
 def test_mesmo_titulo_e_arquivos_em_outro_dominio_nivel_alta(ambiente):
-    _origem_confirmada(ambiente, _execucao(ambiente["criadora"]))
+    _origem_removida(ambiente, _execucao(ambiente["criadora"]))
     execucao = _execucao(ambiente["criadora"])
     _salvar(ambiente["criadora"], execucao, [_item(URL_NOVA)])
 
-    criados = reupload.detectar_reuploads(execucao)
+    criados = reupload.detectar_reuploads(execucao, verificar=_no_ar)
 
     assert criados == 1
     alerta = db.listar_possiveis_reuploads(ambiente["criadora"], "novo")[0]
@@ -167,7 +178,7 @@ def test_mesmo_titulo_e_arquivos_em_outro_dominio_nivel_alta(ambiente):
 
 
 def test_titulo_diferente_mesmos_arquivos_e_tamanho_nivel_media(ambiente):
-    _origem_confirmada(
+    _origem_removida(
         ambiente,
         _execucao(ambiente["criadora"]),
         titulo="anaclara ensaio fotografico completo na praia de copacabana 25 files 2.63 GB",
@@ -180,13 +191,13 @@ def test_titulo_diferente_mesmos_arquivos_e_tamanho_nivel_media(ambiente):
         [_item(URL_NOVA, titulo="anaclara 25 files 2.63 GB", trecho="25 files 2.63 GB")],
     )
 
-    assert reupload.detectar_reuploads(execucao) == 1
+    assert reupload.detectar_reuploads(execucao, verificar=_no_ar) == 1
     alerta = db.listar_possiveis_reuploads(ambiente["criadora"], "novo")[0]
     assert alerta["nivel"] == "media"
 
 
 def test_titulo_so_com_palavras_genericas_nao_gera_alerta(ambiente):
-    _origem_confirmada(ambiente, _execucao(ambiente["criadora"]))
+    _origem_removida(ambiente, _execucao(ambiente["criadora"]))
     execucao = _execucao(ambiente["criadora"])
     _salvar(
         ambiente["criadora"],
@@ -200,7 +211,7 @@ def test_titulo_so_com_palavras_genericas_nao_gera_alerta(ambiente):
         ],
     )
 
-    assert reupload.detectar_reuploads(execucao) == 0
+    assert reupload.detectar_reuploads(execucao, verificar=_no_ar) == 0
     assert db.listar_possiveis_reuploads(ambiente["criadora"], "novo") == []
 
 
@@ -215,19 +226,47 @@ def test_candidatos_de_criadoras_diferentes_nunca_se_comparam(ambiente):
 
 
 def test_um_unico_alerta_por_grupo_mesmo_com_varias_consultas(ambiente):
-    _origem_confirmada(ambiente, _execucao(ambiente["criadora"]))
+    _origem_removida(ambiente, _execucao(ambiente["criadora"]))
     execucao = _execucao(ambiente["criadora"])
     # A mesma URL vinda de duas consultas vira um candidato so no banco.
     _salvar(ambiente["criadora"], execucao, [_item(URL_NOVA)])
     _salvar(ambiente["criadora"], execucao, [_item(URL_NOVA)])
 
-    assert reupload.detectar_reuploads(execucao) == 1
+    assert reupload.detectar_reuploads(execucao, verificar=_no_ar) == 1
     # Rodar de novo (como faria a proxima execucao) nao duplica o alerta.
-    assert reupload.detectar_reuploads(execucao) == 0
+    assert reupload.detectar_reuploads(execucao, verificar=_no_ar) == 0
     assert len(db.listar_possiveis_reuploads(ambiente["criadora"], "novo")) == 1
 
 
 # --- Vigilancia ------------------------------------------------------------
+
+
+def test_item_so_confirmado_sem_remocao_nao_serve_de_origem(ambiente):
+    # "É meu" sozinho não prova que saiu do ar: não gera alerta de reupload.
+    _origem_confirmada(ambiente, _execucao(ambiente["criadora"]))
+    execucao = _execucao(ambiente["criadora"])
+    _salvar(ambiente["criadora"], execucao, [_item(URL_NOVA)])
+
+    assert reupload.detectar_reuploads(execucao, verificar=_no_ar) == 0
+    assert db.listar_possiveis_reuploads(ambiente["criadora"], "novo") == []
+
+
+def test_link_que_sumiu_nao_vira_alerta(ambiente):
+    _origem_removida(ambiente, _execucao(ambiente["criadora"]))
+    execucao = _execucao(ambiente["criadora"])
+    _salvar(ambiente["criadora"], execucao, [_item(URL_NOVA)])
+
+    assert reupload.detectar_reuploads(execucao, verificar=lambda url: False) == 0
+    assert db.listar_possiveis_reuploads(ambiente["criadora"], "novo") == []
+
+
+def test_mesmo_album_em_dois_links_vira_um_alerta_so(ambiente):
+    _origem_removida(ambiente, _execucao(ambiente["criadora"]))
+    execucao = _execucao(ambiente["criadora"])
+    _salvar(ambiente["criadora"], execucao, [_item(URL_NOVA), _item(URL_NOVA_2)])
+
+    assert reupload.detectar_reuploads(execucao, verificar=_no_ar) == 1
+    assert len(db.listar_possiveis_reuploads(ambiente["criadora"], "novo")) == 1
 
 
 def test_vigilancia_encerrada_nao_enfileira_mais_consultas(ambiente):
@@ -287,10 +326,10 @@ def test_provedor_sem_cota_e_pulado_e_vigilancia_continua(ambiente, monkeypatch)
 
 
 def test_confirmar_reupload_cria_acao_no_degrau_de_reincidencia(ambiente):
-    _origem_confirmada(ambiente, _execucao(ambiente["criadora"]))
+    _origem_removida(ambiente, _execucao(ambiente["criadora"]))
     execucao = _execucao(ambiente["criadora"])
     _salvar(ambiente["criadora"], execucao, [_item(URL_NOVA)])
-    reupload.detectar_reuploads(execucao)
+    reupload.detectar_reuploads(execucao, verificar=_no_ar)
     alerta = db.listar_possiveis_reuploads(ambiente["criadora"], "novo")[0]
 
     resultado = reupload.revisar_reupload(
@@ -318,18 +357,18 @@ def test_confirmar_reupload_cria_acao_no_degrau_de_reincidencia(ambiente):
 
 
 def test_tela_de_revisao_mostra_e_permite_descartar_reupload(ambiente):
-    _origem_confirmada(ambiente, _execucao(ambiente["criadora"]))
+    _origem_removida(ambiente, _execucao(ambiente["criadora"]))
     execucao = _execucao(ambiente["criadora"])
     _salvar(ambiente["criadora"], execucao, [_item(URL_NOVA)])
-    reupload.detectar_reuploads(execucao)
+    reupload.detectar_reuploads(execucao, verificar=_no_ar)
     alerta = db.listar_possiveis_reuploads(ambiente["criadora"], "novo")[0]
 
     with TestClient(app) as cliente:
         _entrar(cliente, "criadora_reupload")
         pagina = cliente.get("/revisao")
         assert pagina.status_code == 200
-        assert "O mesmo conteúdo voltou a aparecer (1)" in pagina.text
-        assert "Este conteúdo voltou a aparecer em" in pagina.text
+        assert "Parecido com um item que você confirmou (1)" in pagina.text
+        assert "A remoção deste item foi confirmada em" in pagina.text
         token = _csrf(pagina.text)
         resposta = cliente.post(
             f"/revisao/reupload/{alerta['id']}",
