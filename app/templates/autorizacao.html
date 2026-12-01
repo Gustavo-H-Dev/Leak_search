@@ -117,7 +117,7 @@
     </header>
 
     {% for autorizacao in autorizacoes %}
-    <article class="rounded-xl border border-borda" aria-labelledby="autorizacao-{{ autorizacao.id }}">
+    <article class="rounded-xl border border-borda p-4" aria-labelledby="autorizacao-{{ autorizacao.id }}">
       <p class="ds-lista__titulo" id="autorizacao-{{ autorizacao.id }}">
         Autorização #{{ autorizacao.id }} · contrato {{ autorizacao.contrato_versao or "sem versão" }}
       </p>
