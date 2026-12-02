@@ -76,6 +76,24 @@ ESCOPOS = (
         "impacto": "alto",
         "descricao": "Levar o caso a advogado, DMCA ou outro terceiro.",
     },
+    {
+        "chave": "comparar_imagens",
+        "rotulo": "Comparar imagens",
+        "impacto": "medio",
+        "descricao": (
+            "Comparar as suas imagens e quadros de vídeo com os resultados. "
+            "Exige o consentimento próprio na seção de imagens."
+        ),
+    },
+    {
+        "chave": "reconhecimento_facial",
+        "rotulo": "Reconhecimento facial",
+        "impacto": "alto",
+        "descricao": (
+            "Usar um modelo numérico do seu rosto (dado biométrico) para "
+            "confirmar resultados. Exige consentimento separado e destacado."
+        ),
+    },
 )
 ESCOPO_POR_CHAVE = {item["chave"]: item for item in ESCOPOS}
 ESCOPOS_VALIDOS = tuple(ESCOPO_POR_CHAVE)

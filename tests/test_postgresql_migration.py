@@ -222,6 +222,7 @@ class InicializacaoPostgresTest(unittest.TestCase):
             "_migrar_dominios_admin",
             "_migrar_atividade",
             "_migrar_coleta",
+            "_migrar_consentimento",
             "_semear_planos",
             "purgar_auditoria",
             "_semear_dominios_iniciais",
@@ -238,6 +239,7 @@ class InicializacaoPostgresTest(unittest.TestCase):
         self.assertIn("_migrar_dominios_admin", chamadas)
         self.assertIn("_migrar_atividade", chamadas)
         self.assertIn("_migrar_coleta", chamadas)
+        self.assertIn("_migrar_consentimento", chamadas)
 
 
 class MigracaoDadosBuscaPessoalTest(unittest.TestCase):

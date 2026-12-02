@@ -40,6 +40,7 @@ from app.core import (
     cadeia as cadeia_core,
     candidatos as candidatos_core,
     coletor,
+    consentimento as consentimento_core,
     consultas_vazamento,
     dashboard as dashboard_core,
     dominios_admin,
@@ -5533,6 +5534,7 @@ def _contexto_autorizacao(request: Request, erro: str = "", mensagem: str = ""):
         "aviso_anonimato": representacao_core.AVISO_ANONIMATO,
         "aviso_contrato": representacao_core.AVISO_CONTRATO,
         "retencao_meses": representacao_core.meses_retencao_contrato(),
+        "consentimentos": consentimento_core.situacao(criadora_id),
         "mensagem": mensagem,
         "erro": erro,
     }
@@ -5825,6 +5827,160 @@ def reativar_autorizacao(request: Request, autorizacao_id: int, motivo: str = Fo
 @app.post("/autorizacao/{autorizacao_id}/revogar", dependencies=_csrf())
 def revogar_autorizacao(request: Request, autorizacao_id: int, motivo: str = Form("")):
     return _mudar_status_autorizacao(request, autorizacao_id, "revogada", motivo)
+
+
+@app.post("/consentimento/{tipo}", dependencies=_csrf())
+async def registrar_consentimento_da_criadora(request: Request, tipo: str):
+    """A criadora aceita um dos consentimentos de imagem/rosto."""
+    usuario = request.state.user
+    if usuario["role"] == "operador":
+        raise HTTPException(
+            status_code=403, detail="O operador registra pelo console, em nome dela."
+        )
+    if not consentimento_core.normalizar_tipo(tipo):
+        raise HTTPException(status_code=404, detail="Consentimento desconhecido.")
+    formulario = await request.form()
+    aceite = str(formulario.get("aceite") or "").strip().lower()
+    titularidade = str(formulario.get("titularidade") or "").strip().lower()
+    if aceite not in {"1", "on", "true", "sim"}:
+        return RedirectResponse(
+            "/autorizacao?erro="
+            + quote("Marque a caixa de aceite antes de registrar o consentimento."),
+            status_code=303,
+        )
+    try:
+        consentimento_core.registrar(
+            usuario["id"],
+            tipo,
+            ator=usuario,
+            metodo="propria_criadora",
+            titularidade=titularidade in {"1", "on", "true", "sim"},
+        )
+    except ValueError as falha:
+        return RedirectResponse(
+            f"/autorizacao?erro={quote(str(falha))}", status_code=303
+        )
+    return RedirectResponse(
+        f"/autorizacao?mensagem={quote('Consentimento registrado. Você pode suspender ou revogar quando quiser.')}",
+        status_code=303,
+    )
+
+
+@app.post("/consentimento/{tipo}/suspender", dependencies=_csrf())
+def suspender_consentimento(
+    request: Request, tipo: str, motivo: str = Form("")
+):
+    usuario = dict(request.state.user)
+    if not consentimento_core.suspender(
+        usuario["id"], tipo, ator=usuario, motivo=motivo
+    ):
+        return RedirectResponse(
+            "/autorizacao?erro=" + quote("Não há consentimento ativo para suspender."),
+            status_code=303,
+        )
+    return RedirectResponse(
+        f"/autorizacao?mensagem={quote('Consentimento suspenso. Nada mais é usado com ele.')}",
+        status_code=303,
+    )
+
+
+@app.post("/consentimento/{tipo}/reativar", dependencies=_csrf())
+def reativar_consentimento(
+    request: Request, tipo: str, motivo: str = Form("")
+):
+    usuario = dict(request.state.user)
+    if not consentimento_core.reativar(
+        usuario["id"], tipo, ator=usuario, motivo=motivo
+    ):
+        return RedirectResponse(
+            "/autorizacao?erro="
+            + quote("Só um consentimento suspenso pode ser reativado."),
+            status_code=303,
+        )
+    return RedirectResponse(
+        f"/autorizacao?mensagem={quote('Consentimento reativado.')}", status_code=303
+    )
+
+
+@app.post("/consentimento/{tipo}/revogar", dependencies=_csrf())
+def revogar_consentimento(
+    request: Request, tipo: str, motivo: str = Form("")
+):
+    usuario = dict(request.state.user)
+    resultado = consentimento_core.revogar(
+        usuario["id"], tipo, ator=usuario, motivo=motivo
+    )
+    if resultado is None:
+        return RedirectResponse(
+            "/autorizacao?erro=" + quote("Não há consentimento ativo para revogar."),
+            status_code=303,
+        )
+    texto = (
+        f"Consentimento revogado. {resultado['canceladas']} tarefa(s) cancelada(s) "
+        f"e {resultado['apagado']} referência(s) apagada(s)."
+        if not resultado["agendado"]
+        else "Consentimento revogado. O apagamento será feito no prazo informado."
+    )
+    return RedirectResponse(
+        f"/autorizacao?mensagem={quote(texto)}", status_code=303
+    )
+
+
+@app.post("/consentimento/{tipo}/apagar", dependencies=_csrf())
+def apagar_base_consentimento(request: Request, tipo: str):
+    usuario = dict(request.state.user)
+    if not consentimento_core.normalizar_tipo(tipo):
+        raise HTTPException(status_code=404, detail="Consentimento desconhecido.")
+    quantidade = consentimento_core.apagar(usuario["id"], tipo, ator=usuario)
+    return RedirectResponse(
+        f"/autorizacao?mensagem={quote(f'{quantidade} referência(s) apagada(s). Nenhuma foto é guardada por aqui.')}",
+        status_code=303,
+    )
+
+
+@app.post("/operador/consentimento/{criadora_id}/{tipo}", dependencies=_operador_csrf())
+def operador_registrar_consentimento(
+    request: Request,
+    criadora_id: int,
+    tipo: str,
+    referencia: str = Form(""),
+    confirmacao: str = Form(""),
+):
+    """Operador registra a pedido da criadora, com a referência do pedido."""
+    usuario = dict(request.state.user)
+    if usuario["role"] != "admin" and not db.criadora_atribuida(
+        usuario["id"], criadora_id
+    ):
+        raise HTTPException(status_code=403, detail="Criadora não atribuída a você.")
+    destino = f"/operador?criadora_id={criadora_id}"
+    if confirmacao not in {"1", "on", "true", "sim"}:
+        return RedirectResponse(
+            f"{destino}&erro={quote('Confirme que a criadora autorizou o uso das imagens dela.')}",
+            status_code=303,
+        )
+    if not (referencia or "").strip():
+        return RedirectResponse(
+            f"{destino}&erro={quote('Informe a referência do pedido da criadora.')}",
+            status_code=303,
+        )
+    try:
+        consentimento_core.registrar(
+            criadora_id,
+            tipo,
+            ator=usuario,
+            em_nome_de=criadora_id,
+            metodo="operador_a_pedido",
+            referencia=referencia,
+            titularidade=True,
+        )
+    except ValueError as falha:
+        return RedirectResponse(
+            f"{destino}&erro={quote(str(falha))}", status_code=303
+        )
+    return RedirectResponse(
+        f"{destino}&mensagem={quote('Consentimento registrado em nome da criadora, com a referência do pedido.')}",
+        status_code=303,
+    )
 
 
 @app.get("/autorizacao/{autorizacao_id}/contrato.pdf")
@@ -6143,6 +6299,9 @@ def console_do_operador(
             },
             "status_escada": escada_core.STATUS,
             "motivos_bloqueio": representacao_core.MOTIVOS_BLOQUEIO,
+            "consentimentos_operador": (
+                consentimento_core.situacao(criadora_id) if criadora_id else None
+            ),
             "mensagem": mensagem,
             "erro": erro,
         },

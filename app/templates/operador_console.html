@@ -86,6 +86,38 @@
     <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">Filtrar</button>
   </form>
 
+  {% if criadora_id and consentimentos_operador %}
+  <section class="ds-card" aria-labelledby="consentimentos-operador">
+    <h2 class="ds-card__titulo" id="consentimentos-operador">Consentimentos de imagem e rosto</h2>
+    <p class="ds-card__texto">
+      Registre só quando a criadora pedir, informando a referência do pedido.
+      {{ consentimentos_operador.aviso_texto_provisorio }}
+    </p>
+    {% for chave, item in consentimentos_operador.tipos.items() %}
+    <article class="rounded-xl border border-borda p-4">
+      <p class="ds-lista__titulo">
+        {{ item.rotulo }} · {{ item.status_rotulo }} · {{ item.referencias }} referência(s)
+      </p>
+      <p class="ds-dica">{{ item.guardamos }}</p>
+      {% if item.ativo %}
+      <p class="ds-dica">Consentimento ativo{% if item.registro and item.registro.criado_em %} desde {{ item.registro.criado_em[:10] }}{% endif %}.</p>
+      {% else %}
+      <form method="post" action="/operador/consentimento/{{ criadora_id }}/{{ chave }}" class="ds-form mt-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label class="ds-rotulo" for="ref-{{ chave }}">Referência do pedido da criadora</label>
+        <input class="ds-input" id="ref-{{ chave }}" name="referencia" maxlength="200" placeholder="Ex.: pedido por e-mail em 02/12/2026" required>
+        <label class="flex items-start gap-2">
+          <input type="checkbox" name="confirmacao" value="1" required>
+          <span class="ds-dica">A criadora confirmou que as imagens são dela ou de pessoas que autorizaram aparecer.</span>
+        </label>
+        <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Registrar em nome dela</button>
+      </form>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </section>
+  {% endif %}
+
   <section class="ds-card" aria-labelledby="fila">
     <header class="ds-card__cabecalho">
       <div>

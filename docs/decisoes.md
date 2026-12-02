@@ -1181,3 +1181,31 @@ revisar com advogado antes de publicar.** Limitações conhecidas: a validação
 DNS não impede DNS rebinding entre a checagem e a conexão, e limites/disjuntor
 são por processo. A leitura direta do K3 continua no plano B até o card próprio
 ligá-la a este módulo.
+
+### D110 — Consentimentos de imagem e de biometria separados do contrato
+
+O V0 acrescenta à seção de Autorização dois consentimentos que ainda não têm
+uso no produto: `imagem` (hash de imagens e de quadros de vídeo) e `biometria`
+(modelo numérico do rosto). Eles viram escopos próprios na autorização
+(`comparar_imagens`, impacto médio; `reconhecimento_facial`, impacto alto), mas
+quem libera o uso é o registro em `consentimento_imagem`, com texto
+versionado, método, referência do pedido e a confirmação de que as imagens são
+dela. `app/core/consentimento.py` é a única porta (`exige_consentimento`);
+`exigir_para_job` registra “sem consentimento” e a auditoria quando V1–V5
+tentarem rodar sem ele.
+
+O consentimento de biometria é uma caixa separada e destacada, com o texto
+provisório marcado “PROVISÓRIO: revisar com advogado” — o texto final vem da
+seção legal. Só se guarda número: `dado_derivado_imagem` recebe hash ou vetor,
+nunca a foto, o quadro ou o rosto de terceiros. Revogar para o uso na hora,
+cancela os jobs pendentes em `job_imagem`, apaga as referências e grava
+`consentimento_apagamento` (quantidade e data, sem conteúdo). O prazo é
+configurável por `CONSENTIMENTO_PRAZO_APAGAMENTO_HORAS` (padrão 0, imediato) e
+a rotina diária cumpre o que ficou agendado. Suspender e reativar mantêm o
+mesmo registro; revogar exige um consentimento novo.
+
+O operador atribuído registra a pedido da criadora no console, com a
+referência do pedido, e a auditoria grava quem agiu e em nome de quem. A
+criadora vê em “O que guardamos sobre as suas imagens” as contagens, a data, os
+comprovantes de apagamento e os botões Suspender, Revogar e Apagar. Nenhuma
+consulta atravessa `criadora_id`.

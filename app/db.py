@@ -108,6 +108,7 @@ def iniciar_banco():
         _migrar_dominios_admin()
         _migrar_atividade()
         _migrar_coleta()
+        _migrar_consentimento()
         _criar_tabelas_fase_r()
         _migrar_fase_r()
         _semear_planos()
@@ -613,6 +614,7 @@ def iniciar_banco():
     _migrar_dominios_admin()
     _migrar_atividade()
     _migrar_coleta()
+    _migrar_consentimento()
     _criar_tabelas_fase_r()
     _migrar_fase_r()
     _semear_planos()
@@ -1484,6 +1486,107 @@ def _migrar_coleta():
         conn.execute(
             "CREATE INDEX IF NOT EXISTS coleta_log_dominio"
             " ON coleta_log (dominio, id)"
+        )
+
+
+def _migrar_consentimento():
+    """Consentimentos de imagem e biometria (card V0), só com números."""
+    pg = usando_postgresql()
+    id_tipo = "BIGINT" if pg else "INTEGER"
+    pk = "BIGSERIAL PRIMARY KEY" if pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    with conexao() as conn:
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS consentimento_imagem (
+                id {pk},
+                criadora_id {id_tipo} NOT NULL,
+                tipo TEXT NOT NULL DEFAULT 'imagem',
+                versao_texto TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'ativo',
+                titularidade INTEGER NOT NULL DEFAULT 0,
+                metodo TEXT NOT NULL DEFAULT '',
+                referencia TEXT NOT NULL DEFAULT '',
+                registrado_por {id_tipo},
+                em_nome_de {id_tipo},
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                suspenso_em TEXT,
+                revogado_em TEXT,
+                apagar_em TEXT,
+                apagado_em TEXT,
+                apagado_quantidade INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS consentimento_criadora"
+            " ON consentimento_imagem (criadora_id, tipo, id)"
+        )
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS consentimento_evento (
+                id {pk},
+                consentimento_id {id_tipo} NOT NULL DEFAULT 0,
+                criadora_id {id_tipo} NOT NULL,
+                tipo TEXT NOT NULL DEFAULT '',
+                evento TEXT NOT NULL DEFAULT '',
+                detalhe TEXT NOT NULL DEFAULT '',
+                ator_user_id {id_tipo},
+                em_nome_de {id_tipo},
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS consentimento_evento_criadora"
+            " ON consentimento_evento (criadora_id, id)"
+        )
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS dado_derivado_imagem (
+                id {pk},
+                criadora_id {id_tipo} NOT NULL,
+                tipo TEXT NOT NULL DEFAULT 'imagem',
+                referencia TEXT NOT NULL DEFAULT '',
+                valor TEXT NOT NULL DEFAULT '',
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS dado_derivado_criadora"
+            " ON dado_derivado_imagem (criadora_id, tipo)"
+        )
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS consentimento_apagamento (
+                id {pk},
+                criadora_id {id_tipo} NOT NULL,
+                tipo TEXT NOT NULL DEFAULT '',
+                quantidade INTEGER NOT NULL DEFAULT 0,
+                detalhe TEXT NOT NULL DEFAULT '',
+                ator_user_id {id_tipo},
+                em_nome_de {id_tipo},
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS job_imagem (
+                id {pk},
+                criadora_id {id_tipo} NOT NULL,
+                tipo TEXT NOT NULL DEFAULT 'imagem',
+                referencia TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'pendente',
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS job_imagem_criadora"
+            " ON job_imagem (criadora_id, tipo, status)"
         )
 
 
@@ -8594,3 +8697,293 @@ def contar_onboarding_eventos(criadora_id):
                 (criadora_id,),
             ).fetchall()
         }
+
+
+# --- Consentimentos de imagem e biometria (card V0) -------------------------
+
+_CONSENTIMENTO_COLUNAS = (
+    "id, criadora_id, tipo, versao_texto, status, titularidade, metodo,"
+    " referencia, registrado_por, em_nome_de, criado_em, atualizado_em,"
+    " suspenso_em, revogado_em, apagar_em, apagado_em, apagado_quantidade"
+)
+
+
+def criar_consentimento(
+    criadora_id,
+    tipo,
+    versao_texto,
+    metodo,
+    referencia="",
+    registrado_por=None,
+    em_nome_de=0,
+):
+    """Um consentimento novo, ativo. O histórico anterior nunca é apagado."""
+    agora = _agora_utc()
+    with conexao() as conn:
+        cur = conn.execute(
+            f"""
+            INSERT INTO consentimento_imagem
+                (criadora_id, tipo, versao_texto, status, titularidade, metodo,
+                 referencia, registrado_por, em_nome_de, criado_em, atualizado_em)
+            VALUES (?, ?, ?, 'ativo', 1, ?, ?, ?, ?, ?, ?)
+            RETURNING id
+            """,
+            (
+                int(criadora_id),
+                (tipo or "")[:20],
+                (versao_texto or "")[:40],
+                (metodo or "")[:40],
+                (referencia or "")[:200],
+                registrado_por or None,
+                em_nome_de or None,
+                agora,
+                agora,
+            ),
+        )
+        return cur.fetchone()["id"]
+
+
+def consentimento_ativo(criadora_id, tipo):
+    with conexao() as conn:
+        linha = conn.execute(
+            f"SELECT {_CONSENTIMENTO_COLUNAS} FROM consentimento_imagem"
+            " WHERE criadora_id = ? AND tipo = ? AND status = 'ativo'"
+            " ORDER BY id DESC LIMIT 1",
+            (int(criadora_id), (tipo or "")[:20]),
+        ).fetchone()
+    return dict(linha) if linha else None
+
+
+def consentimento_mais_recente(criadora_id, tipo):
+    with conexao() as conn:
+        linha = conn.execute(
+            f"SELECT {_CONSENTIMENTO_COLUNAS} FROM consentimento_imagem"
+            " WHERE criadora_id = ? AND tipo = ? ORDER BY id DESC LIMIT 1",
+            (int(criadora_id), (tipo or "")[:20]),
+        ).fetchone()
+    return dict(linha) if linha else None
+
+
+def listar_consentimentos(criadora_id):
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                f"SELECT {_CONSENTIMENTO_COLUNAS} FROM consentimento_imagem"
+                " WHERE criadora_id = ? ORDER BY id DESC",
+                (int(criadora_id),),
+            ).fetchall()
+        ]
+
+
+def atualizar_status_consentimento(consentimento_id, status):
+    agora = _agora_utc()
+    coluna = {"suspenso": "suspenso_em", "revogado": "revogado_em"}.get(status, "")
+    with conexao() as conn:
+        if coluna:
+            cur = conn.execute(
+                f"UPDATE consentimento_imagem SET status = ?, atualizado_em = ?,"
+                f" {coluna} = ? WHERE id = ?",
+                (status, agora, agora, int(consentimento_id)),
+            )
+        else:
+            cur = conn.execute(
+                "UPDATE consentimento_imagem SET status = ?, atualizado_em = ?"
+                " WHERE id = ?",
+                (status, agora, int(consentimento_id)),
+            )
+        return cur.rowcount > 0
+
+
+def agendar_apagamento_consentimento(consentimento_id, quando):
+    with conexao() as conn:
+        conn.execute(
+            "UPDATE consentimento_imagem SET apagar_em = ?, atualizado_em = ?"
+            " WHERE id = ?",
+            (quando, _agora_utc(), int(consentimento_id)),
+        )
+
+
+def marcar_consentimento_apagado(consentimento_id, quantidade):
+    with conexao() as conn:
+        conn.execute(
+            "UPDATE consentimento_imagem SET apagado_em = ?, apagado_quantidade = ?,"
+            " atualizado_em = ? WHERE id = ?",
+            (_agora_utc(), int(quantidade), _agora_utc(), int(consentimento_id)),
+        )
+
+
+def consentimentos_para_apagar(agora):
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                f"SELECT {_CONSENTIMENTO_COLUNAS} FROM consentimento_imagem"
+                " WHERE status = 'revogado' AND apagado_em IS NULL"
+                " AND apagar_em IS NOT NULL AND apagar_em <> ''"
+                " AND apagar_em <= ? ORDER BY id",
+                (agora,),
+            ).fetchall()
+        ]
+
+
+def registrar_evento_consentimento(
+    consentimento_id,
+    criadora_id,
+    tipo,
+    evento,
+    detalhe="",
+    ator_user_id=None,
+    em_nome_de=None,
+):
+    """Trilha do consentimento: só metadados, nunca o conteúdo apagado."""
+    with conexao() as conn:
+        conn.execute(
+            "INSERT INTO consentimento_evento"
+            " (consentimento_id, criadora_id, tipo, evento, detalhe,"
+            "  ator_user_id, em_nome_de, criado_em)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                int(consentimento_id or 0),
+                int(criadora_id),
+                (tipo or "")[:20],
+                (evento or "")[:40],
+                (detalhe or "")[:500],
+                ator_user_id or None,
+                em_nome_de or None,
+                _agora_utc(),
+            ),
+        )
+
+
+def listar_eventos_consentimento(criadora_id, limite=100):
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                "SELECT e.id, e.consentimento_id, e.criadora_id, e.tipo,"
+                " e.evento, e.detalhe, e.criado_em,"
+                " COALESCE(u.public_name, u.username) AS ator_label"
+                " FROM consentimento_evento e"
+                " LEFT JOIN users u ON u.id = e.ator_user_id"
+                " WHERE e.criadora_id = ?"
+                " ORDER BY e.id DESC LIMIT ?",
+                (int(criadora_id), max(1, int(limite))),
+            ).fetchall()
+        ]
+
+
+def contar_dados_derivados(criadora_id, tipo=None):
+    sql = (
+        "SELECT COUNT(*) AS total FROM dado_derivado_imagem WHERE criadora_id = ?"
+    )
+    parametros = [int(criadora_id)]
+    if tipo:
+        sql += " AND tipo = ?"
+        parametros.append(tipo)
+    with conexao() as conn:
+        return int(conn.execute(sql, parametros).fetchone()["total"] or 0)
+
+
+def adicionar_dado_derivado(criadora_id, tipo, referencia, valor):
+    """Guarda só hash/vetor. A foto e o quadro nunca entram no banco."""
+    with conexao() as conn:
+        conn.execute(
+            "INSERT INTO dado_derivado_imagem"
+            " (criadora_id, tipo, referencia, valor, criado_em)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (
+                int(criadora_id),
+                (tipo or "")[:20],
+                (referencia or "")[:200],
+                (valor or "")[:200],
+                _agora_utc(),
+            ),
+        )
+
+
+def apagar_dados_derivados(criadora_id, tipo=None):
+    """Apaga hashes/vetores e devolve quantos saíram, para o comprovante."""
+    sql = "SELECT COUNT(*) AS total FROM dado_derivado_imagem WHERE criadora_id = ?"
+    remocao = "DELETE FROM dado_derivado_imagem WHERE criadora_id = ?"
+    parametros = [int(criadora_id)]
+    if tipo:
+        sql += " AND tipo = ?"
+        remocao += " AND tipo = ?"
+        parametros.append(tipo)
+    with conexao() as conn:
+        total = int(conn.execute(sql, parametros).fetchone()["total"] or 0)
+        conn.execute(remocao, parametros)
+    return total
+
+
+def registrar_apagamento_consentimento(
+    criadora_id, tipo, quantidade, ator_user_id=None, em_nome_de=0, detalhe=""
+):
+    with conexao() as conn:
+        conn.execute(
+            "INSERT INTO consentimento_apagamento"
+            " (criadora_id, tipo, quantidade, detalhe, ator_user_id, em_nome_de,"
+            "  criado_em) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                int(criadora_id),
+                (tipo or "")[:20],
+                int(quantidade or 0),
+                (detalhe or "")[:200],
+                ator_user_id or None,
+                em_nome_de or None,
+                _agora_utc(),
+            ),
+        )
+
+
+def listar_apagamentos_consentimento(criadora_id):
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                "SELECT id, criadora_id, tipo, quantidade, detalhe, criado_em"
+                " FROM consentimento_apagamento WHERE criadora_id = ?"
+                " ORDER BY id DESC",
+                (int(criadora_id),),
+            ).fetchall()
+        ]
+
+
+def enfileirar_job_imagem(criadora_id, tipo, referencia=""):
+    agora = _agora_utc()
+    with conexao() as conn:
+        cur = conn.execute(
+            "INSERT INTO job_imagem"
+            " (criadora_id, tipo, referencia, status, criado_em, atualizado_em)"
+            " VALUES (?, ?, ?, 'pendente', ?, ?) RETURNING id",
+            (int(criadora_id), (tipo or "")[:20], (referencia or "")[:200], agora, agora),
+        )
+        return cur.fetchone()["id"]
+
+
+def cancelar_jobs_imagem(criadora_id, tipo=None):
+    sql = (
+        "UPDATE job_imagem SET status = 'cancelado', atualizado_em = ?"
+        " WHERE criadora_id = ? AND status = 'pendente'"
+    )
+    parametros = [_agora_utc(), int(criadora_id)]
+    if tipo:
+        sql += " AND tipo = ?"
+        parametros.append(tipo)
+    with conexao() as conn:
+        return conn.execute(sql, parametros).rowcount
+
+
+def listar_jobs_imagem(criadora_id, status=None):
+    sql = (
+        "SELECT id, criadora_id, tipo, referencia, status, criado_em, atualizado_em"
+        " FROM job_imagem WHERE criadora_id = ?"
+    )
+    parametros = [int(criadora_id)]
+    if status:
+        sql += " AND status = ?"
+        parametros.append(status)
+    sql += " ORDER BY id"
+    with conexao() as conn:
+        return [dict(linha) for linha in conn.execute(sql, parametros).fetchall()]

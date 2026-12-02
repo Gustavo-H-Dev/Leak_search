@@ -248,4 +248,133 @@
     {% endfor %}
   </section>
   {% endif %}
+
+  {% if consentimentos %}
+  <section class="ds-card" aria-labelledby="consentimentos-imagem">
+    <header class="ds-card__cabecalho">
+      <div>
+        <h2 class="ds-card__titulo" id="consentimentos-imagem">Imagens e reconhecimento facial</h2>
+        <p class="ds-card__texto">
+          São dois usos separados. Você liga um sem ligar o outro, e pode
+          suspender ou revogar quando quiser. Nada roda sem o consentimento
+          ativo correspondente.
+        </p>
+      </div>
+    </header>
+
+    <p class="ds-alerta" role="note">{{ consentimentos.aviso_texto_provisorio }}</p>
+
+    {% for chave, item in consentimentos.tipos.items() %}
+    <article class="rounded-xl border border-borda p-4{% if chave == 'biometria' %} ds-alerta{% endif %}"
+             aria-labelledby="consentimento-{{ chave }}">
+      <p class="ds-lista__titulo" id="consentimento-{{ chave }}">{{ item.rotulo }}</p>
+      <p class="ds-lista__texto">{{ item.finalidade }}</p>
+      <ul class="ds-lista">
+        <li class="ds-lista__item"><p class="ds-lista__texto">{{ item.guardamos }}</p></li>
+        <li class="ds-lista__item"><p class="ds-lista__texto">{{ item.tempo }}</p></li>
+      </ul>
+
+      <p class="ds-dica">
+        Situação: <strong>{{ item.status_rotulo }}</strong>
+        {% if item.registro and item.registro.criado_em %} · registrado em {{ item.registro.criado_em[:10] }}{% endif %}
+        · {{ item.referencias }} referência(s) guardada(s)
+      </p>
+
+      {% if item.ativo %}
+      <div class="mt-2 grid gap-2 sm:grid-cols-2">
+        <form method="post" action="/consentimento/{{ chave }}/suspender" class="ds-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <label class="ds-rotulo" for="motivo-susp-c-{{ chave }}">Suspender (para na hora)</label>
+          <input class="ds-input" id="motivo-susp-c-{{ chave }}" name="motivo" maxlength="500" placeholder="Motivo (opcional)">
+          <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Suspender</button>
+        </form>
+        <form method="post" action="/consentimento/{{ chave }}/revogar" class="ds-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <label class="ds-rotulo" for="motivo-rev-c-{{ chave }}">Revogar (não volta atrás)</label>
+          <input class="ds-input" id="motivo-rev-c-{{ chave }}" name="motivo" maxlength="500" placeholder="Motivo (opcional)">
+          <button type="submit" class="ds-btn ds-btn--perigo ds-btn--pequeno">Revogar e apagar</button>
+        </form>
+      </div>
+      <form method="post" action="/consentimento/{{ chave }}/apagar" class="mt-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">
+          Apagar minha base de {{ item.rotulo_curto|lower }}
+        </button>
+      </form>
+      {% elif item.status == "suspenso" %}
+      <form method="post" action="/consentimento/{{ chave }}/reativar" class="ds-form mt-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Voltar a usar</button>
+      </form>
+      {% else %}
+      <details class="mt-2">
+        <summary class="ds-btn ds-btn--secundario ds-btn--pequeno">Dar este consentimento</summary>
+        <form method="post" action="/consentimento/{{ chave }}" class="ds-form mt-2">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <p class="ds-dica">{{ item.texto }}</p>
+          <label class="flex items-start gap-2">
+            <input type="checkbox" name="titularidade" value="1" required>
+            <span class="ds-dica">Envio apenas imagens minhas ou de pessoas que autorizaram aparecer.</span>
+          </label>
+          <label class="flex items-start gap-2">
+            <input type="checkbox" name="aceite" value="1" required>
+            <span class="ds-dica">Li o texto acima e aceito este consentimento.</span>
+          </label>
+          <button type="submit" class="ds-btn ds-btn--primario ds-btn--pequeno">Registrar consentimento</button>
+        </form>
+      </details>
+      {% endif %}
+
+      {% if item.eventos %}
+      <details class="mt-2">
+        <summary class="ds-btn ds-btn--fantasma ds-btn--pequeno">Histórico deste consentimento</summary>
+        <ul class="ds-lista">
+          {% for evento in item.eventos %}
+          <li class="ds-lista__item">
+            <div>
+              <p class="ds-lista__titulo">{{ evento.evento }} · {{ evento.criado_em[:16]|replace("T", " ") }}</p>
+              <p class="ds-lista__texto">{{ evento.detalhe }}</p>
+            </div>
+          </li>
+          {% endfor %}
+        </ul>
+      </details>
+      {% endif %}
+    </article>
+    {% endfor %}
+
+    <section aria-labelledby="o-que-guardamos">
+      <h3 class="ds-card__titulo" id="o-que-guardamos">O que guardamos sobre as suas imagens</h3>
+      <p class="ds-card__texto">
+        {{ consentimentos.tipos.imagem.referencias }} referência(s) de imagens e
+        {{ consentimentos.tipos.biometria.referencias }} referência(s) de rosto.
+        Guardamos só números; as fotos não ficam com a gente.
+      </p>
+      <p class="ds-dica">{{ consentimentos.aviso_terceiros }}</p>
+      <p class="ds-dica">
+        {% if consentimentos.prazo_horas %}
+        Ao revogar, o apagamento acontece em até {{ consentimentos.prazo_horas }} hora(s).
+        {% else %}
+        Ao revogar, o apagamento é imediato.
+        {% endif %}
+      </p>
+      {% set tem_apagamento = consentimentos.tipos.imagem.apagamentos or consentimentos.tipos.biometria.apagamentos %}
+      {% if tem_apagamento %}
+      <details class="mt-2">
+        <summary class="ds-btn ds-btn--fantasma ds-btn--pequeno">Comprovantes de apagamento</summary>
+        <ul class="ds-lista">
+          {% for apagamento in consentimentos.tipos.imagem.apagamentos + consentimentos.tipos.biometria.apagamentos %}
+          <li class="ds-lista__item">
+            <div>
+              <p class="ds-lista__titulo">{{ apagamento.quantidade }} referência(s) de {{ apagamento.tipo }}</p>
+              <p class="ds-dica">{{ apagamento.criado_em[:16]|replace("T", " ") }}</p>
+            </div>
+          </li>
+          {% endfor %}
+        </ul>
+      </details>
+      {% endif %}
+    </section>
+  </section>
+  {% endif %}
 </div>

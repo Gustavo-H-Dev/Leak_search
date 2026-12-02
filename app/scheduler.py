@@ -13,6 +13,7 @@ from app import db
 from app.core import (
     agendamento,
     atividade,
+    consentimento,
     avisos,
     escada,
     representacao,
@@ -70,6 +71,15 @@ def executar_ciclo() -> list[dict]:
             )
     except Exception:
         logger.exception("Falha na rotina de atividade em fóruns")
+    try:
+        consentimento_dia = consentimento.rotina_diaria()
+        if consentimento_dia["apagamentos"]:
+            logger.info(
+                "Consentimentos: %s apagamento(s) no prazo cumprido(s)",
+                consentimento_dia["apagamentos"],
+            )
+    except Exception:
+        logger.exception("Falha na rotina de consentimentos")
     try:
         avisos.processar_resumos()
         avisos.enviar_pendentes()
