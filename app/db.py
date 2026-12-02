@@ -96,6 +96,7 @@ def iniciar_banco():
         _iniciar_banco_postgresql()
         _migrar_paginas_oficiais_legadas()
         _migrar_usuarios()
+        _migrar_identidade_externa()
         _migrar_criadoras()
         _migrar_busca_provedores()
         _migrar_busca_execucao()
