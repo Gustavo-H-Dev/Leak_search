@@ -118,6 +118,10 @@
   </section>
   {% endif %}
 
+  {% if criadora_id and base_referencia %}
+  {% include "partials/referencias_operador.html" %}
+  {% endif %}
+
   <section class="ds-card" aria-labelledby="fila">
     <header class="ds-card__cabecalho">
       <div>

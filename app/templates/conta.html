@@ -5,6 +5,7 @@
 {% set abas = [
   {"chave": "perfis", "nome": "Perfis"},
   {"chave": "autorizacao", "nome": "Autorização"},
+  {"chave": "imagens", "nome": "Imagens"},
   {"chave": "aparencia", "nome": "Aparência"},
   {"chave": "dados", "nome": "Dados e conta"}
 ] %}
@@ -56,6 +57,9 @@
 
   {% elif secao == "autorizacao" %}
   {% include "partials/autorizacao_conteudo.html" %}
+
+  {% elif secao == "imagens" %}
+  {% include "partials/referencias_conteudo.html" %}
 
   {% elif secao == "aparencia" %}
   <section class="ds-card" aria-labelledby="aparencia">

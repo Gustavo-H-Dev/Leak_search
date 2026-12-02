@@ -1,0 +1,116 @@
+{% set base = base_referencia %}
+<section class="ds-card" aria-labelledby="base-referencia-operador">
+  <header class="ds-card__cabecalho">
+    <div>
+      <h2 class="ds-card__titulo" id="base-referencia-operador">Base de referência</h2>
+      <p class="ds-card__texto">
+        O que é dela, para comparar com os resultados. Só hashes ficam guardados;
+        fotos e vídeos são processados e descartados.
+      </p>
+    </div>
+  </header>
+
+  <p class="ds-dica">
+    {{ base.contagem.fotos }} foto(s) · {{ base.contagem.videos }} vídeo(s) ·
+    {{ base.contagem.quadros }} quadro(s) · {{ base.contagem.ativos }} ativo(s)
+    de {{ base.limite }}.
+  </p>
+
+  {% if not base.consentimento.ok %}
+  <p class="ds-alerta" role="note">
+    Sem consentimento de imagem ativo ({{ base.consentimento.mensagem }}).
+    Registre o consentimento acima antes de adicionar referências.
+  </p>
+  {% else %}
+  <div class="grid gap-4 sm:grid-cols-2">
+    <form method="post" action="/operador/referencias" enctype="multipart/form-data" class="ds-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="criadora_id" value="{{ criadora_id }}">
+      <label class="ds-rotulo" for="ref-operador-arquivo">Enviar foto ou vídeo da criadora</label>
+      <input class="ds-input" id="ref-operador-arquivo" name="arquivo" type="file"
+             accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime" required>
+      <p class="ds-dica">
+        Até {{ (base.configuracao.limite_imagem_bytes / 1048576)|round(0, "floor")|int }} MB
+        por foto e {{ (base.configuracao.limite_video_bytes / 1048576)|round(0, "floor")|int }} MB
+        por vídeo (até {{ base.configuracao.duracao_maxima }}s).
+      </p>
+      <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Adicionar à base</button>
+    </form>
+
+    <form method="post" action="/operador/referencias/perfil" class="ds-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="criadora_id" value="{{ criadora_id }}">
+      <p class="ds-rotulo">Imagens públicas do perfil</p>
+      <p class="ds-dica">
+        Lê até {{ base.amostra }} imagem(ns) públicas do @ do Instagram já
+        cadastrado e guarda só os hashes. Não resolve a mídia paga: para isso,
+        envie as imagens e os vídeos pagos acima.
+      </p>
+      <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">
+        Buscar do perfil
+      </button>
+    </form>
+  </div>
+
+  {% if base.jobs %}
+  <details class="mt-3" open>
+    <summary class="ds-btn ds-btn--fantasma ds-btn--pequeno">Progresso dos envios</summary>
+    <ul class="ds-lista">
+      {% for job in base.jobs %}
+      <li class="ds-lista__item">
+        <div class="min-w-0">
+          <p class="ds-lista__titulo">
+            #{{ job.id }} · {{ "Vídeo" if job.tipo == "video" else "Perfil público" }} ·
+            {{ base.status_job.get(job.status, job.status) }}
+            {% if job.total %}· {{ job.total }} item(ns){% endif %}
+          </p>
+          <p class="ds-lista__texto">{{ job.mensagem }}</p>
+          <p class="ds-dica">{{ job.criado_em[:16]|replace("T", " ") }}</p>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+
+  {% if referencias_lista %}
+  <details class="mt-3">
+    <summary class="ds-btn ds-btn--fantasma ds-btn--pequeno">
+      Últimas referências ({{ referencias_lista|length }})
+    </summary>
+    <ul class="ds-lista">
+      {% for referencia in referencias_lista %}
+      <li class="ds-lista__item">
+        <div class="min-w-0">
+          <p class="ds-lista__titulo">
+            {{ "Foto" if referencia.tipo == "foto" else "Quadro de vídeo" }} ·
+            {{ base.origens.get(referencia.origem, referencia.origem) }}
+            {% if not referencia.ativo %}<span class="ds-badge ds-badge--alerta">Desativada</span>{% endif %}
+          </p>
+          <p class="ds-dica">
+            #{{ referencia.id }} · {{ referencia.criado_em[:16]|replace("T", " ") }}
+            {% if referencia.midia_origem %} · {{ referencia.midia_origem[:24] }}{% endif %}
+          </p>
+        </div>
+        <div class="flex shrink-0 flex-wrap gap-2">
+          {% if referencia.ativo %}
+          <form method="post" action="/operador/referencias/{{ referencia.id }}/desativar">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="criadora_id" value="{{ criadora_id }}">
+            <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">Desativar</button>
+          </form>
+          {% endif %}
+          <form method="post" action="/operador/referencias/{{ referencia.id }}/apagar"
+                onsubmit="return confirm('Apagar os hashes desta referência?');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="criadora_id" value="{{ criadora_id }}">
+            <button type="submit" class="ds-btn ds-btn--perigo ds-btn--pequeno">Apagar</button>
+          </form>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+  {% endif %}
+</section>

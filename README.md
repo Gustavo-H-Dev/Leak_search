@@ -58,6 +58,37 @@ As variáveis `BRAVE_SEARCH_API_KEY`, `TINEYE_API_KEY`, `DATAFORSEO_LOGIN`,
 configurá-las não ativa essas integrações. Google Cloud Vision continua
 somente pela rota legada de administrador.
 
+## Base de referência da criadora (V1)
+
+O texto da busca reúne candidatos; a imagem é o que confirma que o resultado é
+dela. A base de comparação fica na tabela `referencia_imagem` e guarda **só
+hashes** (pHash, dHash e wHash) — nunca a foto, o quadro ou o vídeo. Cada
+imagem entra em cinco variações (original, espelhada, recorte central e duas
+escalas) para resistir a espelhamento, recorte e redimensionamento.
+
+- A criadora adiciona em **Minha conta > Imagens**; o operador faz o mesmo no
+  console, em **Base de referência**, e ainda pode ler até
+  `REFERENCIA_AMOSTRA_PERFIL` imagens públicas do @ do Instagram já cadastrado.
+- Nada é gravado sem o consentimento de imagem ativo. Revogar cancela os envios
+  pendentes e apaga os hashes, deixando o comprovante em
+  `consentimento_apagamento`.
+- O upload é validado pelo conteúdo real (magic bytes), tem limite de tamanho e
+  de pixels, e o EXIF é descartado antes do hash. Vídeos (MP4/MOV) têm limite de
+  duração e de quadros e são processados em segundo plano; o temporário é
+  apagado no fim, inclusive quando dá erro.
+- O FFmpeg vem do pacote `imageio-ffmpeg`; não é preciso instalá-lo no sistema.
+- Variáveis: `REFERENCIA_IMAGEM_MAX_BYTES`, `REFERENCIA_VIDEO_MAX_BYTES`,
+  `REFERENCIA_MAX_PIXELES`, `REFERENCIA_VIDEO_MAX_SEGUNDOS`,
+  `REFERENCIA_VIDEO_INTERVALO_SEGUNDOS`, `REFERENCIA_VIDEO_MAX_QUADROS`,
+  `REFERENCIA_AMOSTRA_PERFIL`, `REFERENCIA_MAXIMO_POR_CRIADORA`,
+  `REFERENCIA_ESCALAS` e `REFERENCIA_TMP_DIR` (veja o `.env.example`).
+
+Para verificar no navegador: entre como a criadora, abra **Minha conta >
+Imagens**, dê o consentimento em Autorização se ainda não houver, envie uma foto
+e um vídeo curto e acompanhe “Suas imagens de referência”, os contadores de
+fotos/vídeos/quadros e “Apagar tudo”. Como operador atribuído, o mesmo aparece
+em `/operador?criadora_id=ID`, junto com o progresso dos envios.
+
 ## Contas, login e e-mail
 
 Copie `.env.example` para `.env` na raiz do projeto e preencha as configurações

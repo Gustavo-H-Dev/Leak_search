@@ -4,6 +4,7 @@ jinja2
 python-multipart
 pillow
 imagehash
+imageio-ffmpeg
 google-cloud-vision
 httpx
 dnspython

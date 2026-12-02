@@ -1237,3 +1237,52 @@ Conta que já existe com senha não é ligada sozinha: a tela
 `/auth/google/vincular` pede a senha atual uma vez, com o mesmo limite de 5
 falhas em 15 minutos do login, e só então grava o vínculo. A auditoria registra
 `login_google`, `cadastro_google` e `vinculo_google`, sem e-mail no detalhe.
+
+### D112 — Base de referência da criadora (card V1)
+
+O V1 separa o que a busca faz: o texto reúne candidatos; a imagem decide se o
+resultado é dela. A base de comparação é montada em `referencia_imagem`, que
+guarda **só números** (`hashes` em JSON, com pHash, dHash e wHash), a origem, o
+tipo (`foto` ou `quadro_video`), o identificador da mídia de origem, a data, o
+estado ativo e o `consentimento_id` que autorizou a linha. Não existe coluna de
+pixels, nome de arquivo ou conteúdo: a foto é processada em memória e o vídeo
+usa um temporário apagado no `finally`, inclusive quando dá erro.
+
+Cada imagem vira cinco variações — original normalizada, espelhada, recorte
+central de 94% e duas escalas (padrão 384 e 256 px, `REFERENCIA_ESCALAS`) — e
+cada variação gera os três hashes. Assim espelhar, recortar e redimensionar
+continuam perto o bastante para o V2/V3 compararem. A deduplicação é pelo pHash
+da variação original, por criadora, tipo e mídia de origem. O EXIF é descartado
+antes de qualquer hash (a imagem é reconstruída só com os pixels).
+
+Fontes: `perfil_publico` (até `REFERENCIA_AMOSTRA_PERFIL` imagens públicas do @
+do Instagram já cadastrado, pelo fluxo existente do Instagram; o coletor K0 não
+é usado porque ele recusa mídia de propósito), `upload_operador` e
+`upload_criadora`. A mídia paga só entra por upload: foto pública não cobre o
+conteúdo pago, e o card pede exatamente isso.
+
+Vídeo: o upload valida por magic bytes, grava um temporário, cria
+`referencia_job` e responde; o processamento roda em segundo plano, uma
+extração a cada `REFERENCIA_VIDEO_INTERVALO_SEGUNDOS` (padrão 2 s) mais
+mudanças de cena, com teto de duração e de quadros. O job é reservado no banco
+antes de rodar (dois processos não pegam o mesmo) e o temporário some sempre.
+No reinício, `limpar_temporarios` apaga órfãos e fecha jobs interrompidos.
+
+Trava do V0: `referencias` chama `consentimento.avaliar(..., "imagem")` antes de
+qualquer gravação, de novo a cada quadro do vídeo, e revogar cancela os jobs
+pendentes em `referencia_job`. `apagar_dados_derivados` passou a apagar também
+`referencia_imagem`, então revogar e “Apagar tudo” cumprem a promessa do V0 e
+deixam o comprovante em `consentimento_apagamento`.
+
+Telas: em Minha conta, a aba **Imagens** mostra “Suas imagens de referência: N”,
+o formulário Adicionar (foto ou vídeo) e Apagar tudo, em linguagem simples. No
+console do operador, a seção **Base de referência** mostra contadores, envia
+arquivo, busca do perfil, desativa/apaga linhas e acompanha o progresso dos
+jobs. Tudo filtra por `criadora_id` e o operador só alcança criadoras
+atribuídas.
+
+Limites (todos configuráveis): 10 MB por imagem, 60 MB por vídeo, 40 MP por
+imagem (proteção contra bomba de descompressão), 120 s de vídeo, 60 quadros por
+vídeo e 2.000 linhas por criadora. O FFmpeg vem do pacote `imageio-ffmpeg`
+(sem depender de instalação no sistema) e, se faltar, a tela informa que o
+processamento de vídeo não está disponível.

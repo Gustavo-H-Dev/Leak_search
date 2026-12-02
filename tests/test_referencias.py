@@ -1,0 +1,404 @@
+"""Card V1: base de referência da criadora (hashes de imagem e de vídeo).
+
+Sem rede e sem mídia real: as imagens são desenhadas no teste e o vídeo é
+gerado pelo FFmpeg do imageio-ffmpeg. O que se verifica é o contrato do card:
+nada de pixels guardados, original descartado mesmo com erro, hashes que
+resistem a espelhar/recortar/redimensionar, limites, EXIF, dedup, consentimento
+e filtro por criadora_id.
+"""
+
+import io
+import os
+import re
+import shutil
+import subprocess
+from unittest.mock import patch
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image, ImageDraw
+
+from app import db
+from app.core import autenticacao, consentimento, imagens, referencias
+from app.main import app
+
+SENHA = "senha-teste-referencia"
+
+
+def _csrf(html: str) -> str:
+    achado = re.search(r'name="csrf-token" content="([^"]+)"', html)
+    assert achado, "token CSRF nao encontrado na pagina"
+    return achado.group(1)
+
+
+def _entrar(cliente: TestClient, usuario: str, pagina: str = "/") -> str:
+    token = _csrf(cliente.get("/login").text)
+    resposta = cliente.post(
+        "/login",
+        data={"csrf_token": token, "username": usuario, "senha": SENHA, "next": "/"},
+        follow_redirects=False,
+    )
+    assert resposta.status_code == 303, resposta.text
+    return _csrf(cliente.get(pagina).text)
+
+
+@pytest.fixture()
+def ambiente(tmp_path):
+    temporarios = tmp_path / "referencia_tmp"
+    with patch.object(db, "CAMINHO_DB", tmp_path / "referencia.db"), patch.dict(
+        os.environ,
+        {
+            "CONTRATOS_DIR": str(tmp_path / "contratos"),
+            "CONSENTIMENTO_PRAZO_APAGAMENTO_HORAS": "0",
+            "REFERENCIA_TMP_DIR": str(temporarios),
+        },
+    ):
+        db.iniciar_banco()
+        criadora = db.criar_usuario(
+            "criadora_v1",
+            "criadora_v1@example.com",
+            autenticacao.hash_senha(SENHA),
+            public_name="Ana",
+            public_handle="anaanax",
+        )
+        outra = db.criar_usuario(
+            "outra_v1",
+            "outra_v1@example.com",
+            autenticacao.hash_senha(SENHA),
+            public_name="Bia",
+            public_handle="bia",
+        )
+        operador = db.criar_usuario(
+            "operador_v1",
+            "operador_v1@example.com",
+            autenticacao.hash_senha(SENHA),
+            public_name="Caio",
+            public_handle="caio",
+        )
+        db.atualizar_perfil_usuario(operador, "operador")
+        db.atribuir_operador(operador, criadora)
+        for usuario in (criadora, outra, operador):
+            db.confirmar_email(usuario)
+        db.adicionar_perfil_monitorado(criadora, "instagram", "anaanax")
+        yield {
+            "criadora": criadora,
+            "outra": outra,
+            "operador": operador,
+            "temporarios": temporarios,
+        }
+
+
+def _consentir(ambiente, tipo="imagem"):
+    return consentimento.registrar(
+        ambiente["criadora"],
+        tipo,
+        ator={"id": ambiente["criadora"], "username": "criadora_v1"},
+        titularidade=True,
+    )
+
+
+def _imagem_bytes(
+    tamanho=(640, 480),
+    *,
+    formato="PNG",
+    deslocamento=0,
+    exif=False,
+) -> bytes:
+    """Imagem sintética com blocos e linhas (pHash precisa de contraste)."""
+    imagem = Image.new("RGB", tamanho, (245, 240, 230))
+    desenho = ImageDraw.Draw(imagem)
+    largura, altura = tamanho
+    desenho.rectangle(
+        (largura // 8 + deslocamento, altura // 8, largura // 2, altura // 2),
+        fill=(200, 30, 90),
+    )
+    desenho.ellipse(
+        (largura // 3, altura // 3, largura - 20, altura - 20),
+        fill=(20, 60, 200),
+    )
+    for indice in range(6):
+        y = 20 + indice * (altura // 8)
+        desenho.line((10, y, largura - 10, y + 30), fill=(0, 0, 0), width=3)
+    imagem = imagem.convert("RGB")
+    if formato == "PNG":
+        saida = io.BytesIO()
+        imagem.save(saida, format="PNG")
+        return saida.getvalue()
+    exif_dados = Image.Exif()
+    exif_dados[0x010F] = "Camera de teste"  # Make
+    exif_dados[0x0112] = 1
+    saida = io.BytesIO()
+    imagem.save(saida, format="JPEG", exif=exif_dados if exif else b"")
+    return saida.getvalue()
+
+
+def _adicionar(ambiente, conteudo=None, **kwargs):
+    return referencias.adicionar_imagem(
+        ambiente["criadora"],
+        conteudo if conteudo is not None else _imagem_bytes(),
+        ator={"id": ambiente["criadora"]},
+        em_nome_de=ambiente["criadora"],
+        **kwargs,
+    )
+
+
+def _ffmpeg() -> str:
+    try:
+        import imageio_ffmpeg
+
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return shutil.which("ffmpeg") or ""
+
+
+def _video_sintetico(tmp_path, segundos=4) -> bytes:
+    ffmpeg = _ffmpeg()
+    if not ffmpeg:
+        pytest.skip("FFmpeg indisponível para gerar o vídeo sintético")
+    destino = tmp_path / "teste.mp4"
+    resultado = subprocess.run(
+        [
+            ffmpeg,
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            f"testsrc=size=320x240:rate=10:duration={segundos}",
+            "-pix_fmt",
+            "yuv420p",
+            str(destino),
+        ],
+        capture_output=True,
+        timeout=60,
+    )
+    if resultado.returncode != 0 or not destino.is_file():
+        pytest.skip("FFmpeg não gerou o vídeo sintético neste ambiente")
+    return destino.read_bytes()
+
+
+def test_original_nao_e_guardado_e_o_temporario_some(ambiente):
+    _consentir(ambiente)
+    assert _adicionar(ambiente)["ok"] is True
+
+    # Nenhum pixel no banco: a tabela só tem hashes/contadores.
+    with db.conexao() as conn:
+        colunas = [
+            linha[1]
+            for linha in conn.execute("PRAGMA table_info(referencia_imagem)").fetchall()
+        ]
+    assert "hashes" in colunas
+    assert not {"pixels", "conteudo", "arquivo", "bytes"} & set(colunas)
+    assert ambiente["temporarios"].exists() is False or not any(
+        ambiente["temporarios"].iterdir()
+    )
+
+
+def test_hash_resiste_a_redimensionar_espelhar_e_recortar(ambiente):
+    _consentir(ambiente)
+    original = _imagem_bytes()
+    hashes = referencias.hashes_de_bytes(original)
+    assert set(hashes["variantes"]) == {
+        "original",
+        "espelhada",
+        "recorte",
+        "escala_1",
+        "escala_2",
+    }
+    assert len(hashes["phash"]) == len(hashes["dhash"]) == len(hashes["whash"]) == 5
+
+    imagem = Image.open(io.BytesIO(original)).convert("RGB")
+
+    redimensionada = io.BytesIO()
+    imagem.resize((320, 240), Image.LANCZOS).save(redimensionada, format="PNG")
+    espelhada = io.BytesIO()
+    imagem.transpose(Image.FLIP_LEFT_RIGHT).save(espelhada, format="PNG")
+    largura, altura = imagem.size
+    recortada = io.BytesIO()
+    imagem.crop(
+        (int(largura * 0.06), int(altura * 0.06), int(largura * 0.94), int(altura * 0.94))
+    ).save(recortada, format="PNG")
+
+    for conteudo, indice in (
+        (redimensionada.getvalue(), 0),
+        (espelhada.getvalue(), 1),
+        (recortada.getvalue(), 2),
+    ):
+        outro = referencias.hashes_de_bytes(conteudo)
+        dist = imagens.distancia(hashes["phash"][indice], outro["phash"][0])
+        assert dist <= imagens.LIMITE_POSSIVEL, (indice, dist)
+
+
+def test_limite_de_tamanho_e_de_pixels(ambiente):
+    _consentir(ambiente)
+    with patch.dict(os.environ, {"REFERENCIA_IMAGEM_MAX_BYTES": "1024"}):
+        with pytest.raises(referencias.ErroMidia, match="limite"):
+            _adicionar(ambiente)
+    with patch.dict(os.environ, {"REFERENCIA_MAX_PIXELES": "1000"}):
+        with pytest.raises(referencias.ErroMidia, match="pixels"):
+            _adicionar(ambiente)
+    assert db.contar_referencias_imagem(ambiente["criadora"])["total"] == 0
+
+
+def test_exif_e_removido_antes_do_hash(ambiente):
+    original = _imagem_bytes(formato="JPEG", exif=True)
+    assert b"Exif" in original
+    limpo = referencias.remover_exif(original)
+    assert b"Exif" not in limpo
+    assert not Image.open(io.BytesIO(limpo)).getexif()
+
+    _consentir(ambiente)
+    _adicionar(ambiente, original)
+    with db.conexao() as conn:
+        linha = conn.execute(
+            "SELECT hashes FROM referencia_imagem WHERE criadora_id = ?",
+            (ambiente["criadora"],),
+        ).fetchone()
+    assert "Exif" not in str(linha["hashes"])
+
+
+def test_deduplicacao_por_hash(ambiente):
+    _consentir(ambiente)
+    conteudo = _imagem_bytes()
+    primeiro = _adicionar(ambiente, conteudo)
+    segundo = _adicionar(ambiente, conteudo)
+    assert primeiro["duplicada"] is False
+    assert segundo["duplicada"] is True
+    assert db.contar_referencias_imagem(ambiente["criadora"])["fotos"] == 1
+
+
+def test_sem_consentimento_nao_cria_nada(ambiente):
+    with pytest.raises(referencias.SemConsentimento):
+        _adicionar(ambiente)
+    assert db.contar_referencias_imagem(ambiente["criadora"])["total"] == 0
+    assert db.listar_referencias_imagem(ambiente["criadora"]) == []
+    assert db.listar_referencia_jobs(ambiente["criadora"]) == []
+
+
+def test_apagar_tudo_remove_hashes_e_deixa_comprovante(ambiente):
+    _consentir(ambiente)
+    _adicionar(ambiente, _imagem_bytes())
+    _adicionar(ambiente, _imagem_bytes(deslocamento=25))
+    assert db.contar_referencias_imagem(ambiente["criadora"])["fotos"] == 2
+
+    quantidade = referencias.apagar_tudo(
+        ambiente["criadora"], ator={"id": ambiente["criadora"]}
+    )
+    assert quantidade == 2
+    assert db.contar_referencias_imagem(ambiente["criadora"])["total"] == 0
+    comprovantes = db.listar_apagamentos_consentimento(ambiente["criadora"])
+    assert comprovantes and comprovantes[0]["quantidade"] == 2
+    assert db.listar_auditoria(acao="consentimento_dados_apagados")
+
+
+def test_filtro_por_criadora_id(ambiente):
+    _consentir(ambiente)
+    referencia = _adicionar(ambiente)
+    assert db.contar_referencias_imagem(ambiente["outra"])["total"] == 0
+    assert db.listar_referencias_imagem(ambiente["outra"]) == []
+    # A outra criadora não apaga nem desativa a referência da Ana.
+    assert db.apagar_referencia_imagem(referencia["id"], ambiente["outra"]) is False
+    assert db.desativar_referencia_imagem(referencia["id"], ambiente["outra"]) is False
+    assert db.contar_referencias_imagem(ambiente["criadora"])["total"] == 1
+
+
+def test_video_gera_quadros_e_apaga_o_original(ambiente, tmp_path):
+    _consentir(ambiente)
+    conteudo = _video_sintetico(tmp_path)
+    job_id = referencias.enfileirar_video(
+        ambiente["criadora"], conteudo, origem="upload_criadora"
+    )
+    job = db.listar_referencia_jobs(ambiente["criadora"])[0]
+    caminho = referencias.caminho_temporario(job["token"])
+    assert caminho.is_file()
+
+    resultado = referencias.processar_job(job_id)
+    assert resultado["ok"] is True, resultado
+    assert not caminho.exists()
+    contagem = db.contar_referencias_imagem(ambiente["criadora"])
+    assert contagem["videos"] == 1
+    assert contagem["quadros"] >= 1
+    assert db.listar_referencia_jobs(ambiente["criadora"])[0]["status"] == "concluido"
+
+
+def test_video_com_erro_tambem_apaga_o_temporario(ambiente):
+    _consentir(ambiente)
+    invalido = b"\x00\x00\x00\x18ftypisom" + b"\x00" * 120
+    job_id = referencias.enfileirar_video(
+        ambiente["criadora"], invalido, origem="upload_criadora"
+    )
+    job = db.listar_referencia_jobs(ambiente["criadora"])[0]
+    caminho = referencias.caminho_temporario(job["token"])
+    assert caminho.is_file()
+
+    resultado = referencias.processar_job(job_id)
+    assert resultado["ok"] is False
+    assert not caminho.exists()
+    assert db.listar_referencia_jobs(ambiente["criadora"])[0]["status"] == "erro"
+
+
+def test_rotas_da_criadora(ambiente):
+    _consentir(ambiente)
+    cliente = TestClient(app)
+    token = _entrar(cliente, "criadora_v1")
+
+    pagina = cliente.get("/conta?secao=imagens")
+    assert pagina.status_code == 200
+    assert "Suas imagens de referência: 0" in pagina.text
+    assert "Adicionar" in pagina.text
+
+    resposta = cliente.post(
+        "/conta/imagens",
+        data={"csrf_token": token},
+        files={"arquivo": ("foto.png", _imagem_bytes(), "image/png")},
+        follow_redirects=False,
+    )
+    assert resposta.status_code == 303
+    assert db.contar_referencias_imagem(ambiente["criadora"])["fotos"] == 1
+
+    pagina = cliente.get("/conta?secao=imagens")
+    assert "Suas imagens de referência: 1" in pagina.text
+
+    resposta = cliente.post(
+        "/conta/imagens/apagar",
+        data={"csrf_token": token},
+        follow_redirects=False,
+    )
+    assert resposta.status_code == 303
+    assert db.contar_referencias_imagem(ambiente["criadora"])["total"] == 0
+
+
+def test_operador_ve_e_alimenta_a_base_da_criadora(ambiente):
+    _consentir(ambiente)
+    cliente = TestClient(app)
+    token = _entrar(cliente, "operador_v1", "/operador")
+
+    pagina = cliente.get(f"/operador?criadora_id={ambiente['criadora']}")
+    assert pagina.status_code == 200
+    assert "Base de referência" in pagina.text
+
+    resposta = cliente.post(
+        "/operador/referencias",
+        data={
+            "csrf_token": token,
+            "criadora_id": ambiente["criadora"],
+        },
+        files={"arquivo": ("foto.png", _imagem_bytes(), "image/png")},
+        follow_redirects=False,
+    )
+    assert resposta.status_code == 303
+    assert db.contar_referencias_imagem(ambiente["criadora"])["fotos"] == 1
+
+    # A criadora não atribuída ao operador fica fora de alcance.
+    resposta = cliente.post(
+        "/operador/referencias",
+        data={
+            "csrf_token": token,
+            "criadora_id": ambiente["outra"],
+        },
+        files={"arquivo": ("foto.png", _imagem_bytes(), "image/png")},
+        follow_redirects=False,
+    )
+    assert resposta.status_code == 403
+    assert db.contar_referencias_imagem(ambiente["outra"])["total"] == 0

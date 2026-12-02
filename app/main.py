@@ -58,6 +58,7 @@ from app.core import (
     pontuacao,
     produto,
     provedores_busca,
+    referencias as referencias_core,
     remocao as remocao_core,
     representacao as representacao_core,
     reupload as reupload_core,
@@ -93,6 +94,7 @@ COMPONENTES_DEV_ATIVO = os.getenv("APP_ENV", "").strip().lower() in {
 PASTA_OFICIAIS.mkdir(parents=True, exist_ok=True)
 PASTA_FOTOS_BUSCA.mkdir(parents=True, exist_ok=True)
 db.iniciar_banco()
+referencias_core.limpar_temporarios()
 
 
 def _remover_criadoras_antigas():
@@ -1435,13 +1437,15 @@ def minha_conta(
     """Conta da criadora em um só lugar: perfis, autorização, aparência, dados."""
     if request.state.user["role"] == "operador":
         return RedirectResponse("/operador", status_code=303)
-    secoes = {"perfis", "autorizacao", "aparencia", "dados"}
+    secoes = {"perfis", "autorizacao", "imagens", "aparencia", "dados"}
     if secao not in secoes:
         secao = "perfis"
     contexto = _contexto_perfis(request, erro, mensagem)
     contexto["passo"] = 1
     if secao == "autorizacao":
         contexto.update(_contexto_autorizacao(request, erro, mensagem))
+    elif secao == "imagens":
+        contexto.update(_contexto_referencias(request.state.user["id"]))
     elif secao == "dados":
         contexto.update(_contexto_dados_conta(request, erro, mensagem))
     contexto["secao"] = secao
@@ -5736,6 +5740,16 @@ def _autorizacao_visivel(request: Request, autorizacao_id: int):
     return autorizacao
 
 
+def _contexto_referencias(criadora_id: int) -> dict:
+    """Contadores, consentimento, jobs e lista da base de referência (V1)."""
+    return {
+        "base_referencia": referencias_core.resumo(criadora_id),
+        "referencias_lista": db.listar_referencias_imagem(
+            criadora_id, incluir_inativas=True, limite=20
+        ),
+    }
+
+
 def _contexto_autorizacao(request: Request, erro: str = "", mensagem: str = ""):
     criadora_id = request.state.user["id"]
     autorizacoes = db.listar_autorizacoes(criadora_id)
@@ -6164,6 +6178,188 @@ def apagar_base_consentimento(request: Request, tipo: str):
     )
 
 
+# --- Base de referência da criadora (card V1) -------------------------------
+
+
+async def _receber_referencia(
+    criadora_id: int,
+    arquivo: UploadFile,
+    *,
+    origem: str,
+    ator: dict,
+    em_nome_de: int,
+    background_tasks: BackgroundTasks,
+) -> str:
+    """Valida pelo conteúdo real e manda imagem (na hora) ou vídeo (fila)."""
+    dados = await arquivo.read(referencias_core.limite_video_bytes() + 1)
+    if not dados:
+        raise referencias_core.ErroMidia("Escolha um arquivo para enviar.")
+    tipo = referencias_core.detectar_tipo(dados)
+    if tipo == "imagem":
+        resultado = referencias_core.adicionar_imagem(
+            criadora_id,
+            dados,
+            origem=origem,
+            ator=ator,
+            em_nome_de=em_nome_de,
+        )
+        if resultado["duplicada"]:
+            return "Essa imagem já estava na base de referência."
+        return "Imagem adicionada à base de referência."
+    if tipo == "video":
+        job_id = referencias_core.enfileirar_video(
+            criadora_id,
+            dados,
+            origem=origem,
+            ator=ator,
+            em_nome_de=em_nome_de,
+        )
+        background_tasks.add_task(
+            referencias_core.processar_job,
+            job_id,
+            ator=ator,
+            em_nome_de=em_nome_de,
+        )
+        return "Vídeo recebido. Os quadros entram na base em instantes."
+    raise referencias_core.ErroMidia(
+        "Formato não aceito. Envie JPG, PNG, WEBP, MP4 ou MOV."
+    )
+
+
+@app.post("/conta/imagens", dependencies=_csrf())
+async def adicionar_referencia_da_criadora(
+    request: Request, background_tasks: BackgroundTasks, arquivo: UploadFile = File(...)
+):
+    usuario = request.state.user
+    if usuario["role"] == "operador":
+        raise HTTPException(status_code=403, detail="Use o console do operador.")
+    try:
+        texto = await _receber_referencia(
+            usuario["id"],
+            arquivo,
+            origem="upload_criadora",
+            ator=dict(usuario),
+            em_nome_de=usuario["id"],
+            background_tasks=background_tasks,
+        )
+    except referencias_core.SemConsentimento as erro:
+        return _ir_para_conta("imagens", erro=str(erro))
+    except referencias_core.ErroMidia as erro:
+        return _ir_para_conta("imagens", erro=str(erro))
+    return _ir_para_conta("imagens", mensagem=texto)
+
+
+@app.post("/conta/imagens/apagar", dependencies=_csrf())
+def apagar_referencias_da_criadora(request: Request):
+    usuario = request.state.user
+    if usuario["role"] == "operador":
+        raise HTTPException(status_code=403, detail="Use o console do operador.")
+    quantidade = referencias_core.apagar_tudo(
+        usuario["id"], ator=dict(usuario), em_nome_de=usuario["id"]
+    )
+    return _ir_para_conta(
+        "imagens",
+        mensagem=f"{quantidade} referência(s) apagada(s). Nenhuma foto é guardada.",
+    )
+
+
+@app.post("/operador/referencias", dependencies=_operador_csrf())
+async def operador_adicionar_referencia(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    criadora_id: int = Form(...),
+    arquivo: UploadFile = File(...),
+):
+    usuario = request.state.user
+    _criadora_do_operador(request, criadora_id)
+    destino = f"/operador?criadora_id={criadora_id}"
+    try:
+        texto = await _receber_referencia(
+            criadora_id,
+            arquivo,
+            origem="upload_operador",
+            ator=dict(usuario),
+            em_nome_de=criadora_id,
+            background_tasks=background_tasks,
+        )
+    except referencias_core.SemConsentimento as erro:
+        return RedirectResponse(
+            f"{destino}&erro={quote(str(erro))}", status_code=303
+        )
+    except referencias_core.ErroMidia as erro:
+        return RedirectResponse(
+            f"{destino}&erro={quote(str(erro))}", status_code=303
+        )
+    return RedirectResponse(f"{destino}&mensagem={quote(texto)}", status_code=303)
+
+
+@app.post("/operador/referencias/perfil", dependencies=_operador_csrf())
+def operador_importar_referencias_do_perfil(
+    request: Request, background_tasks: BackgroundTasks, criadora_id: int = Form(...)
+):
+    usuario = request.state.user
+    _criadora_do_operador(request, criadora_id)
+    destino = f"/operador?criadora_id={criadora_id}"
+    try:
+        job_id = referencias_core.enfileirar_perfil(
+            criadora_id, ator=dict(usuario), em_nome_de=criadora_id
+        )
+    except referencias_core.SemConsentimento as erro:
+        return RedirectResponse(
+            f"{destino}&erro={quote(str(erro))}", status_code=303
+        )
+    except referencias_core.ErroMidia as erro:
+        return RedirectResponse(
+            f"{destino}&erro={quote(str(erro))}", status_code=303
+        )
+    background_tasks.add_task(
+        referencias_core.processar_job,
+        job_id,
+        ator=dict(usuario),
+        em_nome_de=criadora_id,
+    )
+    return RedirectResponse(
+        f"{destino}&mensagem={quote('Lendo as imagens públicas do perfil. Os contadores atualizam em instantes.')}",
+        status_code=303,
+    )
+
+
+@app.post("/operador/referencias/{referencia_id}/desativar", dependencies=_operador_csrf())
+def operador_desativar_referencia(
+    request: Request, referencia_id: int, criadora_id: int = Form(...)
+):
+    _criadora_do_operador(request, criadora_id)
+    feito = referencias_core.desativar(
+        criadora_id, referencia_id, ator=dict(request.state.user)
+    )
+    destino = f"/operador?criadora_id={criadora_id}"
+    if not feito:
+        return RedirectResponse(
+            f"{destino}&erro={quote('Referência não encontrada.')}", status_code=303
+        )
+    return RedirectResponse(
+        f"{destino}&mensagem={quote('Referência desativada.')}", status_code=303
+    )
+
+
+@app.post("/operador/referencias/{referencia_id}/apagar", dependencies=_operador_csrf())
+def operador_apagar_referencia(
+    request: Request, referencia_id: int, criadora_id: int = Form(...)
+):
+    _criadora_do_operador(request, criadora_id)
+    feito = referencias_core.apagar_referencia(
+        criadora_id, referencia_id, ator=dict(request.state.user)
+    )
+    destino = f"/operador?criadora_id={criadora_id}"
+    if not feito:
+        return RedirectResponse(
+            f"{destino}&erro={quote('Referência não encontrada.')}", status_code=303
+        )
+    return RedirectResponse(
+        f"{destino}&mensagem={quote('Hashes da referência apagados.')}", status_code=303
+    )
+
+
 @app.post("/operador/consentimento/{criadora_id}/{tipo}", dependencies=_operador_csrf())
 def operador_registrar_consentimento(
     request: Request,
@@ -6527,6 +6723,16 @@ def console_do_operador(
             "motivos_bloqueio": representacao_core.MOTIVOS_BLOQUEIO,
             "consentimentos_operador": (
                 consentimento_core.situacao(criadora_id) if criadora_id else None
+            ),
+            "base_referencia": (
+                referencias_core.resumo(criadora_id) if criadora_id else None
+            ),
+            "referencias_lista": (
+                db.listar_referencias_imagem(
+                    criadora_id, incluir_inativas=True, limite=20
+                )
+                if criadora_id
+                else []
             ),
             "mensagem": mensagem,
             "erro": erro,

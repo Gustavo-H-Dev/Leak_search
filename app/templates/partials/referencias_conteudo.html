@@ -1,0 +1,93 @@
+{% set base = base_referencia %}
+<div class="mx-auto grid w-full max-w-4xl gap-5 py-2">
+
+  <header>
+    <span class="ds-eyebrow">Comparar imagens</span>
+    <h1 class="mt-2 mb-1 text-[clamp(1.6rem,5vw,2.25rem)] font-bold leading-tight tracking-tight text-texto">
+      Suas imagens de referência: {{ base.contagem.ativos }}
+    </h1>
+    <p class="ds-card__texto">
+      Guardamos só uma impressão digital (um código) das suas fotos e dos
+      quadros dos seus vídeos, para reconhecer o que é seu nas buscas. As
+      imagens e os vídeos não ficam guardados: são processados e descartados.
+    </p>
+  </header>
+
+  {% if not base.consentimento.ok %}
+  <p class="ds-alerta" role="note">
+    {{ base.consentimento.mensagem }}
+    Para adicionar imagens, dê o consentimento de imagem em
+    <a class="text-primaria-clara" href="/conta?secao=autorizacao">Autorização</a>.
+  </p>
+  {% else %}
+  <p class="ds-dica">
+    Consentimento de imagem ativo
+    {% if base.consentimento.registro and base.consentimento.registro.criado_em %}
+    desde {{ base.consentimento.registro.criado_em[:10] }}
+    {% endif %}.
+    {{ base.contagem.fotos }} foto(s) e {{ base.contagem.quadros }} quadro(s) de
+    {{ base.contagem.videos }} vídeo(s). Limite desta conta: {{ base.limite }}.
+  </p>
+  {% endif %}
+
+  {% if base.consentimento.ok %}
+  <section class="ds-card" aria-labelledby="adicionar-referencia">
+    <h2 class="ds-card__titulo" id="adicionar-referencia">Adicionar</h2>
+    <p class="ds-card__texto">
+      Envie uma foto (JPG, PNG ou WEBP) ou um vídeo curto (MP4/MOV). O vídeo
+      entra na fila e vira quadros; nada do arquivo original fica guardado.
+    </p>
+    <form method="post" action="/conta/imagens" enctype="multipart/form-data" class="ds-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="arquivo-referencia">Foto ou vídeo</label>
+        <input class="ds-input" id="arquivo-referencia" name="arquivo" type="file"
+               accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime" required>
+        <p class="ds-dica">
+          Até {{ (base.configuracao.limite_imagem_bytes / 1048576)|round(0, "floor")|int }} MB
+          por foto e {{ (base.configuracao.limite_video_bytes / 1048576)|round(0, "floor")|int }} MB
+          por vídeo (até {{ base.configuracao.duracao_maxima }}s).
+        </p>
+      </div>
+      <button type="submit" class="ds-btn ds-btn--primario">Adicionar à minha base</button>
+    </form>
+  </section>
+  {% endif %}
+
+  {% if base.contagem.total %}
+  <section class="ds-card" aria-labelledby="apagar-tudo">
+    <h2 class="ds-card__titulo" id="apagar-tudo">Apagar tudo</h2>
+    <p class="ds-card__texto">
+      Remove todas as impressões digitais das suas imagens e dos quadros dos
+      seus vídeos. Fica só o comprovante do apagamento, com data e quantidade.
+    </p>
+    <form method="post" action="/conta/imagens/apagar" class="ds-form"
+          onsubmit="return confirm('Apagar todas as suas imagens de referência?');">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="ds-btn ds-btn--perigo ds-btn--pequeno">
+        Apagar tudo
+      </button>
+    </form>
+  </section>
+  {% endif %}
+
+  {% if base.jobs %}
+  <section class="ds-card" aria-labelledby="jobs-referencia">
+    <h2 class="ds-card__titulo" id="jobs-referencia">Envios recentes</h2>
+    <ul class="ds-lista">
+      {% for job in base.jobs %}
+      <li class="ds-lista__item">
+        <div class="min-w-0">
+          <p class="ds-lista__titulo">
+            {{ "Vídeo" if job.tipo == "video" else "Perfil público" }} ·
+            {{ base.status_job.get(job.status, job.status) }}
+          </p>
+          <p class="ds-lista__texto">{{ job.mensagem }}</p>
+          <p class="ds-dica">{{ job.criado_em[:16]|replace("T", " ") }}</p>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+</div>

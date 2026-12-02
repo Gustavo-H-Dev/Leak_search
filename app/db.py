@@ -110,6 +110,7 @@ def iniciar_banco():
         _migrar_atividade()
         _migrar_coleta()
         _migrar_consentimento()
+        _migrar_referencias()
         _criar_tabelas_fase_r()
         _migrar_fase_r()
         _semear_planos()
@@ -617,6 +618,8 @@ def iniciar_banco():
     _migrar_atividade()
     _migrar_coleta()
     _migrar_consentimento()
+    _migrar_referencias()
+
     _criar_tabelas_fase_r()
     _migrar_fase_r()
     _semear_planos()
@@ -1589,6 +1592,61 @@ def _migrar_consentimento():
         conn.execute(
             "CREATE INDEX IF NOT EXISTS job_imagem_criadora"
             " ON job_imagem (criadora_id, tipo, status)"
+        )
+
+
+def _migrar_referencias():
+    """Base de referência da criadora (card V1): só hashes, nunca pixels."""
+    pg = usando_postgresql()
+    id_tipo = "BIGINT" if pg else "INTEGER"
+    pk = "BIGSERIAL PRIMARY KEY" if pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    tipo_json = "JSONB" if pg else "TEXT"
+    with conexao() as conn:
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS referencia_imagem (
+                id {pk},
+                criadora_id {id_tipo} NOT NULL,
+                origem TEXT NOT NULL DEFAULT 'upload_criadora',
+                tipo TEXT NOT NULL DEFAULT 'foto',
+                midia_origem TEXT NOT NULL DEFAULT '',
+                hashes {tipo_json} NOT NULL DEFAULT '{{}}',
+                impressao TEXT NOT NULL DEFAULT '',
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                ativo INTEGER NOT NULL DEFAULT 1,
+                consentimento_id {id_tipo}
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS referencia_imagem_criadora"
+            " ON referencia_imagem (criadora_id, tipo, ativo)"
+        )
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS referencia_imagem_dedup"
+            " ON referencia_imagem (criadora_id, tipo, midia_origem, impressao)"
+        )
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS referencia_job (
+                id {pk},
+                criadora_id {id_tipo} NOT NULL,
+                tipo TEXT NOT NULL DEFAULT 'video',
+                origem TEXT NOT NULL DEFAULT 'upload_criadora',
+                token TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'pendente',
+                total INTEGER NOT NULL DEFAULT 0,
+                mensagem TEXT NOT NULL DEFAULT '',
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                iniciado_em TEXT,
+                concluido_em TEXT
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS referencia_job_criadora"
+            " ON referencia_job (criadora_id, status, id)"
         )
 
 
@@ -8964,7 +9022,10 @@ def contar_dados_derivados(criadora_id, tipo=None):
         sql += " AND tipo = ?"
         parametros.append(tipo)
     with conexao() as conn:
-        return int(conn.execute(sql, parametros).fetchone()["total"] or 0)
+        total = int(conn.execute(sql, parametros).fetchone()["total"] or 0)
+    if not tipo or tipo == "imagem":
+        total += int(contar_referencias_imagem(criadora_id)["total"])
+    return total
 
 
 def adicionar_dado_derivado(criadora_id, tipo, referencia, valor):
@@ -8996,6 +9057,8 @@ def apagar_dados_derivados(criadora_id, tipo=None):
     with conexao() as conn:
         total = int(conn.execute(sql, parametros).fetchone()["total"] or 0)
         conn.execute(remocao, parametros)
+    if not tipo or tipo == "imagem":
+        total += apagar_referencias_criadora(criadora_id)
     return total
 
 
@@ -9069,3 +9132,244 @@ def listar_jobs_imagem(criadora_id, status=None):
     sql += " ORDER BY id"
     with conexao() as conn:
         return [dict(linha) for linha in conn.execute(sql, parametros).fetchall()]
+
+
+# --- Base de referência da criadora (card V1) -------------------------------
+
+_COLUNAS_REFERENCIA = (
+    "id, criadora_id, origem, tipo, midia_origem, criado_em, ativo,"
+    " consentimento_id"
+)
+_COLUNAS_JOB_REFERENCIA = (
+    "id, criadora_id, tipo, origem, token, status, total, mensagem,"
+    " criado_em, atualizado_em, iniciado_em, concluido_em"
+)
+
+
+def criar_referencia_imagem(
+    criadora_id,
+    *,
+    origem,
+    tipo,
+    midia_origem,
+    hashes,
+    impressao,
+    consentimento_id=None,
+):
+    """Grava só hashes. Devolve None quando a deduplicação barra a linha."""
+    with conexao() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO referencia_imagem
+                (criadora_id, origem, tipo, midia_origem, hashes, impressao,
+                 criado_em, ativo, consentimento_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
+            ON CONFLICT (criadora_id, tipo, midia_origem, impressao)
+            DO NOTHING
+            RETURNING id
+            """,
+            (
+                int(criadora_id),
+                (origem or "")[:40],
+                (tipo or "foto")[:20],
+                (midia_origem or "")[:200],
+                _valor_json(hashes or {}),
+                (impressao or "")[:40],
+                _agora_utc(),
+                consentimento_id or None,
+            ),
+        )
+        registro = cur.fetchone()
+        return registro["id"] if registro else None
+
+
+def listar_referencias_imagem(criadora_id, incluir_inativas=False, limite=200):
+    sql = (
+        f"SELECT {_COLUNAS_REFERENCIA} FROM referencia_imagem"
+        " WHERE criadora_id = ?"
+    )
+    if not incluir_inativas:
+        sql += " AND ativo = 1"
+    sql += " ORDER BY id DESC LIMIT ?"
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                sql, (int(criadora_id), max(1, int(limite)))
+            ).fetchall()
+        ]
+
+
+def contar_referencias_imagem(criadora_id):
+    with conexao() as conn:
+        linha = conn.execute(
+            """
+            SELECT COUNT(*) AS total,
+                   SUM(CASE WHEN tipo = 'foto' THEN 1 ELSE 0 END) AS fotos,
+                   SUM(CASE WHEN tipo = 'quadro_video' THEN 1 ELSE 0 END) AS quadros,
+                   SUM(CASE WHEN ativo = 1 THEN 1 ELSE 0 END) AS ativos
+            FROM referencia_imagem WHERE criadora_id = ?
+            """,
+            (int(criadora_id),),
+        ).fetchone()
+        videos = conn.execute(
+            "SELECT COUNT(DISTINCT midia_origem) AS total FROM referencia_imagem"
+            " WHERE criadora_id = ? AND tipo = 'quadro_video'"
+            " AND midia_origem <> ''",
+            (int(criadora_id),),
+        ).fetchone()
+    resumo = dict(linha) if linha else {}
+    total_videos = dict(videos) if videos else {}
+    return {
+        "total": int(resumo.get("total") or 0),
+        "fotos": int(resumo.get("fotos") or 0),
+        "quadros": int(resumo.get("quadros") or 0),
+        "videos": int(total_videos.get("total") or 0),
+        "ativos": int(resumo.get("ativos") or 0),
+    }
+
+
+def referencia_por_midia(criadora_id, midia_origem):
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT id FROM referencia_imagem"
+            " WHERE criadora_id = ? AND midia_origem = ? LIMIT 1",
+            (int(criadora_id), (midia_origem or "")[:200]),
+        ).fetchone()
+    return dict(linha) if linha else None
+
+
+def desativar_referencia_imagem(referencia_id, criadora_id):
+    with conexao() as conn:
+        cur = conn.execute(
+            "UPDATE referencia_imagem SET ativo = 0"
+            " WHERE id = ? AND criadora_id = ?",
+            (int(referencia_id), int(criadora_id)),
+        )
+        return cur.rowcount > 0
+
+
+def apagar_referencia_imagem(referencia_id, criadora_id):
+    with conexao() as conn:
+        cur = conn.execute(
+            "DELETE FROM referencia_imagem WHERE id = ? AND criadora_id = ?",
+            (int(referencia_id), int(criadora_id)),
+        )
+        return cur.rowcount > 0
+
+
+def apagar_referencias_criadora(criadora_id):
+    """Apaga os hashes da imagem e devolve quantos saíram."""
+    with conexao() as conn:
+        cur = conn.execute(
+            "DELETE FROM referencia_imagem WHERE criadora_id = ?",
+            (int(criadora_id),),
+        )
+        return int(cur.rowcount or 0)
+
+
+def criar_referencia_job(
+    criadora_id, *, tipo, token="", mensagem="", origem="upload_criadora"
+):
+    agora = _agora_utc()
+    with conexao() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO referencia_job
+                (criadora_id, tipo, origem, token, status, mensagem,
+                 criado_em, atualizado_em)
+            VALUES (?, ?, ?, ?, 'pendente', ?, ?, ?)
+            RETURNING id
+            """,
+            (
+                int(criadora_id),
+                (tipo or "video")[:20],
+                (origem or "")[:40],
+                (token or "")[:80],
+                (mensagem or "")[:500],
+                agora,
+                agora,
+            ),
+        )
+        return cur.fetchone()["id"]
+
+
+def reservar_referencia_job(job_id):
+    """Troca 'pendente' por 'processando' de forma atômica."""
+    agora = _agora_utc()
+    with conexao() as conn:
+        cur = conn.execute(
+            "UPDATE referencia_job SET status = 'processando', iniciado_em = ?,"
+            " atualizado_em = ? WHERE id = ? AND status = 'pendente'",
+            (agora, agora, int(job_id)),
+        )
+        if cur.rowcount == 0:
+            return None
+        linha = conn.execute(
+            f"SELECT {_COLUNAS_JOB_REFERENCIA} FROM referencia_job WHERE id = ?",
+            (int(job_id),),
+        ).fetchone()
+        return dict(linha) if linha else None
+
+
+def concluir_referencia_job(job_id, *, total=0, mensagem=""):
+    agora = _agora_utc()
+    with conexao() as conn:
+        conn.execute(
+            "UPDATE referencia_job SET status = 'concluido', total = ?,"
+            " mensagem = ?, concluido_em = ?, atualizado_em = ? WHERE id = ?",
+            (int(total or 0), (mensagem or "")[:500], agora, agora, int(job_id)),
+        )
+
+
+def falhar_referencia_job(job_id, mensagem):
+    agora = _agora_utc()
+    with conexao() as conn:
+        conn.execute(
+            "UPDATE referencia_job SET status = 'erro', mensagem = ?,"
+            " concluido_em = ?, atualizado_em = ? WHERE id = ?",
+            ((mensagem or "")[:500], agora, agora, int(job_id)),
+        )
+
+
+def listar_referencia_jobs(criadora_id, limite=10):
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                f"SELECT {_COLUNAS_JOB_REFERENCIA} FROM referencia_job"
+                " WHERE criadora_id = ? ORDER BY id DESC LIMIT ?",
+                (int(criadora_id), max(1, int(limite))),
+            ).fetchall()
+        ]
+
+
+def cancelar_referencia_jobs(criadora_id):
+    """Revogar o consentimento cancela os envios que ainda não rodaram."""
+    agora = _agora_utc()
+    with conexao() as conn:
+        cur = conn.execute(
+            "UPDATE referencia_job SET status = 'cancelado',"
+            " mensagem = 'Cancelado porque o consentimento foi revogado.',"
+            " atualizado_em = ?"
+            " WHERE criadora_id = ? AND status = 'pendente'",
+            (agora, int(criadora_id)),
+        )
+        return int(cur.rowcount or 0)
+
+
+def fechar_referencia_jobs_presos(horas=2):
+    """Jobs 'processando' de um processo que caiu e pendentes antigos."""
+    agora = _agora_utc()
+    corte = (
+        datetime.now(timezone.utc) - timedelta(hours=max(1, int(horas)))
+    ).isoformat()
+    with conexao() as conn:
+        conn.execute(
+            "UPDATE referencia_job SET status = 'erro',"
+            " mensagem = 'Interrompido por uma reinicialização. Envie de novo.',"
+            " concluido_em = ?, atualizado_em = ?"
+            " WHERE status = 'processando'"
+            " OR (status = 'pendente' AND criado_em < ?)",
+            (agora, agora, corte),
+        )
