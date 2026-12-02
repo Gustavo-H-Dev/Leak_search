@@ -1209,3 +1209,31 @@ referência do pedido, e a auditoria grava quem agiu e em nome de quem. A
 criadora vê em “O que guardamos sobre as suas imagens” as contagens, a data, os
 comprovantes de apagamento e os botões Suspender, Revogar e Apagar. Nenhuma
 consulta atravessa `criadora_id`.
+
+### D111 — Entrada com Google sem tirar a senha
+
+O login por usuário/e-mail + senha continua sendo o caminho principal; o
+Google entra como alternativa nos papéis todos. O fluxo é authorization code
+com PKCE, iniciado por link (`/entrar-google`) porque o CSP usa
+`form-action 'self'`; o retorno é `/auth/google/callback`, liberado no
+middleware. As credenciais vêm de `GOOGLE_CLIENT_ID` e
+`GOOGLE_CLIENT_SECRET`, e o retorno de `APP_BASE_URL` +
+`/auth/google/callback` (ou `GOOGLE_REDIRECT_URI`). Sem as duas variáveis o
+botão não aparece e a rota responde 503.
+
+Segurança: `state` na sessão e conferido com `compare_digest`, PKCE S256,
+escopos `openid email profile`, `email_verified` obrigatório e nenhum token do
+Google guardado. O app não interpreta o `id_token`: troca o código no endpoint
+do Google e lê o perfil com o `access_token` recebido por TLS.
+
+Banco: `users.password_hash` passa a aceitar NULL (conta nascida no Google) e
+a tabela `identidade_externa` guarda `(provedor, provedor_user_id)` único e
+`(user_id, provedor)` único — hoje só `google`, com espaço para outros
+provedores. Conta nova nasce com `email_verified = 1` e passa pelo onboarding;
+o `username`, que o Google não fornece, é gerado do e-mail e ganha sufixo se
+estiver ocupado.
+
+Conta que já existe com senha não é ligada sozinha: a tela
+`/auth/google/vincular` pede a senha atual uma vez, com o mesmo limite de 5
+falhas em 15 minutos do login, e só então grava o vínculo. A auditoria registra
+`login_google`, `cadastro_google` e `vinculo_google`, sem e-mail no detalhe.

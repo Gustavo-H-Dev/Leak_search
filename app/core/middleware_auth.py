@@ -12,6 +12,9 @@ from app import db
 ROTAS_PUBLICAS = {
     "/",
     "/login",
+    "/entrar-google",
+    "/auth/google/callback",
+    "/auth/google/vincular",
     "/cadastro",
     "/confirmar-email",
     "/reenviar-confirmacao",

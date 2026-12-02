@@ -50,6 +50,9 @@ def hash_senha(senha: str) -> str:
 
 
 def verificar_senha(password_hash: str, senha: str) -> bool:
+    # Conta criada pelo Google nao tem hash: senha nenhuma confere.
+    if not password_hash or not senha:
+        return False
     try:
         return password_hasher.verify(password_hash, senha)
     except (VerifyMismatchError, InvalidHashError, VerificationError):

@@ -50,6 +50,7 @@ from app.core import (
     imagens,
     instagram,
     limite_taxa,
+    oauth_google,
     pagina_minha as pagina_minha_core,
     pdf_simples,
     perfil_publico,
@@ -139,6 +140,7 @@ def _contexto_template(request: Request):
         "favicon": tema_core.arquivo_favicon(tema),
         "produto": produto.nome(),
         "caminho_atual": request.url.path,
+        "google_login_ativo": oauth_google.configurado(),
     }
 
 
@@ -457,6 +459,230 @@ async def login(
     if tema_salvo:
         tema_core.aplicar_cookie(resposta, tema_salvo, secure=COOKIE_SECURE)
     return resposta
+
+
+def _erro_login_google(request: Request, mensagem: str, status_code: int = 400):
+    return templates.TemplateResponse(
+        request,
+        "login.html",
+        {"erro": mensagem, "mensagem": "", "next": "/"},
+        status_code=status_code,
+    )
+
+
+def _entrar_com_google(
+    request: Request,
+    usuario,
+    destino: str = "/",
+    evento: str = "login_google",
+):
+    """Abre a mesma sessao do login por senha, com auditoria própria."""
+    _nova_sessao(request, usuario["id"])
+    db.registrar_auditoria(
+        evento,
+        actor=usuario,
+        alvo_tipo="usuario",
+        alvo_id=usuario["id"],
+        detalhe="Entrada com Google.",
+        ip=seguranca.ip_do_cliente(request),
+    )
+    resposta = RedirectResponse(_proximo_caminho(destino or "/"), status_code=303)
+    tema_salvo = tema_core.do_usuario(usuario)
+    if tema_salvo:
+        tema_core.aplicar_cookie(resposta, tema_salvo, secure=COOKIE_SECURE)
+    return resposta
+
+
+def _usuario_para_google(email: str) -> str:
+    """Gera um @ livre a partir do e-mail; o onboarding deixa trocar o nome."""
+    base = re.sub(r"[^A-Za-z0-9._-]+", ".", email.split("@")[0]).strip("._-")[:26]
+    if len(base) < 3:
+        base = (base + "pessoa")[:26]
+    candidato = base
+    for _ in range(20):
+        ocupado = candidato.casefold() == ADMIN_USERNAME.casefold() or (
+            db.obter_usuario_por_login(candidato) is not None
+        )
+        if not ocupado:
+            return candidato
+        candidato = f"{base[:27]}.{secrets.randbelow(9000) + 1000}"
+    return f"{base[:20]}.{secrets.token_hex(4)}"
+
+
+@app.get("/entrar-google")
+def entrar_com_google(request: Request, next: str = "/"):
+    """Manda a pessoa ao Google por link: o CSP não permite formulário fora."""
+    if request.state.user:
+        return RedirectResponse("/", status_code=303)
+    if not oauth_google.configurado():
+        return _erro_login_google(
+            request,
+            "A entrada com Google ainda não está configurada no servidor.",
+            503,
+        )
+    estado, verificador, desafio = oauth_google.novo_estado()
+    request.session["oauth_google_estado"] = estado
+    request.session["oauth_google_verificador"] = verificador
+    request.session["oauth_google_destino"] = _proximo_caminho(next)
+    return RedirectResponse(
+        oauth_google.url_autorizacao(estado, desafio), status_code=303
+    )
+
+
+@app.get("/auth/google/callback", response_class=HTMLResponse)
+def google_callback(
+    request: Request,
+    code: str = "",
+    state: str = "",
+    error: str = "",
+):
+    esperado = request.session.pop("oauth_google_estado", "")
+    verificador = request.session.pop("oauth_google_verificador", "")
+    destino = request.session.pop("oauth_google_destino", "/") or "/"
+    if error:
+        return _erro_login_google(request, "A entrada com Google foi cancelada.")
+    if (
+        not code
+        or not esperado
+        or not isinstance(state, str)
+        or not secrets.compare_digest(state, esperado)
+    ):
+        return _erro_login_google(
+            request, "A entrada com Google expirou. Tente de novo."
+        )
+    if not oauth_google.configurado():
+        return _erro_login_google(
+            request,
+            "A entrada com Google ainda não está configurada no servidor.",
+            503,
+        )
+    try:
+        token = oauth_google.trocar_codigo(code, verificador)
+        dados = oauth_google.dados_do_usuario(token)
+    except oauth_google.ErroGoogle:
+        logger.exception("Falha ao falar com o Google")
+        return _erro_login_google(
+            request,
+            "O Google não respondeu agora. Tente de novo em instantes.",
+            502,
+        )
+    if not dados["email_verified"]:
+        return _erro_login_google(
+            request,
+            "O Google não confirmou este e-mail. Entre com sua senha ou use outro e-mail.",
+        )
+    try:
+        email = autenticacao.validar_email(dados["email"])
+    except ValueError:
+        return _erro_login_google(request, "O Google não devolveu um e-mail válido.")
+    if not dados["sub"]:
+        return _erro_login_google(
+            request, "O Google não devolveu a identificação da conta."
+        )
+
+    identidade = db.obter_identidade_externa("google", dados["sub"])
+    if identidade:
+        usuario = db.obter_usuario_por_id(identidade["user_id"])
+        if usuario is None:
+            return _erro_login_google(
+                request, "A conta ligada a este Google não existe mais."
+            )
+        return _entrar_com_google(request, usuario, destino)
+
+    usuario = db.obter_usuario_por_email(email)
+    if usuario is not None:
+        ligado = db.identidade_externa_do_usuario(usuario["id"], "google")
+        if ligado and ligado["provedor_user_id"] != dados["sub"]:
+            return _erro_login_google(
+                request, "Esta conta já está ligada a outra conta do Google."
+            )
+        if usuario["password_hash"]:
+            # Mesmo e-mail numa conta com senha: confirma a senha uma vez
+            # antes de ligar o Google, para ninguém tomar a conta.
+            request.session["google_pendente"] = {
+                "sub": dados["sub"],
+                "email": email,
+                "destino": destino,
+            }
+            return templates.TemplateResponse(
+                request,
+                "google_confirmar.html",
+                {"email": email, "erro": ""},
+            )
+        db.vincular_identidade_externa(usuario["id"], "google", dados["sub"], email)
+        return _entrar_com_google(request, usuario, destino, evento="vinculo_google")
+
+    username = _usuario_para_google(email)
+    novo_id = None
+    for _ in range(2):
+        try:
+            novo_id = db.criar_usuario_sem_senha(
+                username, email, (dados["nome"] or "").strip()[:80] or None
+            )
+            break
+        except db.INTEGRITY_ERRORS:
+            username = _usuario_para_google(email)
+    if novo_id is None:
+        return _erro_login_google(
+            request, "Não foi possível criar a conta agora. Tente de novo.", 500
+        )
+    db.vincular_identidade_externa(novo_id, "google", dados["sub"], email)
+    perfis_core.marcar_onboarding_pendente(novo_id)
+    _nova_sessao(request, novo_id)
+    db.registrar_auditoria(
+        "cadastro_google",
+        actor=db.obter_usuario_por_id(novo_id),
+        alvo_tipo="usuario",
+        alvo_id=novo_id,
+        detalhe="Conta criada com Google.",
+        ip=seguranca.ip_do_cliente(request),
+    )
+    return RedirectResponse("/onboarding", status_code=303)
+
+
+@app.post(
+    "/auth/google/vincular",
+    response_class=HTMLResponse,
+    dependencies=_csrf(),
+)
+def google_vincular(request: Request, senha: str = Form(...)):
+    pendente = request.session.get("google_pendente")
+    if not isinstance(pendente, dict) or not pendente.get("sub"):
+        return _erro_login_google(
+            request, "A entrada com Google expirou. Tente de novo."
+        )
+    email = str(pendente.get("email") or "")
+    usuario = db.obter_usuario_por_email(email)
+    if usuario is None or not usuario["password_hash"]:
+        request.session.pop("google_pendente", None)
+        return _erro_login_google(request, "A conta não existe mais. Tente de novo.")
+    ip = seguranca.ip_do_cliente(request)
+    tentativas = db.tentativas_login_recentes(usuario["username"], ip)
+    if max(tentativas["por_usuario"], tentativas["por_ip"]) >= db.MAX_TENTATIVAS_LOGIN:
+        return templates.TemplateResponse(
+            request,
+            "google_confirmar.html",
+            {
+                "email": email,
+                "erro": "Muitas tentativas. Aguarde 15 minutos e tente de novo.",
+            },
+            status_code=429,
+        )
+    if not autenticacao.verificar_senha(usuario["password_hash"], senha):
+        db.registrar_tentativa_login(usuario["username"], ip)
+        return templates.TemplateResponse(
+            request,
+            "google_confirmar.html",
+            {"email": email, "erro": "Senha incorreta. Tente de novo."},
+            status_code=400,
+        )
+    db.limpar_tentativas_login(usuario["username"], ip)
+    db.vincular_identidade_externa(
+        usuario["id"], "google", str(pendente["sub"]), email
+    )
+    destino = pendente.get("destino") or "/"
+    request.session.pop("google_pendente", None)
+    return _entrar_com_google(request, usuario, destino, evento="vinculo_google")
 
 
 @app.get("/cadastro", response_class=HTMLResponse)

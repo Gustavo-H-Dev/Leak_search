@@ -152,7 +152,7 @@ def iniciar_banco():
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 username TEXT NOT NULL UNIQUE COLLATE NOCASE,
                 email TEXT NOT NULL UNIQUE COLLATE NOCASE,
-                password_hash TEXT NOT NULL,
+                password_hash TEXT,
                 email_verified INTEGER NOT NULL DEFAULT 0,
                 role TEXT NOT NULL DEFAULT 'cliente',
                 plano TEXT NOT NULL DEFAULT 'gratis',
@@ -603,6 +603,7 @@ def iniciar_banco():
         _criar_tabelas_reupload(conn)
     _migrar_paginas_oficiais_legadas()
     _migrar_usuarios()
+    _migrar_identidade_externa()
     _migrar_criadoras()
     _migrar_busca_provedores()
     _migrar_busca_execucao()
@@ -657,7 +658,7 @@ def _iniciar_banco_postgresql():
             id BIGSERIAL PRIMARY KEY,
             username TEXT NOT NULL,
             email TEXT NOT NULL,
-            password_hash TEXT NOT NULL,
+            password_hash TEXT,
             email_verified INTEGER NOT NULL DEFAULT 0,
             role TEXT NOT NULL DEFAULT 'cliente',
             plano TEXT NOT NULL DEFAULT 'gratis',
@@ -2376,6 +2377,14 @@ def _migrar_usuarios():
             conn.execute(
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS tema TEXT NOT NULL DEFAULT 'claro'"
             )
+            # Conta criada pelo Google nao tem senha: a coluna passa a aceitar
+            # NULL. Nenhum hash existente e alterado.
+            try:
+                conn.execute(
+                    "ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL"
+                )
+            except Exception:
+                pass
         else:
             colunas = {
                 coluna["name"] for coluna in conn.execute("PRAGMA table_info(users)")
@@ -2390,6 +2399,28 @@ def _migrar_usuarios():
                 )
         conn.execute(
             "UPDATE users SET role = 'cliente' WHERE role = 'user'"
+        )
+
+
+def _migrar_identidade_externa():
+    """Vinculo entre a conta e um provedor de login (hoje, Google)."""
+    pg = usando_postgresql()
+    pk = "BIGSERIAL PRIMARY KEY" if pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    id_tipo = "BIGINT" if pg else "INTEGER"
+    with conexao() as conn:
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS identidade_externa (
+                id {pk},
+                user_id {id_tipo} NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                provedor TEXT NOT NULL,
+                provedor_user_id TEXT NOT NULL,
+                email TEXT NOT NULL DEFAULT '',
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (provedor, provedor_user_id),
+                UNIQUE (user_id, provedor)
+            )
+            """
         )
 
 
@@ -2494,6 +2525,56 @@ def obter_usuario_por_email(email):
             """,
             (email,),
         ).fetchone()
+
+
+def criar_usuario_sem_senha(username, email, public_name=None):
+    """Conta nascida no login com Google: sem senha, e-mail ja confirmado."""
+    with conexao() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO users (
+                username, email, password_hash, email_verified, role, public_name
+            )
+            VALUES (?, ?, NULL, 1, 'cliente', ?)
+            RETURNING id
+            """,
+            (username, email, public_name),
+        )
+        return cur.fetchone()["id"]
+
+
+def obter_identidade_externa(provedor, provedor_user_id):
+    with conexao() as conn:
+        return conn.execute(
+            """
+            SELECT user_id, email FROM identidade_externa
+            WHERE provedor = ? AND provedor_user_id = ?
+            """,
+            (provedor, provedor_user_id),
+        ).fetchone()
+
+
+def identidade_externa_do_usuario(user_id, provedor):
+    with conexao() as conn:
+        return conn.execute(
+            """
+            SELECT provedor_user_id FROM identidade_externa
+            WHERE user_id = ? AND provedor = ?
+            """,
+            (user_id, provedor),
+        ).fetchone()
+
+
+def vincular_identidade_externa(user_id, provedor, provedor_user_id, email=""):
+    with conexao() as conn:
+        conn.execute(
+            """
+            INSERT INTO identidade_externa (user_id, provedor, provedor_user_id, email)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT (provedor, provedor_user_id) DO NOTHING
+            """,
+            (user_id, provedor, provedor_user_id, email),
+        )
 
 
 def obter_usuario_por_id(user_id):

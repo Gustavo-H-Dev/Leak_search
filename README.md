@@ -259,6 +259,24 @@ usuário, e-mail, nome público e senha inicial, sem o @ do Instagram. No
 primeiro acesso a conta é levada ao `/onboarding`, como quem se cadastra, para
 confirmar os perfis e as demais etapas antes de usar o painel.
 
+### Entrar com Google
+
+O login com Google é opcional e só aparece quando `GOOGLE_CLIENT_ID` e
+`GOOGLE_CLIENT_SECRET` estão definidos. O botão **Continuar com Google** fica
+em `/login` e em `/cadastro`; a conta nova nasce sem senha, com o e-mail já
+confirmado pelo Google, e cai no `/onboarding` como qualquer cadastro. Quem já
+tem conta com senha continua entrando por ela: na primeira vez com o Google, a
+tela pede a senha atual uma vez e só então liga as duas formas. Admin e
+operador também podem usar o Google.
+
+O app pede só `openid email profile`, confere `email_verified` e guarda apenas
+o identificador da conta Google (`sub`) e o e-mail, na tabela
+`identidade_externa`; o token do Google não é armazenado. Para configurar:
+Google Cloud > tela de consentimento OAuth > Credenciais > ID do cliente OAuth
+(tipo "Aplicativo da Web"), com o retorno `APP_BASE_URL` +
+`/auth/google/callback`. Enquanto o app estiver em "Testing", só os e-mails de
+teste conseguem entrar.
+
 ### Avisos e histórico
 
 Em **Configurações > Perfis** a criadora liga e desliga, separadamente, o

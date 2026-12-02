@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "componentes/_campo.html" import campo %}
-{% from "componentes/_botao.html" import botao %}
+{% from "componentes/_botao.html" import botao, botao_link %}
 {% block titulo %}Entrar{% endblock %}
 {% block conteudo %}
 <div class="mx-auto grid w-full max-w-md gap-5 py-4">
@@ -22,6 +22,15 @@
       {{ botao("Entrar", tipo="submit", bloco=true) }}
     </form>
   </section>
+
+  {% if google_login_ativo %}
+  <section class="ds-card">
+    <div class="grid gap-3">
+      <p class="ds-card__texto">Ou use a conta do Google, sem senha.</p>
+      {{ botao_link("Continuar com Google", "/entrar-google?next=" ~ (next|urlencode), bloco=true) }}
+    </div>
+  </section>
+  {% endif %}
 
   <div class="grid gap-2 text-sm">
     <a class="text-primaria-clara underline-offset-4 hover:underline" href="/esqueci-senha">Esqueci minha senha</a>
