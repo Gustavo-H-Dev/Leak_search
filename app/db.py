@@ -104,6 +104,10 @@ def iniciar_banco():
         _migrar_plano_usuario()
         _migrar_escada_declaracao()
         _migrar_reupload()
+        _migrar_tipo_fonte()
+        _migrar_dominios_admin()
+        _migrar_atividade()
+        _migrar_coleta()
         _criar_tabelas_fase_r()
         _migrar_fase_r()
         _semear_planos()
@@ -605,6 +609,10 @@ def iniciar_banco():
     _migrar_candidatos_revisao()
     _migrar_plano_usuario()
     _migrar_reupload()
+    _migrar_tipo_fonte()
+    _migrar_dominios_admin()
+    _migrar_atividade()
+    _migrar_coleta()
     _criar_tabelas_fase_r()
     _migrar_fase_r()
     _semear_planos()
@@ -1297,8 +1305,186 @@ def _criar_tabela_consulta_log(conn):
     )
 
 
-TIPOS_DOMINIO = ("hospedagem_arquivos", "indice_albuns", "agregador_vazamento", "outro")
+TIPOS_DOMINIO = (
+    "hospedagem_arquivos",
+    "indice_albuns",
+    "agregador_vazamento",
+    "forum",
+    "outro",
+)
 STATUS_DOMINIO = ("observado", "sugerido", "aprovado", "rejeitado")
+
+
+def _colunas_de_tabela(conn, tabela: str) -> set[str]:
+    if usando_postgresql():
+        linhas = conn.execute(
+            "SELECT column_name FROM information_schema.columns"
+            " WHERE table_name = ?",
+            (tabela,),
+        ).fetchall()
+        return {linha["column_name"] for linha in linhas}
+    return {linha["name"] for linha in conn.execute(f"PRAGMA table_info({tabela})")}
+
+
+def _adicionar_colunas(conn, tabela: str, colunas: dict) -> None:
+    existentes = _colunas_de_tabela(conn, tabela)
+    for coluna, definicao in colunas.items():
+        if coluna in existentes:
+            continue
+        if usando_postgresql():
+            conn.execute(
+                f"ALTER TABLE {tabela} ADD COLUMN IF NOT EXISTS {coluna} {definicao}"
+            )
+        else:
+            conn.execute(f"ALTER TABLE {tabela} ADD COLUMN {coluna} {definicao}")
+
+
+def _migrar_tipo_fonte():
+    """Tipo da fonte no candidato e fila de perfis falsos (card #33)."""
+    pg = usando_postgresql()
+    id_tipo = "BIGINT" if pg else "INTEGER"
+    pk = "BIGSERIAL PRIMARY KEY" if pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    with conexao() as conn:
+        _adicionar_colunas(
+            conn,
+            "search_candidates",
+            {
+                "tipo_fonte": "TEXT NOT NULL DEFAULT ''",
+                "plataforma": "TEXT NOT NULL DEFAULT ''",
+                "perfil_arroba": "TEXT NOT NULL DEFAULT ''",
+                "tipo_pagina": "TEXT NOT NULL DEFAULT ''",
+                "relacao_perfil": "TEXT NOT NULL DEFAULT ''",
+            },
+        )
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS perfil_falso (
+                id {pk},
+                criadora_id {id_tipo} NOT NULL,
+                candidato_id {id_tipo} NOT NULL,
+                url TEXT NOT NULL DEFAULT '',
+                plataforma TEXT NOT NULL DEFAULT '',
+                arroba TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'novo',
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE (criadora_id, candidato_id)
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS perfil_falso_status"
+            " ON perfil_falso (criadora_id, status)"
+        )
+
+
+def _migrar_dominios_admin():
+    """Foco, uso misto, atividade e relacionados em dominio_suspeito (K1)."""
+    with conexao() as conn:
+        _adicionar_colunas(
+            conn,
+            "dominio_suspeito",
+            {
+                "foco": "INTEGER NOT NULL DEFAULT 0",
+                "prioridade": "INTEGER NOT NULL DEFAULT 0",
+                "uso_misto": "INTEGER NOT NULL DEFAULT 0",
+                "dominios_relacionados": "TEXT NOT NULL DEFAULT ''",
+                "ativo": "TEXT NOT NULL DEFAULT 'desconhecido'",
+                "redireciona_para": "TEXT NOT NULL DEFAULT ''",
+                "verificado_em": "TEXT NOT NULL DEFAULT ''",
+            },
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS dominio_suspeito_foco"
+            " ON dominio_suspeito (foco, prioridade)"
+        )
+
+
+def _migrar_atividade():
+    """Links persistentes e sinais de atividade de forum (card K3)."""
+    pg = usando_postgresql()
+    id_tipo = "BIGINT" if pg else "INTEGER"
+    pk = "BIGSERIAL PRIMARY KEY" if pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    tipo_json = "JSONB" if pg else "TEXT"
+    with conexao() as conn:
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS link_persistente (
+                candidato_id {id_tipo} PRIMARY KEY,
+                criadora_id {id_tipo} NOT NULL,
+                url TEXT NOT NULL DEFAULT '',
+                dominio TEXT NOT NULL DEFAULT '',
+                titulo TEXT NOT NULL DEFAULT '',
+                motivo TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'ativo',
+                nivel TEXT NOT NULL DEFAULT 'sem_dados',
+                proxima_leitura TEXT,
+                ultima_leitura TEXT,
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS link_persistente_leitura"
+            " ON link_persistente (status, proxima_leitura)"
+        )
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS sinal_atividade (
+                id {pk},
+                candidato_id {id_tipo} NOT NULL,
+                coletado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                respostas INTEGER,
+                visualizacoes INTEGER,
+                curtidas INTEGER,
+                ultima_atividade TEXT NOT NULL DEFAULT '',
+                posts_novos INTEGER,
+                posts_com_pedido INTEGER,
+                ids_posts_vistos TEXT NOT NULL DEFAULT '',
+                fonte TEXT NOT NULL DEFAULT 'busca',
+                estado TEXT NOT NULL DEFAULT 'sem_dados',
+                motivos {tipo_json} NOT NULL DEFAULT '[]'
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS sinal_atividade_candidato"
+            " ON sinal_atividade (candidato_id, id)"
+        )
+
+
+
+
+
+def _migrar_coleta():
+    """Auditoria das leituras do coletor (card K0), sem conteúdo de página."""
+    pg = usando_postgresql()
+    pk = "BIGSERIAL PRIMARY KEY" if pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    with conexao() as conn:
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS coleta_log (
+                id {pk},
+                url TEXT NOT NULL DEFAULT '',
+                dominio TEXT NOT NULL DEFAULT '',
+                backend TEXT NOT NULL DEFAULT '',
+                status_http INTEGER,
+                bytes INTEGER NOT NULL DEFAULT 0,
+                duracao_ms INTEGER NOT NULL DEFAULT 0,
+                motivo_bloqueio TEXT NOT NULL DEFAULT '',
+                motivo_codigo TEXT NOT NULL DEFAULT '',
+                estado TEXT NOT NULL DEFAULT '',
+                gatilho TEXT NOT NULL DEFAULT '',
+                hash_conteudo TEXT NOT NULL DEFAULT '',
+                executado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS coleta_log_dominio"
+            " ON coleta_log (dominio, id)"
+        )
 
 
 def _criar_tabelas_dominios(conn):
@@ -1512,8 +1698,14 @@ def _semear_dominios_iniciais():
         logger.exception("Falha ao semear a lista de dominios suspeitos")
 
 
-def semear_dominios(itens, ignorados=()):
-    """Insere seed/ignorados sem sobrescrever decisao humana (ON CONFLICT)."""
+def semear_dominios(itens, ignorados=(), origem="seed"):
+    """Cria dominios que faltam sem tocar no que ja existe.
+
+    Devolve um relatorio: `criados`, `mantidos` (ja existiam, qualquer status) e
+    `conflitos` (existiam com outro status que o pedido). Nunca sobrescreve
+    status, tipo, foco, uso_misto nem observacao de um dominio existente.
+    """
+    relatorio = {"criados": [], "mantidos": [], "conflitos": []}
     agora = _agora_utc()
     with conexao() as conn:
         for item in itens or ():
@@ -1522,15 +1714,44 @@ def semear_dominios(itens, ignorados=()):
                 continue
             tipo = item.get("tipo") if item.get("tipo") in TIPOS_DOMINIO else "outro"
             status = item.get("status") if item.get("status") in STATUS_DOMINIO else "sugerido"
+            existente = conn.execute(
+                "SELECT status FROM dominio_suspeito WHERE dominio = ?",
+                (dominio,),
+            ).fetchone()
+            if existente is not None:
+                relatorio["mantidos"].append(dominio)
+                if existente["status"] != status:
+                    relatorio["conflitos"].append(
+                        {
+                            "dominio": dominio,
+                            "status_no_banco": existente["status"],
+                            "status_pedido": status,
+                        }
+                    )
+                continue
             conn.execute(
                 """
                 INSERT INTO dominio_suspeito
-                    (dominio, tipo, status, origem, motivos, primeira_vez_em, ultima_vez_em)
-                VALUES (?, ?, ?, 'seed', ?, ?, ?)
+                    (dominio, tipo, status, origem, foco, prioridade, uso_misto,
+                     motivos, observacao, primeira_vez_em, ultima_vez_em)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (dominio) DO NOTHING
                 """,
-                (dominio, tipo, status, _valor_json({}), agora, agora),
+                (
+                    dominio,
+                    tipo,
+                    status,
+                    (origem or "seed")[:20],
+                    1 if item.get("foco") else 0,
+                    int(item.get("prioridade") or 0),
+                    1 if item.get("uso_misto") else 0,
+                    _valor_json({}),
+                    (item.get("observacao") or "")[:500],
+                    agora,
+                    agora,
+                ),
             )
+            relatorio["criados"].append(dominio)
         for dominio in ignorados or ():
             dominio = (dominio or "").strip().lower()
             if not dominio:
@@ -1540,6 +1761,118 @@ def semear_dominios(itens, ignorados=()):
                 " ON CONFLICT (dominio) DO NOTHING",
                 (dominio,),
             )
+    return relatorio
+
+
+def atualizar_dominio_admin(dominio: str, campos: dict) -> bool:
+    """Atualiza so as colunas do console de dominios (K1)."""
+    permitidos = {
+        "tipo",
+        "status",
+        "foco",
+        "prioridade",
+        "uso_misto",
+        "ativo",
+        "observacao",
+        "dominios_relacionados",
+        "redireciona_para",
+        "verificado_em",
+    }
+    atribuicoes = []
+    parametros = []
+    for campo, valor in (campos or {}).items():
+        if campo not in permitidos:
+            continue
+        atribuicoes.append(f"{campo} = ?")
+        parametros.append(valor)
+    if not atribuicoes:
+        return False
+    parametros.append((dominio or "").strip().lower())
+    with conexao() as conn:
+        cur = conn.execute(
+            f"UPDATE dominio_suspeito SET {', '.join(atribuicoes)} WHERE dominio = ?",
+            tuple(parametros),
+        )
+        return cur.rowcount > 0
+
+
+def dominios_foco() -> list[dict]:
+    """Dominios de foco que entram em toda execucao de busca, por prioridade."""
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                """
+                SELECT dominio, tipo, prioridade, uso_misto
+                FROM dominio_suspeito
+                WHERE foco = 1 AND status <> 'rejeitado'
+                ORDER BY prioridade DESC, dominio
+                """
+            ).fetchall()
+        ]
+
+
+def contar_removidos_do_dominio(dominio: str) -> int:
+    dominio = (dominio or "").strip().lower()
+    if not dominio:
+        return 0
+    with conexao() as conn:
+        linha = conn.execute(
+            """
+            SELECT COUNT(*) AS total FROM leak_reports
+            WHERE situacao = 'removido' AND lower(url) LIKE ?
+            """,
+            (f"%//{dominio}/%",),
+        ).fetchone()
+    return int((linha["total"] if linha else 0) or 0)
+
+
+def contar_reincidencias_do_dominio(dominio: str) -> int:
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT COALESCE(SUM(n_reincidencias), 0) AS total"
+            " FROM dominio_reincidencia WHERE dominio = ?",
+            ((dominio or "").strip().lower(),),
+        ).fetchone()
+    return int((linha["total"] if linha else 0) or 0)
+
+
+def tempo_medio_remocao_dominio(dominio: str) -> float:
+    """Media de dias entre o registro e a remocao; 0.0 quando nao ha dado."""
+    dominio = (dominio or "").strip().lower()
+    if not dominio:
+        return 0.0
+    with conexao() as conn:
+        linhas = conn.execute(
+            """
+            SELECT created_at, situacao_em FROM leak_reports
+            WHERE situacao = 'removido' AND situacao_em IS NOT NULL
+              AND lower(url) LIKE ?
+            """,
+            (f"%//{dominio}/%",),
+        ).fetchall()
+    duracoes = []
+    for linha in linhas:
+        try:
+            inicio = _datetime_iso(linha["created_at"])
+            fim = _datetime_iso(linha["situacao_em"])
+        except (TypeError, ValueError):
+            continue
+        if inicio and fim and fim >= inicio:
+            duracoes.append((fim - inicio).total_seconds() / 86400)
+    return round(sum(duracoes) / len(duracoes), 1) if duracoes else 0.0
+
+
+def _datetime_iso(valor):
+    from datetime import datetime
+
+    if not valor:
+        return None
+    texto = str(valor).replace("Z", "+00:00")
+    try:
+        return datetime.fromisoformat(texto).replace(tzinfo=None)
+    except ValueError:
+        return None
 
 
 def _dominio_com_motivos(linha) -> dict:
@@ -1553,6 +1886,10 @@ def _dominio_com_motivos(linha) -> dict:
     item["motivos"] = motivos if isinstance(motivos, dict) else {}
     item["nota"] = int(item["motivos"].get("nota") or 0)
     item["sinais"] = item["motivos"].get("sinais") or []
+    item["foco"] = 1 if item.get("foco") else 0
+    item["uso_misto"] = 1 if item.get("uso_misto") else 0
+    item["prioridade"] = int(item.get("prioridade") or 0)
+    item["ativo"] = item.get("ativo") or "desconhecido"
     return item
 
 
@@ -1563,7 +1900,8 @@ def obter_dominio_suspeito(dominio):
             SELECT dominio, tipo, status, origem, n_aparicoes,
                    n_execucoes_distintas, n_criadoras_distintas, n_confirmados,
                    n_falsos, n_reuploads, motivos, exemplo_url, primeira_vez_em,
-                   ultima_vez_em, observacao
+                   ultima_vez_em, observacao, foco, prioridade, uso_misto,
+                   dominios_relacionados, ativo, redireciona_para, verificado_em
             FROM dominio_suspeito WHERE dominio = ?
             """,
             ((dominio or "").strip().lower(),),
@@ -1576,7 +1914,8 @@ def listar_dominios_suspeitos(status=None):
         SELECT dominio, tipo, status, origem, n_aparicoes,
                n_execucoes_distintas, n_criadoras_distintas, n_confirmados,
                n_falsos, motivos, exemplo_url, primeira_vez_em,
-               ultima_vez_em, observacao
+               ultima_vez_em, observacao, foco, prioridade, uso_misto,
+               dominios_relacionados, ativo, redireciona_para, verificado_em
         FROM dominio_suspeito
     """
     parametros = ()
@@ -2484,6 +2823,16 @@ def adicionar_pagina_oficial(criadora_id, url, dominio, origem="manual"):
         return registro["id"] if registro else None
 
 
+def remover_pagina_oficial(criadora_id, url):
+    """Remove uma pagina oficial; quem chama reabre os candidatos ligados."""
+    with conexao() as conn:
+        cur = conn.execute(
+            "DELETE FROM pagina_oficial WHERE criadora_id = ? AND url = ?",
+            (criadora_id, url),
+        )
+        return cur.rowcount > 0
+
+
 STATUS_CANDIDATO = {"pending", "leaked", "not_me", "official", "unsure"}
 SITUACOES_REMOCAO = {"no_ar", "em_remocao", "removido"}
 
@@ -3024,21 +3373,79 @@ def listar_arrobas_descobertos(criadora_id):
         ]
 
 
+def tipos_de_dominio():
+    """Tipo cadastrado de cada dominio (a revisao humana vence a regra)."""
+    with conexao() as conn:
+        return {
+            linha["dominio"]: linha["tipo"]
+            for linha in conn.execute(
+                "SELECT dominio, tipo FROM dominio_suspeito"
+                " WHERE status <> 'rejeitado'"
+            ).fetchall()
+        }
+
+
+def dominios_uso_misto() -> set[str]:
+    with conexao() as conn:
+        return {
+            linha["dominio"]
+            for linha in conn.execute(
+                "SELECT dominio FROM dominio_suspeito WHERE uso_misto = 1"
+            ).fetchall()
+        }
+
+
+def _contexto_tipo_fonte(criadora_id):
+    """Perfis, variantes e dominios que a classificacao precisa."""
+    from app.core import variantes_nome
+
+    perfis = [dict(item) for item in listar_perfis_monitorados(criadora_id, status="ativo")]
+    arrobas = [item["arroba"] for item in perfis]
+    variantes = [
+        linha["texto"]
+        for linha in listar_variantes_nome(criadora_id)
+        if int(linha["ativo"] or 0)
+    ]
+    return {
+        "tipos_dominio": tipos_de_dominio(),
+        "uso_misto": dominios_uso_misto(),
+        "perfis": perfis,
+        "arrobas": arrobas,
+        "variantes": variantes,
+        "nome_base": variantes_nome.nome_base(arrobas) if arrobas else "",
+    }
+
+
+def contexto_tipo_fonte(criadora_id):
+    """Versao publica do contexto usado na classificacao (busca e revisao)."""
+    return _contexto_tipo_fonte(criadora_id)
+
+
 def salvar_candidatos_busca(criadora_id, execucao_id, candidatos):
     """Grava/atualiza candidatos sem tocar no status de revisao existente.
 
     Cada item traz url_normalizada, dominio, titulo, trecho, miniatura_url,
-    provedor, nota, motivos, classificacao e resposta_bruta. Devolve
-    (novos, atualizados).
+    provedor, nota, motivos, classificacao e resposta_bruta. O tipo da fonte e
+    calculado aqui (URL + cadastro), e um perfil igual a um perfil da criadora
+    entra como `official`. Devolve (novos, atualizados).
     """
     if not candidatos:
         return 0, 0
+    from app.core import tipo_fonte as tipo_fonte_core
+
     conhecidas = urls_conhecidas(criadora_id)
     novos = atualizados = 0
     agora = _agora_utc()
+    contexto = _contexto_tipo_fonte(criadora_id)
     with conexao() as conn:
         for item in candidatos:
             url = item["url_normalizada"]
+            fonte = item.get("tipo_fonte")
+            if not isinstance(fonte, dict) or not fonte.get("tipo_fonte"):
+                fonte = tipo_fonte_core.classificar(url, **contexto)
+            status_inicial = (
+                "official" if fonte.get("relacao_perfil") == "igual" else "pending"
+            )
             try:
                 conn.execute(
                     """
@@ -3048,9 +3455,10 @@ def salvar_candidatos_busca(criadora_id, execucao_id, candidatos):
                         dominio, nota, motivos_json, classificacao,
                         primeira_vez_em, ultima_vez_em, resposta_bruta_json,
                         novo_para_criadora, chave_grupo, consulta_log_id,
-                        posicao_busca
+                        posicao_busca, tipo_fonte, plataforma, perfil_arroba,
+                        tipo_pagina, relacao_perfil
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, '', 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT (user_id, url) DO UPDATE SET
                         title = excluded.title,
                         source = excluded.source,
@@ -3068,7 +3476,12 @@ def salvar_candidatos_busca(criadora_id, execucao_id, candidatos):
                         novo_para_criadora = ?,
                         chave_grupo = excluded.chave_grupo,
                         consulta_log_id = excluded.consulta_log_id,
-                        posicao_busca = excluded.posicao_busca
+                        posicao_busca = excluded.posicao_busca,
+                        tipo_fonte = excluded.tipo_fonte,
+                        plataforma = excluded.plataforma,
+                        perfil_arroba = excluded.perfil_arroba,
+                        tipo_pagina = excluded.tipo_pagina,
+                        relacao_perfil = excluded.relacao_perfil
                     """,
                     (
                         criadora_id,
@@ -3078,6 +3491,7 @@ def salvar_candidatos_busca(criadora_id, execucao_id, candidatos):
                         (item.get("trecho") or "")[:4000],
                         item.get("miniatura_url") or "",
                         item.get("provedor") or "",
+                        status_inicial,
                         agora,
                         execucao_id,
                         url,
@@ -3092,6 +3506,11 @@ def salvar_candidatos_busca(criadora_id, execucao_id, candidatos):
                         item.get("chave_grupo") or "",
                         item.get("consulta_log_id"),
                         item.get("posicao_busca"),
+                        fonte.get("tipo_fonte") or "",
+                        fonte.get("plataforma") or "",
+                        fonte.get("perfil_arroba") or "",
+                        fonte.get("tipo_pagina") or "",
+                        fonte.get("relacao_perfil") or "",
                         False,
                     ),
                 )
@@ -3113,6 +3532,88 @@ def salvar_candidatos_busca(criadora_id, execucao_id, candidatos):
                 novos += 1
                 conhecidas.add(url)
     return novos, atualizados
+
+
+def contar_candidatos_por_tipo_fonte(user_id, status=None):
+    """Contadores por tipo da fonte para o console e para as abas da revisao."""
+    consulta = (
+        "SELECT COALESCE(tipo_fonte, '') AS tipo, COUNT(*) AS total"
+        " FROM search_candidates WHERE user_id = ?"
+    )
+    parametros = [user_id]
+    if status:
+        consulta += " AND status = ?"
+        parametros.append(status)
+    consulta += " GROUP BY COALESCE(tipo_fonte, '')"
+    with conexao() as conn:
+        linhas = conn.execute(consulta, tuple(parametros)).fetchall()
+    return {(linha["tipo"] or "outro"): int(linha["total"] or 0) for linha in linhas}
+
+
+def registrar_perfil_falso(criadora_id, candidato_id, url, plataforma, arroba):
+    """Fila do operador: a criadora disse que o perfil parecido e uma copia."""
+    agora = _agora_utc()
+    with conexao() as conn:
+        conn.execute(
+            """
+            INSERT INTO perfil_falso
+                (criadora_id, candidato_id, url, plataforma, arroba, status,
+                 criado_em, atualizado_em)
+            VALUES (?, ?, ?, ?, ?, 'novo', ?, ?)
+            ON CONFLICT (criadora_id, candidato_id) DO UPDATE SET
+                url = excluded.url,
+                plataforma = excluded.plataforma,
+                arroba = excluded.arroba,
+                status = CASE WHEN perfil_falso.status = 'novo'
+                              THEN 'novo' ELSE perfil_falso.status END,
+                atualizado_em = excluded.atualizado_em
+            """,
+            (
+                criadora_id,
+                int(candidato_id),
+                (url or "")[:1000],
+                (plataforma or "")[:40],
+                (arroba or "")[:80],
+                agora,
+                agora,
+            ),
+        )
+        return True
+
+
+def listar_perfis_falsos(criadora_id=None, status=None):
+    consulta = (
+        "SELECT id, criadora_id, candidato_id, url, plataforma, arroba, status,"
+        " criado_em, atualizado_em FROM perfil_falso"
+    )
+    condicoes = []
+    parametros = []
+    if criadora_id:
+        condicoes.append("criadora_id = ?")
+        parametros.append(criadora_id)
+    if status:
+        condicoes.append("status = ?")
+        parametros.append(status)
+    if condicoes:
+        consulta += " WHERE " + " AND ".join(condicoes)
+    consulta += " ORDER BY criado_em DESC, id DESC"
+    with conexao() as conn:
+        return [
+            dict(linha) for linha in conn.execute(consulta, tuple(parametros)).fetchall()
+        ]
+
+
+def atualizar_status_perfil_falso(perfil_id, status, criadora_id=None):
+    if status not in {"novo", "em_analise", "tratado", "descartado"}:
+        raise ValueError("Status invalido.")
+    consulta = "UPDATE perfil_falso SET status = ?, atualizado_em = ? WHERE id = ?"
+    parametros = [status, _agora_utc(), int(perfil_id)]
+    if criadora_id:
+        consulta += " AND criadora_id = ?"
+        parametros.append(criadora_id)
+    with conexao() as conn:
+        cur = conn.execute(consulta, tuple(parametros))
+        return cur.rowcount > 0
 
 
 def contar_candidatos_por_status(user_id):
@@ -3150,6 +3651,8 @@ def _filtros_revisao(
     engine="",
     dominio="",
     desde_iso="",
+    tipo_fonte="",
+    incluir_descartados=False,
 ):
     condicoes = ["user_id = ?"]
     parametros = [user_id]
@@ -3171,6 +3674,19 @@ def _filtros_revisao(
     if desde_iso:
         condicoes.append("COALESCE(ultima_vez_em, created_at) >= ?")
         parametros.append(desde_iso)
+    if tipo_fonte == "conteudo":
+        condicoes.append("COALESCE(tipo_fonte, '') <> 'rede_social'")
+    elif tipo_fonte == "perfis":
+        condicoes.append("COALESCE(tipo_fonte, '') = 'rede_social'")
+    elif tipo_fonte:
+        condicoes.append("COALESCE(tipo_fonte, '') = ?")
+        parametros.append(tipo_fonte)
+    if not incluir_descartados:
+        # Perfil de rede social sem relacao com a criadora nao entra na fila.
+        condicoes.append(
+            "(COALESCE(tipo_fonte, '') <> 'rede_social'"
+            " OR COALESCE(relacao_perfil, '') <> 'sem_relacao')"
+        )
     return " AND ".join(condicoes), parametros
 
 
@@ -3185,6 +3701,8 @@ def listar_candidatos_revisao_filtrada(
     desde_iso="",
     ordem="nota",
     limite=2000,
+    tipo_fonte="",
+    incluir_descartados=False,
 ):
     """Fila de revisao com os filtros da tela (sempre por criadora).
 
@@ -3199,6 +3717,8 @@ def listar_candidatos_revisao_filtrada(
         engine=engine,
         dominio=dominio,
         desde_iso=desde_iso,
+        tipo_fonte=tipo_fonte,
+        incluir_descartados=incluir_descartados,
     )
     if ordem == "recentes":
         ordenacao = (
@@ -3214,7 +3734,8 @@ def listar_candidatos_revisao_filtrada(
                phash, status, created_at, execucao_id, url_normalizada, dominio,
                nota, motivos_json, classificacao, primeira_vez_em, ultima_vez_em,
                novo_para_criadora, chave_grupo, consulta_log_id, posicao_busca,
-               nota_criadora,
+               nota_criadora, tipo_fonte, plataforma, perfil_arroba,
+               tipo_pagina, relacao_perfil,
                (SELECT modelo FROM consulta_log
                  WHERE id = search_candidates.consulta_log_id) AS consulta_modelo,
                (SELECT consulta_exata FROM consulta_log
@@ -3239,6 +3760,8 @@ def contar_candidatos_revisao_filtrada(
     engine="",
     dominio="",
     desde_iso="",
+    tipo_fonte="",
+    incluir_descartados=False,
 ):
     where, parametros = _filtros_revisao(
         user_id,
@@ -3248,6 +3771,8 @@ def contar_candidatos_revisao_filtrada(
         engine=engine,
         dominio=dominio,
         desde_iso=desde_iso,
+        tipo_fonte=tipo_fonte,
+        incluir_descartados=incluir_descartados,
     )
     with conexao() as conn:
         linha = conn.execute(
@@ -6783,6 +7308,295 @@ def registrar_confirmacao_acao(criadora_id, acao_id, no_ar, nota=""):
 
 
 # --- Fase R: representacao, autorizacao e atribuicao ------------------------
+
+
+def marcar_link_persistente(candidato_id, criadora_id, *, url="", dominio="", titulo="", motivo=""):
+    agora = _agora_utc()
+    with conexao() as conn:
+        conn.execute(
+            """
+            INSERT INTO link_persistente
+                (candidato_id, criadora_id, url, dominio, titulo, motivo,
+                 status, nivel, proxima_leitura, criado_em, atualizado_em)
+            VALUES (?, ?, ?, ?, ?, ?, 'ativo', 'sem_dados', ?, ?, ?)
+            ON CONFLICT (candidato_id) DO UPDATE SET
+                status = 'ativo',
+                motivo = CASE WHEN link_persistente.motivo = ''
+                              THEN excluded.motivo ELSE link_persistente.motivo END,
+                atualizado_em = excluded.atualizado_em
+            """,
+            (
+                int(candidato_id),
+                int(criadora_id),
+                (url or "")[:1000],
+                (dominio or "")[:200],
+                (titulo or "")[:500],
+                (motivo or "")[:200],
+                agora,
+                agora,
+                agora,
+            ),
+        )
+        return True
+
+
+def marcar_persistentes_de_forum():
+    """Candidatos confirmados em dominio de forum viram persistentes."""
+    agora = _agora_utc()
+    with conexao() as conn:
+        linhas = conn.execute(
+            """
+            SELECT s.id, s.user_id, s.url, s.dominio, s.title
+            FROM search_candidates s
+            LEFT JOIN link_persistente l ON l.candidato_id = s.id
+            WHERE l.candidato_id IS NULL
+              AND s.status = 'leaked'
+              AND COALESCE(s.tipo_fonte, '') = 'forum'
+            """
+        ).fetchall()
+        for linha in linhas:
+            conn.execute(
+                """
+                INSERT INTO link_persistente
+                    (candidato_id, criadora_id, url, dominio, titulo, motivo,
+                     status, nivel, proxima_leitura, criado_em, atualizado_em)
+                VALUES (?, ?, ?, ?, ?, 'fórum após confirmação', 'ativo',
+                        'sem_dados', ?, ?, ?)
+                ON CONFLICT (candidato_id) DO NOTHING
+                """,
+                (
+                    linha["id"],
+                    linha["user_id"],
+                    linha["url"] or "",
+                    linha["dominio"] or "",
+                    (linha["title"] or "")[:500],
+                    agora,
+                    agora,
+                    agora,
+                ),
+            )
+        return len(linhas)
+
+
+def listar_links_persistentes_para_leitura(limite=20):
+    agora = _agora_utc()
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                """
+                SELECT l.candidato_id, l.criadora_id, l.url, l.dominio,
+                       COALESCE(NULLIF(l.titulo, ''), s.title, '') AS titulo,
+                       l.motivo, l.nivel, l.ultima_leitura, l.proxima_leitura
+                FROM link_persistente l
+                LEFT JOIN search_candidates s ON s.id = l.candidato_id
+                WHERE l.status = 'ativo'
+                  AND (l.proxima_leitura IS NULL OR l.proxima_leitura = ''
+                       OR l.proxima_leitura <= ?)
+                ORDER BY l.proxima_leitura, l.candidato_id
+                LIMIT ?
+                """,
+                (agora, int(limite)),
+            ).fetchall()
+        ]
+
+
+def obter_link_persistente(candidato_id):
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT * FROM link_persistente WHERE candidato_id = ?",
+            (int(candidato_id),),
+        ).fetchone()
+    return dict(linha) if linha else None
+
+
+def atualizar_link_persistente(candidato_id, campos):
+    permitidos = {"status", "nivel", "ultima_leitura", "proxima_leitura", "motivo"}
+    atribuicoes = []
+    parametros = []
+    for campo, valor in (campos or {}).items():
+        if campo not in permitidos:
+            continue
+        atribuicoes.append(f"{campo} = ?")
+        parametros.append(valor)
+    if "ultima_leitura" in (campos or {}) and "proxima_leitura" not in (campos or {}):
+        proxima = _datetime_iso(campos["ultima_leitura"])
+        if proxima:
+            from datetime import timedelta
+
+            atribuicoes.append("proxima_leitura = ?")
+            parametros.append((proxima + timedelta(days=1)).isoformat())
+    if not atribuicoes:
+        return False
+    atribuicoes.append("atualizado_em = ?")
+    parametros.append(_agora_utc())
+    parametros.append(int(candidato_id))
+    with conexao() as conn:
+        cur = conn.execute(
+            f"UPDATE link_persistente SET {', '.join(atribuicoes)}"
+            " WHERE candidato_id = ?",
+            tuple(parametros),
+        )
+        return cur.rowcount > 0
+
+
+def salvar_sinal_atividade(
+    candidato_id,
+    *,
+    respostas=None,
+    visualizacoes=None,
+    curtidas=None,
+    ultima_atividade="",
+    posts_novos=None,
+    posts_com_pedido=None,
+    ids_posts_vistos="",
+    fonte="busca",
+    estado="sem_dados",
+    motivos=(),
+):
+    with conexao() as conn:
+        conn.execute(
+            """
+            INSERT INTO sinal_atividade
+                (candidato_id, coletado_em, respostas, visualizacoes, curtidas,
+                 ultima_atividade, posts_novos, posts_com_pedido,
+                 ids_posts_vistos, fonte, estado, motivos)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                int(candidato_id),
+                _agora_utc(),
+                respostas,
+                visualizacoes,
+                curtidas,
+                (ultima_atividade or "")[:40],
+                posts_novos,
+                posts_com_pedido,
+                (ids_posts_vistos or "")[:4000],
+                fonte if fonte in {"coletor", "busca"} else "busca",
+                estado or "sem_dados",
+                _valor_json(list(motivos or [])),
+            ),
+        )
+        return True
+
+
+def ultimo_sinal_atividade(candidato_id):
+    with conexao() as conn:
+        linha = conn.execute(
+            """
+            SELECT candidato_id, coletado_em, respostas, visualizacoes, curtidas,
+                   ultima_atividade, posts_novos, posts_com_pedido, fonte, estado,
+                   motivos
+            FROM sinal_atividade WHERE candidato_id = ?
+            ORDER BY id DESC LIMIT 1
+            """,
+            (int(candidato_id),),
+        ).fetchone()
+    if linha is None:
+        return None
+    item = dict(linha)
+    item["motivos"] = _lista_json(item.get("motivos"))
+    return item
+
+
+def listar_sinais_atividade(candidato_id, limite=30):
+    with conexao() as conn:
+        linhas = conn.execute(
+            """
+            SELECT id, candidato_id, coletado_em, respostas, visualizacoes,
+                   curtidas, ultima_atividade, posts_novos, posts_com_pedido,
+                   fonte, estado, motivos
+            FROM sinal_atividade WHERE candidato_id = ?
+            ORDER BY id DESC LIMIT ?
+            """,
+            (int(candidato_id), int(limite)),
+        ).fetchall()
+    itens = []
+    for linha in linhas:
+        item = dict(linha)
+        item["motivos"] = _lista_json(item.get("motivos"))
+        itens.append(item)
+    return itens
+
+
+def listar_links_persistentes(status=None):
+    """Links persistentes com a ultima leitura, para a tela do operador."""
+    consulta = (
+        "SELECT l.candidato_id, l.criadora_id, l.url, l.dominio,"
+        " COALESCE(NULLIF(l.titulo, ''), s.title, '') AS titulo, l.motivo,"
+        " l.status, l.nivel, l.ultima_leitura, l.proxima_leitura,"
+        " (SELECT COUNT(*) FROM sinal_atividade a"
+        "   WHERE a.candidato_id = l.candidato_id) AS n_leituras,"
+        " (SELECT COALESCE(SUM(a.posts_com_pedido), 0) FROM sinal_atividade a"
+        "   WHERE a.candidato_id = l.candidato_id) AS pedidos"
+        " FROM link_persistente l"
+        " LEFT JOIN search_candidates s ON s.id = l.candidato_id"
+    )
+    parametros = ()
+    if status:
+        consulta += " WHERE l.status = ?"
+        parametros = (status,)
+    consulta += " ORDER BY l.nivel DESC, l.ultima_leitura DESC, l.candidato_id"
+    with conexao() as conn:
+        itens = [dict(linha) for linha in conn.execute(consulta, parametros).fetchall()]
+    for item in itens:
+        item["sinais"] = listar_sinais_atividade(item["candidato_id"], limite=8)
+    return itens
+
+
+def registrar_coleta(
+    url,
+    dominio,
+    backend,
+    status_http,
+    tamanho,
+    duracao_ms,
+    motivo_bloqueio,
+    estado,
+    gatilho,
+    hash_conteudo="",
+    motivo_codigo="",
+):
+    """Audita uma leitura do coletor. Nunca recebe conteúdo de página."""
+    with conexao() as conn:
+        conn.execute(
+            """
+            INSERT INTO coleta_log (
+                url, dominio, backend, status_http, bytes, duracao_ms,
+                motivo_bloqueio, motivo_codigo, estado, gatilho, hash_conteudo
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                str(url or "")[:2000],
+                str(dominio or "")[:253],
+                str(backend or "")[:20],
+                int(status_http or 0),
+                max(0, int(tamanho or 0)),
+                max(0, int(duracao_ms or 0)),
+                str(motivo_bloqueio or "")[:500],
+                str(motivo_codigo or "")[:40],
+                str(estado or "")[:30],
+                str(gatilho or "")[:40],
+                str(hash_conteudo or "")[:64],
+            ),
+        )
+
+
+def listar_coleta_log(limite=50):
+    """Últimas leituras do coletor, sem nenhum conteúdo de página."""
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                "SELECT id, url, dominio, backend, status_http, bytes,"
+                " duracao_ms, motivo_bloqueio, motivo_codigo, estado, gatilho,"
+                " hash_conteudo, executado_em FROM coleta_log"
+                " ORDER BY id DESC LIMIT ?",
+                (max(1, min(int(limite), 500)),),
+            ).fetchall()
+        ]
 
 
 def _json_texto(valor) -> str:

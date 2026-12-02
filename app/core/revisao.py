@@ -13,7 +13,7 @@ falso positivo do dominio, mas nao aparece na fila nova.
 import json
 
 from app import db
-from app.core import dominios_suspeitos, pontuacao
+from app.core import dominios_suspeitos, pontuacao, tipo_fonte as tipo_fonte_core
 
 STATUS = {
     "pending": "Novos",
@@ -53,6 +53,13 @@ def decodificar_item(linha) -> dict:
         "serpapi": "SerpApi",
         "tinyfish": "TinyFish",
     }.get(item.get("engine") or "", item.get("engine") or "")
+    item["tipo_fonte"] = item.get("tipo_fonte") or ""
+    item["relacao_perfil"] = item.get("relacao_perfil") or ""
+    item["tipo_rotulo"] = tipo_fonte_core.rotulo(
+        item["tipo_fonte"], item["relacao_perfil"]
+    )
+    item["pergunta"] = tipo_fonte_core.pergunta(item["tipo_fonte"])
+    item["eh_perfil"] = item["tipo_fonte"] == "rede_social"
     return item
 
 

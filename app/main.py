@@ -31,6 +31,7 @@ from starlette.concurrency import run_in_threadpool
 from app import db
 from app.core import (
     agendamento,
+    atividade as atividade_core,
     autenticacao,
     avisos as avisos_core,
     busca_provedores,
@@ -38,14 +39,17 @@ from app.core import (
     analise,
     cadeia as cadeia_core,
     candidatos as candidatos_core,
+    coletor,
     consultas_vazamento,
     dashboard as dashboard_core,
+    dominios_admin,
     dominios_suspeitos as dominios_core,
     escada as escada_core,
     fluxo_busca,
     imagens,
     instagram,
     limite_taxa,
+    pagina_minha as pagina_minha_core,
     pdf_simples,
     perfil_publico,
     perfis_monitorados as perfis_core,
@@ -60,6 +64,7 @@ from app.core import (
     serpapi,
     sites_oficiais,
     tema as tema_core,
+    tipo_fonte as tipo_fonte_core,
     tinyfish,
 )
 from app.core.middleware_auth import AutenticacaoMiddleware
@@ -2192,9 +2197,13 @@ def revisao(
     ordem: str = "nota",
     pagina: str = "1",
     mensagem: str = "",
+    aba: str = "",
+    pagina_url: str = "",
+    pagina_ids: str = "",
 ):
     """Fila de revisao: um card por grupo, filtros, ordenacao e paginacao."""
     alvo = _usuario_alvo_busca(request, target_user_id)
+    aba_atual = aba if aba in {"conteudo", "perfis"} else ""
     if status not in STATUS_FILA:
         status = "pending"
     if ordem not in revisao_core.ORDENS:
@@ -2225,6 +2234,7 @@ def revisao(
         dominio=dominio,
         desde_iso=desde_iso,
         ordem=ordem,
+        tipo_fonte=aba_atual,
     )
     grupos = revisao_core.agrupar(linhas)
     total_paginas = max(1, -(-len(grupos) // revisao_core.POR_PAGINA))
@@ -2275,10 +2285,24 @@ def revisao(
             "situacoes": db.situacoes_leaks(alvo["id"]),
             "abaixo": db.contar_candidatos_abaixo_do_limiar(alvo["id"], limiar),
             "filtro_abaixo": filtro_abaixo,
-            "reuploads": db.listar_possiveis_reuploads(alvo["id"], "novo"),
+            "reuploads": (
+                db.listar_possiveis_reuploads(alvo["id"], "novo")
+                if not aba_atual
+                else []
+            ),
             "reupload_decisoes": reupload_core.DECISOES,
             "reupload_status": reupload_core.STATUS,
             "dominios_reincidentes": db.dominios_reincidentes(alvo["id"]),
+            "aba_atual": aba_atual,
+            "contagens_tipo": db.contar_candidatos_por_tipo_fonte(alvo["id"], status),
+            "tipos_fonte_rotulos": tipo_fonte_core.ROTULOS,
+            "perfis_falsos": (
+                db.listar_perfis_falsos(alvo["id"], status="novo")
+                if request.state.user["role"] != "cliente"
+                else []
+            ),
+            "pagina_url": pagina_url,
+            "pagina_ids": pagina_ids,
         },
     )
 
@@ -2462,6 +2486,443 @@ async def valida_buscar_instagram_agora(request: Request):
             "salvos": salvos,
             "ultima_busca": ultima,
         }
+    )
+
+
+def _ids_do_formulario(valor: str) -> list[int]:
+    ids = []
+    for parte in (valor or "").split(","):
+        try:
+            ids.append(int(parte.strip()))
+        except (TypeError, ValueError):
+            continue
+    return ids
+
+
+def _voltar_para_revisao(
+    alvo_id: int,
+    mensagem: str,
+    *,
+    aba: str = "",
+    pagina_url: str = "",
+    pagina_ids: str = "",
+) -> RedirectResponse:
+    destino = f"/revisao?target_user_id={alvo_id}&mensagem={quote(mensagem)}"
+    if aba:
+        destino += f"&aba={aba}"
+    if pagina_url:
+        destino += f"&pagina_url={quote(pagina_url)}"
+    if pagina_ids:
+        destino += f"&pagina_ids={pagina_ids}"
+    return RedirectResponse(destino, status_code=303)
+
+
+@app.post("/revisao/perfil-falso", dependencies=_csrf())
+def acao_perfil_parecido(
+    request: Request,
+    candidato_id: int = Form(...),
+    acao: str = Form(...),
+    target_user_id: int = Form(0),
+):
+    """Perfis parecidos: é meu, é uma cópia ou não tem relação (#33)."""
+    alvo = _usuario_alvo_busca(request, target_user_id)
+    candidato = db.obter_candidato(candidato_id, alvo["id"])
+    if candidato is None:
+        raise HTTPException(status_code=404, detail="Candidato não encontrado.")
+    dados = dict(candidato)
+    if acao == "meu":
+        resultado = pagina_minha_core.cadastrar(
+            alvo["id"],
+            dados.get("url") or "",
+            modo="perfil",
+            candidato_id=candidato_id,
+            ator=request.state.user,
+            ip=seguranca.ip_do_cliente(request),
+        )
+        return _voltar_para_revisao(
+            alvo["id"],
+            resultado["mensagem"],
+            aba="perfis",
+            pagina_url=resultado["url"],
+            pagina_ids=",".join(str(item) for item in resultado["ids"]),
+        )
+    if acao == "copia":
+        revisao_core.aplicar(
+            alvo["id"], [candidato_id], "not_me", request.state.user["id"]
+        )
+        fonte = {
+            "plataforma": dados.get("plataforma") or "",
+            "arroba": dados.get("perfil_arroba") or "",
+        }
+        if not fonte["plataforma"]:
+            classificacao = tipo_fonte_core.classificar(dados.get("url") or "")
+            fonte = {
+                "plataforma": classificacao.get("plataforma") or "",
+                "arroba": classificacao.get("perfil_arroba") or "",
+            }
+        db.registrar_perfil_falso(
+            alvo["id"],
+            candidato_id,
+            dados.get("url") or "",
+            fonte["plataforma"],
+            fonte["arroba"],
+        )
+        db.registrar_auditoria(
+            "perfil_falso",
+            actor=request.state.user,
+            alvo_tipo="candidato",
+            alvo_id=str(candidato_id),
+            detalhe=f"criadora {alvo['id']} marcou perfil parecido como cópia",
+            ip=seguranca.ip_do_cliente(request),
+        )
+        return _voltar_para_revisao(
+            alvo["id"],
+            "Anotado. A equipe vai tratar este perfil como uma cópia.",
+            aba="perfis",
+        )
+    if acao == "sem_relacao":
+        db.atualizar_status_candidato(candidato_id, alvo["id"], "not_me")
+        return _voltar_para_revisao(
+            alvo["id"],
+            "Tudo bem, tiramos este perfil da sua lista.",
+            aba="perfis",
+        )
+    raise HTTPException(status_code=400, detail="Ação inválida.")
+
+
+@app.post("/revisao/pagina-minha", dependencies=_csrf())
+def cadastrar_pagina_minha(
+    request: Request,
+    url: str = Form(...),
+    modo: str = Form(""),
+    candidato_id: int = Form(0),
+    target_user_id: int = Form(0),
+):
+    """Cadastra uma pagina/perfil que a criadora reconheceu como dela (#34)."""
+    alvo = _usuario_alvo_busca(request, target_user_id)
+    try:
+        resultado = pagina_minha_core.cadastrar(
+            alvo["id"],
+            url,
+            modo=modo,
+            candidato_id=candidato_id or None,
+            ator=request.state.user,
+            ip=seguranca.ip_do_cliente(request),
+        )
+    except ValueError as falha:
+        return _voltar_para_revisao(alvo["id"], str(falha))
+    return _voltar_para_revisao(
+        alvo["id"],
+        resultado["mensagem"],
+        aba="perfis" if resultado["modo"] == "perfil" else "",
+        pagina_url=resultado["url"],
+        pagina_ids=",".join(str(item) for item in resultado["ids"]),
+    )
+
+
+@app.post("/revisao/pagina-minha/desfazer", dependencies=_csrf())
+def desfazer_pagina_minha(
+    request: Request,
+    url: str = Form(""),
+    ids: str = Form(""),
+    target_user_id: int = Form(0),
+):
+    alvo = _usuario_alvo_busca(request, target_user_id)
+    revertidos = 0
+    for candidato_id in _ids_do_formulario(ids):
+        if db.atualizar_status_candidato(candidato_id, alvo["id"], "pending") is not False:
+            revertidos += 1
+    if url:
+        db.remover_pagina_oficial(alvo["id"], pontuacao.normalizar_url(url))
+    db.registrar_auditoria(
+        "pagina_minha_desfeita",
+        actor=request.state.user,
+        alvo_tipo="criadora",
+        alvo_id=str(alvo["id"]),
+        detalhe=f"url {url} · {revertidos} item(ns) reaberto(s)",
+        ip=seguranca.ip_do_cliente(request),
+    )
+    return _voltar_para_revisao(
+        alvo["id"], f"Desfeito. {revertidos} item(ns) voltaram para a sua lista."
+    )
+
+
+@app.post("/operador/pagina-minha", dependencies=_operador_csrf())
+def operador_cadastrar_pagina(
+    request: Request,
+    criadora_id: int = Form(...),
+    url: str = Form(...),
+    modo: str = Form(""),
+):
+    """Operador cadastra pagina/perfil em nome da criadora, com auditoria."""
+    alvo = _criadora_do_operador(request, int(criadora_id))
+    try:
+        resultado = pagina_minha_core.cadastrar(
+            alvo["id"],
+            url,
+            modo=modo,
+            ator=request.state.user,
+            em_nome_de=alvo["id"],
+            ip=seguranca.ip_do_cliente(request),
+        )
+    except ValueError as falha:
+        return RedirectResponse(
+            f"/operador?erro={quote(str(falha))}", status_code=303
+        )
+    return RedirectResponse(
+        f"/operador?mensagem={quote(resultado['mensagem'])}", status_code=303
+    )
+
+
+@app.get("/admin/dominios", response_class=HTMLResponse, dependencies=[Depends(exigir_admin)])
+def admin_dominios(
+    request: Request,
+    busca: str = "",
+    tipo: str = "",
+    status: str = "",
+    foco: str = "",
+    ativo: str = "",
+    mensagem: str = "",
+    erro: str = "",
+):
+    """Console de dominios de foco do operador (card K1)."""
+    itens = db.listar_dominios_suspeitos(None)
+    itens = dominios_admin.filtrar(
+        itens, busca=busca, tipo=tipo, status=status, foco=foco, ativo=ativo
+    )
+    itens.sort(
+        key=lambda item: (
+            -int(item.get("foco") or 0),
+            -int(item.get("prioridade") or 0),
+            -int(item.get("nota") or 0),
+            item["dominio"],
+        )
+    )
+    for item in itens[:100]:
+        item["contadores"] = dominios_admin.contadores(item["dominio"])
+    return templates.TemplateResponse(
+        request,
+        "admin_dominios.html",
+        {
+            "dominios": itens[:100],
+            "total": len(itens),
+            "tipos": db.TIPOS_DOMINIO,
+            "status_opcoes": db.STATUS_DOMINIO,
+            "filtros": {
+                "busca": busca,
+                "tipo": tipo,
+                "status": status,
+                "foco": foco,
+                "ativo": ativo,
+            },
+            "mensagem": mensagem,
+            "erro": erro,
+            "coletor_disponivel": coletor_disponivel(),
+            "coletor_config": coletor.configuracao(),
+            "coletor_logs": db.listar_coleta_log(15),
+            "focos": db.dominios_foco(),
+            "cota_focos": min(
+                len(db.dominios_foco()), consultas_vazamento.MAXIMO_FOCOS
+            ),
+        },
+    )
+
+
+def coletor_disponivel() -> bool:
+    return coletor.disponivel()
+
+
+@app.post("/admin/coletor", dependencies=_admin_csrf())
+def admin_coletor_salvar(
+    request: Request,
+    ativo: str = Form("nao"),
+    backend: str = Form("auto"),
+    dominios_nunca: str = Form(""),
+    max_por_execucao: str = Form("50"),
+    intervalo: str = Form("5"),
+):
+    """Liga/desliga e limita o coletor seguro (card K0)."""
+    try:
+        coletor.salvar_configuracao(
+            ativo_ligado=ativo.strip().lower() in {"sim", "1", "on", "true"},
+            backend=backend,
+            dominios_nunca_texto=dominios_nunca,
+            max_por_execucao=int(max_por_execucao or 50),
+            intervalo=int(intervalo or 0),
+            ator=request.state.user,
+            ip=seguranca.ip_do_cliente(request),
+        )
+    except (ValueError, TypeError) as falha:
+        return RedirectResponse(
+            f"/admin/dominios?erro={quote(str(falha))}", status_code=303
+        )
+    return RedirectResponse(
+        f"/admin/dominios?mensagem={quote('Coletor atualizado.')}", status_code=303
+    )
+
+
+@app.post("/admin/dominios/importar", dependencies=_admin_csrf())
+def admin_dominios_importar(request: Request, lista: str = Form("")):
+    relatorio = dominios_admin.importar(
+        lista, ator=request.state.user, ip=seguranca.ip_do_cliente(request)
+    )
+    mensagem = (
+        f"{len(relatorio['criados'])} criado(s), "
+        f"{len(relatorio['mantidos'])} mantido(s), "
+        f"{len(relatorio['invalidos'])} inválido(s)."
+    )
+    return RedirectResponse(
+        f"/admin/dominios?mensagem={quote(mensagem)}", status_code=303
+    )
+
+
+@app.post("/admin/dominios/lote", dependencies=_admin_csrf())
+def admin_dominios_lote(
+    request: Request, dominios: list[str] = Form([]), acao: str = Form("")
+):
+    mapa = {
+        "foco_sim": {"foco": 1},
+        "foco_nao": {"foco": 0},
+        "aprovar": {"status": "aprovado"},
+        "rejeitar": {"status": "rejeitado"},
+        "uso_misto_sim": {"uso_misto": 1},
+        "uso_misto_nao": {"uso_misto": 0},
+    }
+    campos = mapa.get(acao)
+    if campos is None:
+        raise HTTPException(status_code=400, detail="Ação em lote inválida.")
+    total = dominios_admin.alterar_lote(
+        dominios, campos, ator=request.state.user, ip=seguranca.ip_do_cliente(request)
+    )
+    return RedirectResponse(
+        f"/admin/dominios?mensagem={quote(f'{total} domínio(s) atualizado(s).')}",
+        status_code=303,
+    )
+
+
+@app.post("/admin/dominios/{dominio}/verificar", dependencies=_admin_csrf())
+def admin_dominio_verificar(request: Request, dominio: str):
+    try:
+        resultado = dominios_admin.verificar(
+            dominio, ator=request.state.user, ip=seguranca.ip_do_cliente(request)
+        )
+    except ValueError as falha:
+        return RedirectResponse(
+            f"/admin/dominios?erro={quote(str(falha))}", status_code=303
+        )
+    if resultado.get("estado") != "ok":
+        return RedirectResponse(
+            f"/admin/dominios?erro={quote(resultado.get('motivo') or 'Coletor indisponível.')}",
+            status_code=303,
+        )
+    destino = resultado.get("redireciona_para") or ""
+    mensagem = "Domínio verificado."
+    if destino:
+        mensagem = f"Domínio verificado. Redireciona para {destino}."
+    return RedirectResponse(
+        f"/admin/dominios?mensagem={quote(mensagem)}", status_code=303
+    )
+
+
+@app.post("/admin/dominios/{dominio}", dependencies=_admin_csrf())
+def admin_dominio_alterar(
+    request: Request,
+    dominio: str,
+    tipo: str = Form(""),
+    status: str = Form(""),
+    foco: str = Form(""),
+    uso_misto: str = Form(""),
+    prioridade: str = Form(""),
+    observacao: str = Form(""),
+    ativo: str = Form(""),
+):
+    campos = {}
+    if tipo:
+        campos["tipo"] = tipo
+    if status:
+        campos["status"] = status
+    if foco in {"sim", "nao"}:
+        campos["foco"] = 1 if foco == "sim" else 0
+    if uso_misto in {"sim", "nao"}:
+        campos["uso_misto"] = 1 if uso_misto == "sim" else 0
+    if prioridade.strip():
+        campos["prioridade"] = prioridade
+    if observacao.strip():
+        campos["observacao"] = observacao
+    if ativo:
+        campos["ativo"] = ativo
+    try:
+        dominios_admin.alterar(
+            dominio, campos, ator=request.state.user, ip=seguranca.ip_do_cliente(request)
+        )
+    except ValueError as falha:
+        return RedirectResponse(
+            f"/admin/dominios?erro={quote(str(falha))}", status_code=303
+        )
+    return RedirectResponse(
+        f"/admin/dominios?mensagem={quote('Domínio atualizado.')}", status_code=303
+    )
+
+
+@app.get(
+    "/admin/links-persistentes",
+    response_class=HTMLResponse,
+    dependencies=[Depends(exigir_operador)],
+)
+def admin_links_persistentes(
+    request: Request, status: str = "ativo", mensagem: str = "", erro: str = ""
+):
+    """Links que nao caem: nivel de atividade e pedidos de link (K3)."""
+    if status not in {"ativo", "encerrado", "todos"}:
+        status = "ativo"
+    itens = db.listar_links_persistentes(None if status == "todos" else status)
+    return templates.TemplateResponse(
+        request,
+        "links_persistentes.html",
+        {
+            "links": itens,
+            "status_atual": status,
+            "mensagem": mensagem,
+            "erro": erro,
+            "niveis": atividade_core.NIVEIS,
+            "coletor_disponivel": coletor_disponivel(),
+            "limite_crescimento": atividade_core.limite_crescimento(),
+        },
+    )
+
+
+@app.post("/admin/links-persistentes/{candidato_id}", dependencies=_operador_csrf())
+def admin_link_persistente_acao(
+    request: Request, candidato_id: int, acao: str = Form("")
+):
+    candidato = db.obter_candidato_por_id(candidato_id)
+    if candidato is None:
+        raise HTTPException(status_code=404, detail="Candidato não encontrado.")
+    dados = dict(candidato)
+    if acao == "marcar":
+        db.marcar_link_persistente(
+            candidato_id,
+            dados.get("user_id"),
+            url=dados.get("url") or "",
+            dominio=dados.get("dominio") or "",
+            titulo=dados.get("title") or "",
+            motivo="marcado pelo operador",
+        )
+    elif acao == "desmarcar":
+        db.atualizar_link_persistente(candidato_id, {"status": "encerrado"})
+    else:
+        raise HTTPException(status_code=400, detail="Ação inválida.")
+    db.registrar_auditoria(
+        "link_persistente",
+        actor=request.state.user,
+        alvo_tipo="candidato",
+        alvo_id=str(candidato_id),
+        detalhe=acao,
+        ip=seguranca.ip_do_cliente(request),
+    )
+    return RedirectResponse(
+        f"/admin/links-persistentes?mensagem={quote('Link atualizado.')}",
+        status_code=303,
     )
 
 

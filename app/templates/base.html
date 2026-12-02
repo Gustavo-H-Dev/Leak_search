@@ -47,6 +47,7 @@
 ] %}
 {% set itens_operador = [
   {"nome": "Console do operador", "href": "/operador", "icone": "escudo", "ativo": caminho.startswith("/operador")},
+  {"nome": "Links persistentes", "href": "/admin/links-persistentes", "icone": "historico", "ativo": caminho.startswith("/admin/links-persistentes")},
   {"nome": "Atribuições", "href": "/admin/atribuicoes", "icone": "usuarios", "ativo": caminho.startswith("/admin/atribuicoes")},
   {"nome": "Minha conta", "href": "/configuracoes/conta", "icone": "usuarios", "ativo": caminho.startswith("/configuracoes/conta")}
 ] %}
@@ -60,7 +61,8 @@
   {"nome": "Agendamentos", "href": "/admin/agendamentos", "icone": "historico", "ativo": caminho.startswith("/admin/agendamentos")},
   {"nome": "Usuários", "href": "/usuarios", "icone": "usuarios", "ativo": caminho.startswith("/usuarios")},
   {"nome": "Atribuições", "href": "/admin/atribuicoes", "icone": "usuarios", "ativo": caminho.startswith("/admin/atribuicoes")},
-  {"nome": "Domínios", "href": "/dominios", "icone": "dominios", "ativo": caminho.startswith("/dominios")},
+  {"nome": "Domínios", "href": "/dominios", "icone": "dominios", "ativo": caminho.startswith("/dominios") and not caminho.startswith("/admin/dominios")},
+  {"nome": "Domínios de foco", "href": "/admin/dominios", "icone": "dominios", "ativo": caminho.startswith("/admin/dominios")},
   {"nome": "Contatos", "href": "/contatos-abuso", "icone": "dominios", "ativo": caminho.startswith("/contatos-abuso")},
   {"nome": "Análise", "href": "/analise", "icone": "analise", "ativo": caminho.startswith("/analise")},
   {"nome": "Limites", "href": "/limites", "icone": "limites", "ativo": caminho.startswith("/limites")}

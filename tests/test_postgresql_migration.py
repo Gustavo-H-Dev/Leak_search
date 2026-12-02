@@ -218,6 +218,10 @@ class InicializacaoPostgresTest(unittest.TestCase):
             "_migrar_leak_reports",
             "_migrar_candidatos_revisao",
             "_migrar_plano_usuario",
+            "_migrar_tipo_fonte",
+            "_migrar_dominios_admin",
+            "_migrar_atividade",
+            "_migrar_coleta",
             "_semear_planos",
             "purgar_auditoria",
             "_semear_dominios_iniciais",
@@ -230,6 +234,10 @@ class InicializacaoPostgresTest(unittest.TestCase):
                     db.iniciar_banco()
 
         self.assertIn("_migrar_busca_execucao", chamadas)
+        self.assertIn("_migrar_tipo_fonte", chamadas)
+        self.assertIn("_migrar_dominios_admin", chamadas)
+        self.assertIn("_migrar_atividade", chamadas)
+        self.assertIn("_migrar_coleta", chamadas)
 
 
 class MigracaoDadosBuscaPessoalTest(unittest.TestCase):

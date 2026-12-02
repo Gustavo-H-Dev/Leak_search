@@ -14,6 +14,7 @@ from app.core import (
     pontuacao,
     serpapi,
     tinyfish,
+    tipo_fonte,
     variantes_nome,
 )
 
@@ -172,7 +173,12 @@ def executar(
     nome_base = variantes_nome.nome_base(arrobas)
     if consultas is None:
         planos = consultas_vazamento.gerar_consultas_priorizadas(
-            arrobas, termos, sites, total_consultas, nome=nome
+            arrobas,
+            termos,
+            sites,
+            total_consultas,
+            nome=nome,
+            focos=db.dominios_foco(),
         )
     else:
         planos = [
@@ -306,9 +312,11 @@ def executar(
 
     # Lista aprovada na revisao humana: usada na pontuacao e nas consultas.
     contexto_dominios = dominios_suspeitos.contexto_aprovado()
+    contexto_fonte = db.contexto_tipo_fonte(criadora_id)
     para_salvar = []
     chaves_vistas: set[str] = set()
     for candidato in unicos.values():
+        fonte = tipo_fonte.classificar(candidato.url, **contexto_fonte)
         avaliacao = pontuacao.avaliar(
             candidato.url,
             candidato.titulo,
@@ -322,6 +330,8 @@ def executar(
             dominios_aprovados=contexto_dominios["vazamento"],
             tipos_aprovados=contexto_dominios["tipos"],
             origem_imagem=candidato.url in urls_de_imagem,
+            tipo_fonte=fonte["tipo_fonte"],
+            uso_misto=candidato.dominio in contexto_fonte["uso_misto"],
         )
         if avaliacao["classificacao"] == "oficial":
             resumo["oficiais"] += 1
@@ -349,6 +359,7 @@ def executar(
                 "chave_grupo": chave,
                 "consulta_log_id": log_id,
                 "posicao_busca": posicao,
+                "tipo_fonte": fonte,
             }
         )
     resumo["grupos"] = len(chaves_vistas)

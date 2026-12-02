@@ -1067,3 +1067,117 @@ candidato. `CONSULTAS_MODELOS` escolhe os modelos por execução; o padrão é
 `db.rendimento_por_modelo` soma consultas, resultados e candidatos das últimas
 execuções e a página **Execuções** mostra a tabela — incluindo L1. O corte de
 modelo passa a ser medido, não suposto.
+
+### D104 — Tipo da fonte separa site, hospedagem, fórum e rede social
+
+Os resultados de naturezas diferentes caíam na mesma fila. `app/core/tipo_fonte.py`
+classifica só por texto (URL, título, trecho e o tipo que o operador cadastrou),
+sem abrir nenhuma página: `site_vazamento`, `hospedagem_arquivos`, `forum`,
+`rede_social`, `pagina_oficial` ou `outro`. A precedência é o tipo cadastrado do
+domínio (correção do operador vence a regra), depois rede social conhecida,
+depois padrão de URL de fórum. Rede social nunca soma o peso de "domínio de
+vazamento" na nota (o motivo fica explícito) e domínio de uso misto soma menos.
+Para redes sociais, o @ da URL é comparado com os perfis cadastrados e as
+variações do nome: igual vira `official` (e sai da fila), parecido entra como
+"perfil parecido" e sem relação fica fora da fila. O limite de semelhança é
+`TIPO_FONTE_DISTANCIA_MAXIMA` (padrão 2, Levenshtein sobre o nome compacto).
+As colunas novas vivem em `search_candidates` (migração sem apagar dados) e a
+fila de perfis falsos em `perfil_falso`.
+
+### D105 — Domínios de foco do operador entram primeiro na busca
+
+O `dominio_suspeito` ganhou `foco`, `prioridade`, `uso_misto`,
+`dominios_relacionados`, `ativo`, `redireciona_para` e `verificado_em`, e o tipo
+`forum` entrou na lista. O console `/admin/dominios` permite buscar, filtrar,
+editar, aplicar em lote e importar lista/CSV com relatório (domínio existente
+nunca é sobrescrito; linha repetida só completa campo vazio). Domínio de foco
+entra em toda execução como modelo **F** (`nome-base site:domínio`), logo depois
+da consulta de identidade (M1) e antes de M2/M3/M5, com teto de 5 por execução
+para não consumir a cota inteira; a tela mostra quantas consultas o foco consome
+hoje. "Verificar agora" chama apenas
+`app/core/coletor.py`; como o K0 ainda não existe, o coletor responde
+`indisponivel` e nada é acessado. Quando o K0 chegar, redirecionamento vira
+domínio `sugerido`, nunca aprovação automática. Toda mudança é auditada.
+
+### D106 — Seed de domínios idempotente e com relatório
+
+`app/core/dominios_seed.yaml` passou a trazer a lista do card K2 com tipo,
+status, uso misto, foco e observação. `db.semear_dominios` devolve relatório
+(`criados`, `mantidos`, `conflitos`) e nunca altera registro existente.
+`carregar_seed` rebaixa para `sugerido` qualquer domínio de uso misto que venha
+como `aprovado`. `scripts/seed_dominios.py` roda o seed e imprime o relatório;
+não acessa nenhum domínio. `thothub` ficou sem sufixo porque o card manda não
+inventar o endereço atual.
+
+### D107 — Atividade em fóruns pelo plano B, só com números e datas
+
+Como o coletor (K0) não existe, a leitura direta fica desligada e o K3 usa o
+plano B do card: busca direcionada (título + domínio) nos provedores ativos,
+pulando provedor sem chave/cota. `app/core/atividade.py` extrai apenas números
+(respostas, visualizações, curtidas), data da última atividade e contagem de
+padrões de pedido de link (PT/EN). `None` (sem dados) é diferente de zero.
+Comparar duas leituras devolve `sem_dados`, `estavel` ou `crescendo`; acima dos
+limites (`ATIVIDADE_LIMITE_CRESCIMENTO`, `ATIVIDADE_LIMITE_PEDIDOS`) o operador
+recebe aviso. O banco guarda só contagens, datas e IDs — nunca texto, autor ou
+HTML. Links confirmados em domínio `forum` viram persistentes sozinhos; a tela
+`/admin/links-persistentes` mostra a evolução e abre o site em nova aba, com
+aviso de conteúdo adulto.
+
+### D108 — Cadastrar página/perfil durante a revisão
+
+`app/core/pagina_minha.py` detecta só pelo formato se o endereço é perfil de
+rede social ou página comum, valida `http(s)` e rejeita esquema perigoso e
+espaços. O escopo "todo o site" só é aceito quando o domínio parece próprio:
+rede social, hospedagem de arquivos, agregador/índice de vazamento e uso misto
+são bloqueados com frase simples, para um cadastro não esconder vazamentos
+futuros. Ao salvar, o cartão e todos os candidatos do mesmo `chave_grupo`/URL
+viram `official`, e o cadastro pode ser desfeito; remover um cadastro reabre os
+itens. Operador/admin pode cadastrar em nome da criadora, com auditoria
+(`em_nome_de`). Nenhuma URL cadastrada é aberta e nenhuma mídia é baixada.
+
+> Nota: o card #39 ("DECIDIDO — acessar sites de vazamento e fóruns
+> diretamente") é um registro de decisão, não um pedido de desenvolvimento, e
+> por isso não foi implementado aqui. O módulo coletor (K0) segue como card
+> separado; K1 e K3 detectam a ausência dele e usam o caminho alternativo.
+
+### D109 — Coletor seguro (K0): texto público, robots e dois backends
+
+O dono decidiu que o sistema pode ler diretamente sites de vazamento e fóruns.
+Toda saída HTTP para esses sites passa a viver em `app/core/coletor.py`; nenhuma
+outra parte do código abre página de terceiro por conta própria. Decisões
+confirmadas nesta rodada: (a) fóruns pelo **TinyFish Fetch**
+(`api.fetch.tinyfish.ai`, que renderiza JavaScript e não expõe o IP do serviço) e
+demais checagens pelo **servidor do Render**; (b) **robots.txt sempre
+respeitado**; (c) **User-Agent de navegador comum** (a alternativa honesta
+continua documentada no módulo).
+
+O coletor só aceita http/https, resolve o DNS e recusa IP privado, loopback,
+link-local, multicast, reservado e metadados de nuvem (inclusive
+169.254.169.254) antes de cada salto; segue no máximo 3 redirecionamentos,
+revalidando cada destino, e valida também o `final_url` devolvido pelo TinyFish.
+Há timeout (10 s), teto de 2 MB, só HTML/texto e nenhum JavaScript no servidor.
+O HTML bruto nunca é gravado: saem apenas título, texto extraído, IDs de posts e
+um hash SHA-256.
+
+Cortesia: uma leitura por domínio a cada 5 s, teto de 50 por execução, espera
+crescente em 429/403 e disjuntor que pausa o domínio por 10 min após 3 falhas
+seguidas. `robots.txt` fica em cache por 1 h; 404 libera, 401/403 e 5xx bloqueiam,
+e falha de rede também bloqueia por precaução. Login, paywall e desafio anti-robô
+viram `bloqueada` — nada é contornado.
+
+Segurança: sinal de conteúdo envolvendo menores interrompe a leitura, não
+guarda título, texto, hash nem a URL (o log fica só com o domínio), avisa os
+operadores e mostra a orientação de denúncia (SaferNet Brasil; confirmar o canal
+atual). A criadora não vê nada deste módulo: a auditoria `coleta_log` é do
+operador e não tem conteúdo.
+
+`verificar_dominio` confere DNS, HTTP, redirecionamento e título, grava
+`ativo`, `redireciona_para` e `verificado_em` e sugere o destino como domínio
+`sugerido` (nunca aprova sozinho). O console ganhou o interruptor
+`COLETOR_ATIVO`, escolha de backend, lista de nunca acessar, limites e as últimas
+leituras. A frase “Nunca abrimos o site do vazamento” saiu da página inicial e do
+README; o texto novo explica que só o texto público é lido. **Texto provisório:
+revisar com advogado antes de publicar.** Limitações conhecidas: a validação de
+DNS não impede DNS rebinding entre a checagem e a conexão, e limites/disjuntor
+são por processo. A leitura direta do K3 continua no plano B até o card próprio
+ligá-la a este módulo.

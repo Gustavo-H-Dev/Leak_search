@@ -3,7 +3,8 @@
 {% block conteudo %}
 {% set consulta_base = "target_user_id=" ~ target_user_id ~ "&status=" ~ status_atual
   ~ "&engine=" ~ filtros.engine ~ "&dominio=" ~ filtros.dominio
-  ~ "&nota=" ~ filtros.nota ~ "&dias=" ~ filtros.dias ~ "&ordem=" ~ filtros.ordem %}
+  ~ "&nota=" ~ filtros.nota ~ "&dias=" ~ filtros.dias ~ "&ordem=" ~ filtros.ordem
+  ~ "&aba=" ~ aba_atual %}
 <div class="mx-auto grid w-full max-w-3xl gap-4 py-2">
 
   <header>
@@ -18,6 +19,17 @@
   </header>
 
   {% if mensagem %}<p class="ds-alerta ds-alerta--sucesso" role="status">{{ mensagem }}</p>{% endif %}
+
+  {% if pagina_url and pagina_ids %}
+  <form class="ds-card flex flex-wrap items-center gap-2" method="post"
+        action="/revisao/pagina-minha/desfazer">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
+    <input type="hidden" name="url" value="{{ pagina_url }}">
+    <input type="hidden" name="ids" value="{{ pagina_ids }}">
+    <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Desfazer cadastro</button>
+  </form>
+  {% endif %}
 
   {% if target_users %}
   <form class="ds-card ds-form" method="get" action="/revisao">
@@ -46,6 +58,19 @@
     </a>
     {% endif %}
     {% endfor %}
+  </nav>
+
+  <nav class="flex flex-wrap gap-2" aria-label="Tipo de resultado">
+    <a class="ds-btn ds-btn--pequeno {% if not aba_atual %}ds-btn--primario{% else %}ds-btn--fantasma{% endif %}"
+       href="/revisao?target_user_id={{ target_user_id }}&status={{ status_atual }}">Tudo</a>
+    <a class="ds-btn ds-btn--pequeno {% if aba_atual == 'conteudo' %}ds-btn--primario{% else %}ds-btn--fantasma{% endif %}"
+       href="/revisao?target_user_id={{ target_user_id }}&status={{ status_atual }}&aba=conteudo">
+      Para você ver ({{ (contagens_tipo.values()|sum) - contagens_tipo.get("rede_social", 0) }})
+    </a>
+    <a class="ds-btn ds-btn--pequeno {% if aba_atual == 'perfis' %}ds-btn--primario{% else %}ds-btn--fantasma{% endif %}"
+       href="/revisao?target_user_id={{ target_user_id }}&status={{ status_atual }}&aba=perfis">
+      Perfis parecidos ({{ contagens_tipo.get("rede_social", 0) }})
+    </a>
   </nav>
 
   {% if current_user.role != "cliente" %}
@@ -227,6 +252,34 @@
     </form>
   </div>
 
+  <details class="ds-card">
+    <summary class="cursor-pointer text-sm font-semibold text-primaria-clara">
+      Adicionar uma página minha
+    </summary>
+    <p class="ds-card__texto mt-2">
+      Achou um perfil ou uma página sua que não estava cadastrada? Cole o
+      endereço e nós cuidamos do resto.
+    </p>
+    <form class="mt-3 grid gap-2" method="post" action="/revisao/pagina-minha">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="pagina-nova">Endereço da página ou @</label>
+        <input class="ds-input" id="pagina-nova" name="url" required
+               placeholder="https://... ou @seu.perfil">
+      </div>
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="pagina-nova-modo">O que é?</label>
+        <select class="ds-input" id="pagina-nova-modo" name="modo">
+          <option value="">Deixar o app decidir</option>
+          <option value="perfil">Perfil que quero monitorar</option>
+          <option value="pagina">Só página oficial</option>
+        </select>
+      </div>
+      <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Salvar</button>
+    </form>
+  </details>
+
   {% for grupo in grupos %}
   {% set candidato = grupo.principal %}
   <article class="ds-card min-w-0" data-card-revisao aria-labelledby="candidato-{{ candidato.id }}">
@@ -237,6 +290,12 @@
           {% if current_user.role != "cliente" %}· {{ candidato.engine_nome }}{% endif %}
           · {{ (candidato.created_at|string)[:10] }}
           {% if candidato.novo %}· <strong>novo</strong>{% endif %}
+        </p>
+        <p class="mt-1">
+          <span class="ds-badge ds-badge--info">{{ candidato.tipo_rotulo }}</span>
+          {% if candidato.tipo_fonte == "forum" %}
+          <span class="ds-badge ds-badge--alerta">pode demorar a sair</span>
+          {% endif %}
         </p>
         <h2 class="ds-card__titulo mt-1 break-words" id="candidato-{{ candidato.id }}">
           {{ candidato.title|truncate(140) }}
@@ -314,6 +373,20 @@
       <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Atualizar</button>
     </form>
     {% else %}
+    {% if candidato.eh_perfil %}
+    <form class="mt-4 grid gap-2" method="post" action="/revisao/perfil-falso">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
+      <input type="hidden" name="candidato_id" value="{{ candidato.id }}">
+      <p class="ds-rotulo m-0">{{ candidato.pergunta }}</p>
+      <button type="submit" name="acao" value="meu"
+              class="ds-btn ds-btn--primario ds-btn--pequeno">É meu (cadastrar)</button>
+      <button type="submit" name="acao" value="copia"
+              class="ds-btn ds-btn--secundario ds-btn--pequeno">Não é meu: é uma cópia</button>
+      <button type="submit" name="acao" value="sem_relacao"
+              class="ds-btn ds-btn--fantasma ds-btn--pequeno">Não tem relação</button>
+    </form>
+    {% else %}
     <form class="mt-4 flex flex-wrap gap-2" method="post" action="/revisao/acao" data-revisao>
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
@@ -330,6 +403,35 @@
               class="ds-btn ds-btn--{{ variante }} ds-btn--pequeno">{{ rotulo }}</button>
       {% endfor %}
     </form>
+    {% if candidato.tipo_fonte == "forum" %}
+    <p class="ds-dica mt-2">
+      Estes links costumam demorar a sair; acompanhamos para você.
+    </p>
+    {% endif %}
+    <details class="mt-3">
+      <summary class="cursor-pointer text-sm font-semibold text-primaria-clara">
+        É uma página minha
+      </summary>
+      <p class="ds-dica mt-2">
+        Vamos cadastrar como sua e tirar da sua lista. Em sites
+        compartilhados, cadastramos só esta página.
+      </p>
+      <form class="mt-2 grid gap-2" method="post" action="/revisao/pagina-minha">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
+        <input type="hidden" name="candidato_id" value="{{ candidato.id }}">
+        <input type="hidden" name="url" value="{{ candidato.url }}">
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="modo-{{ candidato.id }}">Registrar</label>
+          <select class="ds-input" id="modo-{{ candidato.id }}" name="modo">
+            <option value="pagina">Só esta página</option>
+            <option value="site">Todo este site (se for meu)</option>
+          </select>
+        </div>
+        <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Cadastrar como minha</button>
+      </form>
+    </details>
+    {% endif %}
     <p class="ds-dica mt-2" data-erro role="status" aria-live="polite"></p>
     {% endif %}
   </article>

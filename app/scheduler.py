@@ -10,7 +10,14 @@ import os
 import time
 
 from app import db
-from app.core import agendamento, avisos, escada, representacao, reupload
+from app.core import (
+    agendamento,
+    atividade,
+    avisos,
+    escada,
+    representacao,
+    reupload,
+)
 
 logger = logging.getLogger(__name__)
 INTERVALO = int(os.getenv("AGENDAMENTO_INTERVALO_SEGUNDOS", "30"))
@@ -53,6 +60,16 @@ def executar_ciclo() -> list[dict]:
             )
     except Exception:
         logger.exception("Falha na rotina da representação")
+    try:
+        atividade_dia = atividade.rotina_diaria()
+        if atividade_dia["lidos"] or atividade_dia["alertas"]:
+            logger.info(
+                "Atividade: %s link(s) lido(s), %s alerta(s)",
+                atividade_dia["lidos"],
+                atividade_dia["alertas"],
+            )
+    except Exception:
+        logger.exception("Falha na rotina de atividade em fóruns")
     try:
         avisos.processar_resumos()
         avisos.enviar_pendentes()

@@ -23,7 +23,13 @@ logger = logging.getLogger(__name__)
 
 CAMINHO_SEED = Path(__file__).with_name("dominios_seed.yaml")
 
-TIPOS = ("hospedagem_arquivos", "indice_albuns", "agregador_vazamento", "outro")
+TIPOS = (
+    "hospedagem_arquivos",
+    "indice_albuns",
+    "agregador_vazamento",
+    "forum",
+    "outro",
+)
 # `observado` = apareceu em buscas, mas ainda sem sinais suficientes para
 # virar sugestao. `aprovado` e a unica decisao que muda a pontuacao.
 STATUS = ("observado", "sugerido", "aprovado", "rejeitado")
@@ -162,11 +168,19 @@ def carregar_seed() -> tuple[list[dict], list[str]]:
             continue
         tipo = (entrada.get("tipo") or "outro").strip().lower()
         status = (entrada.get("status") or "sugerido").strip().lower()
+        uso_misto = bool(entrada.get("uso_misto"))
+        if uso_misto and status == "aprovado":
+            # Uso misto nunca e aprovado automaticamente pelo seed (card K2).
+            status = "sugerido"
         itens.append(
             {
                 "dominio": dominio,
                 "tipo": tipo if tipo in TIPOS else "outro",
                 "status": status if status in STATUS else "sugerido",
+                "uso_misto": uso_misto,
+                "foco": bool(entrada.get("foco")),
+                "prioridade": int(entrada.get("prioridade") or 0),
+                "observacao": (entrada.get("observacao") or "").strip()[:500],
             }
         )
     ignorados = [
@@ -188,13 +202,13 @@ def dominios_ignorados() -> set[str]:
     return {normalizar_dominio(item) for item in todos if normalizar_dominio(item)}
 
 
-def garantir_seed() -> None:
+def garantir_seed() -> dict:
     """Aplica o seed e a lista de ignorados no banco (idempotente)."""
     from app import db
 
     itens, do_arquivo = carregar_seed()
     ignorados = [*IGNORADOS_PADRAO, *do_arquivo, *_lista_env("DOMINIOS_IGNORADOS")]
-    db.semear_dominios(itens, ignorados)
+    return db.semear_dominios(itens, ignorados)
 
 
 def _contem(texto: str, nome: str) -> bool:

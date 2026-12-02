@@ -318,6 +318,8 @@ def avaliar(
     dominios_aprovados=None,
     tipos_aprovados=None,
     origem_imagem: bool = False,
+    tipo_fonte: str = "",
+    uso_misto: bool = False,
 ) -> dict:
     """Nota 0-100, motivos e classificacao de um candidato.
 
@@ -436,9 +438,21 @@ def avaliar(
         nota += 35
         motivos.append("apareceu na busca pela imagem das suas fotos")
 
-    if dominio_vazamento:
-        nota += 40
-        motivos.append(f"domínio de vazamento conhecido ({dominio_vazamento})")
+    if dominio_vazamento and tipo_fonte == "rede_social":
+        # Rede social nunca recebe o peso de "dominio de vazamento" (card #33).
+        motivos.append(
+            f"domínio de vazamento conhecido ({dominio_vazamento}) — sem peso em rede social"
+        )
+    elif dominio_vazamento:
+        # Uso misto conta menos no nivel do dominio: o sinal vem do caminho e
+        # do nome (card K1).
+        nota += 15 if uso_misto else 40
+        if uso_misto:
+            motivos.append(
+                f"domínio de uso misto ({dominio_vazamento}): peso menor no domínio"
+            )
+        else:
+            motivos.append(f"domínio de vazamento conhecido ({dominio_vazamento})")
 
     encontradas = [palavra for palavra in PALAVRAS_SUSPEITAS if palavra in texto]
     if encontradas:

@@ -507,8 +507,11 @@ registrado.
   continua.
 
 Fora da fase: cobrança, texto jurídico, envio automático, assinatura eletrônica
-integrada e comparação de imagem. O app continua sem abrir o site infrator,
-sem baixar mídia e sem mandar nada sozinho.
+integrada e comparação de imagem. O coletor (K0) lê apenas o texto público das
+páginas — títulos, contagens e datas —, não baixa fotos nem vídeos, não entra em
+áreas fechadas e não guarda o conteúdo; o acesso é ligado pelo operador e
+respeita o robots.txt. **Texto provisório: revisar com advogado antes de
+publicar.**
 
 ### Domínios suspeitos (revisão humana)
 

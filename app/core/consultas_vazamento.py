@@ -133,6 +133,22 @@ def _site_ativo(site_ativo) -> bool:
     }
 
 
+MAXIMO_FOCOS = 5
+
+
+def _focos_limpos(focos) -> list[str]:
+    """Dominios de foco do operador, sem repetir e com teto de cota."""
+    limpos = []
+    for item in focos or ():
+        dominio = (
+            item.get("dominio") if isinstance(item, dict) else str(item or "")
+        )
+        dominio = (dominio or "").strip().lower().removeprefix("www.")
+        if dominio and dominio not in limpos:
+            limpos.append(dominio)
+    return limpos[:MAXIMO_FOCOS]
+
+
 def gerar_consultas_priorizadas(
     arrobas,
     termos,
@@ -143,12 +159,14 @@ def gerar_consultas_priorizadas(
     hosts=None,
     site_ativo=None,
     modelos=None,
+    focos=None,
 ) -> list[dict]:
     """Consultas em modelos, na ordem de prioridade M1, M2, M3, M4, M5.
 
     Cada item traz `modelo`, `consulta` e `parametros` (o que a consulta usou),
     para o log registrar qual modelo achou cada candidato.
 
+    F   {nome_base} site:{dominio de foco} (do operador, entra primeiro)
     M1  todos os arrobas conhecidos com OR + termo de vazamento
     M2  {nome_base} videos {host} para hospedagem/indice aprovados
     M3  {nome_base} {fotos|videos|album|solo} (desligado por padrao)
@@ -198,6 +216,23 @@ def gerar_consultas_priorizadas(
                 "M1",
                 f"{grupo} {termo}",
                 {"arrobas": list(arrobas), "termo": termo},
+            )
+
+    # F: dominios de foco do operador entram em toda execucao com prioridade,
+    # logo depois da consulta de identidade (M1) e antes de M2/M3/M5 (card K1).
+    # O teto evita consumir a cota inteira so com eles.
+    dominios_foco = _focos_limpos(focos)
+    if base:
+        for dominio in dominios_foco:
+            adicionar(
+                "F",
+                f"{base} site:{dominio}",
+                {
+                    "nome_base": base,
+                    "site": dominio,
+                    "foco": True,
+                    "guarda": "foco",
+                },
             )
 
     # M2: o titulo do album costuma usar o nome-base, e o indice do host e
