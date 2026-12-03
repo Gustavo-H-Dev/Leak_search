@@ -758,3 +758,19 @@
     }
   
 }
+
+/* Bolinha com as iniciais no lugar da foto: o modal de confirmação nunca
+   fica sem nada onde deveria aparecer o avatar (ex.: Privacy). */
+.ds-perfil-confirmacao__iniciais {
+  display: grid;
+  place-items: center;
+  width: 4.5rem;
+  height: 4.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 1.1rem;
+  font-weight: 700;
+  letter-spacing: .02em;
+}

@@ -55,7 +55,7 @@ TEXTOS = {
         "ou confira o @."
     ),
     "manual": (
-        "{plataforma} não oferece consulta pública automática. "
+        "{plataforma} não permite conferir o perfil automaticamente. "
         "Confira o @ e o link antes de confirmar."
     ),
     "limite": (
@@ -387,45 +387,94 @@ def _arroba_da_pagina(plataforma: str, link: str) -> str:
         return ""
 
 
+def _autor_do_post(plataforma: str, link: str) -> str:
+    """@ dono de um post da conta (x.com/<arroba>/status/123).
+
+    Usado só quando nenhuma página de perfil apareceu: o post prova que a
+    conta existe, mas não substitui a página do perfil na confirmação.
+    """
+    modelo = str(plataformas_perfil.obter(plataforma).get("modelo") or "")
+    prefixo = [
+        trecho
+        for trecho in urlsplit(modelo.replace("{}", "arroba")).path.split("/")
+        if trecho
+    ][:-1]
+    caminho = [
+        trecho for trecho in unquote(urlsplit(link or "").path).split("/") if trecho
+    ]
+    if len(caminho) < len(prefixo) + 2:
+        return ""
+    if [trecho.lower() for trecho in caminho[: len(prefixo)]] != prefixo:
+        return ""
+    try:
+        return plataformas_perfil.validar_arroba(plataforma, caminho[len(prefixo)])
+    except ValueError:
+        return ""
+
+
+def _dominio_da_plataforma(dados_plataforma: dict, link: str) -> bool:
+    host = (urlsplit(link or "").hostname or "").lower().removeprefix("www.")
+    if not host:
+        return False
+    return any(
+        host == dominio or host.endswith(f".{dominio}")
+        for dominio in dados_plataforma["dominios"]
+    )
+
+
 def _serpapi_site(plataforma: str, arroba: str, link: str) -> dict:
     """Busca o perfil no Google e usa título, trecho, link e miniatura."""
     dados_plataforma = plataformas_perfil.obter(plataforma)
-    dominio = dados_plataforma["dominios"][0]
+    dominios = dados_plataforma["dominios"]
     try:
         resposta = serpapi.pesquisar(
-            "google", q=f"site:{dominio} {arroba}", num="5", hl="pt-br"
+            "google", q=f"site:{dominios[0]} {arroba}", num="5", hl="pt-br"
         )
     except serpapi.SemResultados as erro:
         raise PerfilNaoEncontrado(str(erro)) from erro
     except serpapi.ErroSerpApi as erro:
         raise ConsultaIndisponivel(str(erro)) from erro
 
+    resultados = [
+        item
+        for item in serpapi.normalizar_resultados(resposta, "google")
+        if _dominio_da_plataforma(dados_plataforma, item.get("link") or "")
+    ]
+
     candidatos = []
     vistos = set()
-    for item in serpapi.normalizar_resultados(resposta, "google"):
-        partes = urlsplit(item.get("link") or "")
-        if not partes.netloc.endswith(dominio):
-            continue
-        # Só a página do perfil conta: os posts da conta aparecem muito na
-        # busca e viravam "mais de uma conta parecida" na confirmação.
+    for item in resultados:
+        # Primeiro só a página do perfil: os posts aparecem muito na busca e
+        # viravam "mais de uma conta parecida" na confirmação.
         dono = _arroba_da_pagina(plataforma, item.get("link") or "")
         if not dono or arroba.lower() not in dono or dono in vistos:
             continue
         vistos.add(dono)
-        candidatos.append(item)
+        candidatos.append((item, dono))
+
+    if not candidatos:
+        # A página do perfil não apareceu no resultado, mas um post da conta
+        # apareceu: a conta existe (era o caso de @morph1ne no X). O link
+        # mostrado continua sendo o do perfil.
+        for item in resultados:
+            dono = _autor_do_post(plataforma, item.get("link") or "")
+            if dono != arroba.lower() or dono in vistos:
+                continue
+            vistos.add(dono)
+            candidatos.append((item, dono))
 
     if not candidatos:
         raise PerfilNaoEncontrado("nenhum resultado do perfil")
     if len(candidatos) > 1:
         itens = []
-        for item in candidatos[:5]:
-            item_link = item.get("link") or link
+        for item, dono in candidatos[:5]:
             itens.append(
                 {
                     "nome": _limpo(item.get("titulo")),
                     "bio": _limpo(item.get("resumo")),
-                    "link": item_link,
-                    "arroba": _arroba_da_pagina(plataforma, item_link) or arroba,
+                    "link": plataformas_perfil.url_do_perfil(plataforma, dono)
+                    or (item.get("link") or link),
+                    "arroba": dono,
                 }
             )
         return {
@@ -433,11 +482,13 @@ def _serpapi_site(plataforma: str, arroba: str, link: str) -> dict:
             "fonte": "Google (SerpApi)",
             "candidatos": itens,
         }
-    item = candidatos[0]
+    item, dono = candidatos[0]
     return {
         "nome": _limpo(item.get("titulo")),
         "bio": _limpo(item.get("resumo")),
-        "link": item.get("link") or link,
+        "foto_remota": str(item.get("miniatura") or ""),
+        "link": plataformas_perfil.url_do_perfil(plataforma, dono)
+        or (item.get("link") or link),
         "estado": "encontrado",
         "fonte": "Google (SerpApi)",
     }

@@ -31,5 +31,14 @@ def test_nome_base_e_a_variante_comum_entre_os_arrobas():
 
 
 def test_digitos_do_meio_do_nome_sao_preservados():
-    assert "morph1ne" in vn.gerar_variantes_nome("morph1ne")
-    assert vn.gerar_variantes_nome("morph1ne") == ["morph1ne"]
+    variantes = vn.gerar_variantes_nome("morph1ne")
+    assert "morph1ne" in variantes
+    # O passo 2 ja vem preenchido com a forma escrita com letras: o mesmo nome
+    # aparece como "morphine" nos titulos.
+    assert "morphine" in variantes
+
+
+def test_variante_com_letras_aparece_em_varios_nomes():
+    assert "morphine" in vn.variantes_dos_arrobas(["Morph1ne2.0", "Morph1neee_"])
+    assert "pr1vacy" not in vn.gerar_variantes_nome("privacy")
+    assert "privacy" in vn.gerar_variantes_nome("pr1v4cy")

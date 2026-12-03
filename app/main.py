@@ -1,3 +1,4 @@
+import asyncio
 import csv
 import io
 import json
@@ -1368,7 +1369,8 @@ def excluir_foto_busca(request: Request, foto_id: int):
 # ------------------------------------------------------- perfis monitorados
 
 def _destino_do_formulario(voltar_para: str) -> str:
-    return "/configuracoes/perfis" if voltar_para == "config" else "/onboarding"
+    # O passo a passo e a unica tela de dados; a rota antiga so redireciona.
+    return "/onboarding"
 
 
 def _redirecionar_com(destino: str, passo: int, chave: str, texto: str):
@@ -1376,6 +1378,33 @@ def _redirecionar_com(destino: str, passo: int, chave: str, texto: str):
     return RedirectResponse(
         f"{destino}{separador}passo={passo}&{chave}={quote(texto)}", status_code=303
     )
+
+
+def _resposta_de_perfis(
+    request: Request, destino: str, passo: int, chave: str, texto: str, extra=None
+):
+    """Redireciona no envio normal; devolve JSON para o salvamento sem recarregar."""
+    if "application/json" in (request.headers.get("accept") or "").lower():
+        dados = {"ok": chave == "mensagem", chave: texto}
+        if extra:
+            dados.update(extra)
+        return JSONResponse(dados)
+    return _redirecionar_com(destino, passo, chave, texto)
+
+
+def _perfis_para_json(criadora_id: int) -> list[dict]:
+    return [
+        {
+            "id": perfil["id"],
+            "arroba": perfil["arroba"],
+            "plataforma": perfil["plataforma"],
+            "plataforma_nome": perfis_core.PLATAFORMAS_OFERECIDAS.get(
+                perfil["plataforma"], perfil["plataforma"]
+            ),
+            "status": perfil["status"],
+        }
+        for perfil in db.listar_perfis_monitorados(criadora_id)
+    ]
 
 
 def _contexto_perfis(request: Request, erro: str = "", mensagem: str = "") -> dict:
@@ -1463,14 +1492,19 @@ def minha_conta(
 def configuracoes_perfis(request: Request, erro: str = "", mensagem: str = ""):
     if request.state.user["role"] == "cliente":
         return _ir_para_conta("perfis", erro, mensagem)
-    contexto = _contexto_perfis(request, erro, mensagem)
-    contexto["passo"] = 1
-    return templates.TemplateResponse(request, "perfis_monitorados.html", contexto)
+    # Nao existe mais uma tela de "meus dados" separada: o passo a passo e a
+    # unica tela onde a criadora (e o admin) editam perfis e variacoes.
+    destino = "/onboarding?passo=1"
+    if erro:
+        destino += "&erro=" + quote(erro)
+    if mensagem:
+        destino += "&mensagem=" + quote(mensagem)
+    return RedirectResponse(destino, status_code=303)
 
 
 def _voltar_para_perfis(chave: str, texto: str):
     return RedirectResponse(
-        f"/configuracoes/perfis?{chave}={quote(texto)}", status_code=303
+        f"/conta?secao=perfis&{chave}={quote(texto)}", status_code=303
     )
 
 
@@ -1639,7 +1673,7 @@ def salvar_perfis_monitorados(
                     ip=seguranca.ip_do_cliente(request),
                 )
         except ValueError as falha:
-            return _redirecionar_com(destino, 1, "erro", str(falha))
+            return _resposta_de_perfis(request, destino, 1, "erro", str(falha))
     # Confirmação da prévia ("Essa é a sua conta?"): guarda o tipo e o resumo.
     for (plataforma_confirmada, arroba_confirmada), como in confirmacoes.items():
         perfil = next(
@@ -1664,8 +1698,8 @@ def salvar_perfis_monitorados(
         )
     nome = " ".join((nome_publico or "").split())
     if len(nome) > 80:
-        return _redirecionar_com(
-            destino, 1, "erro", "Use um nome com até 80 caracteres."
+        return _resposta_de_perfis(
+            request, destino, 1, "erro", "Use um nome com até 80 caracteres."
         )
     if nome:
         usuario = db.obter_usuario_por_id(criadora_id)
@@ -1682,26 +1716,39 @@ def salvar_perfis_monitorados(
             perfis_core.salvar_pagina(criadora_id, pagina_url, origem="onboarding")
             pagina_salva = True
         except ValueError as falha:
-            return _redirecionar_com(destino, 1, "erro", str(falha))
+            return _resposta_de_perfis(request, destino, 1, "erro", str(falha))
     if not adicionados and not nome and not pagina_salva:
-        return _redirecionar_com(
-            destino, 1, "mensagem", "Nenhum perfil novo para salvar."
+        return _resposta_de_perfis(
+            request, destino, 1, "mensagem", "Nenhum perfil novo para salvar."
         )
     _espelhar_instagram_no_perfil_de_busca(criadora_id, instagram_salvo)
     texto_salvo = f"{adicionados} perfil(is) salvo(s)."
     if pagina_salva:
         texto_salvo += " Página adicionada."
-    if destino == "/onboarding" and (avancar or "").strip().lower() in {
-        "sim",
-        "1",
-        "on",
-    }:
+    seguinte = (avancar or "").strip().lower() in {"sim", "1", "on"}
+    if seguinte:
         perfis_core.salvar_passo(criadora_id, 2)
-        return _redirecionar_com(destino, 2, "mensagem", texto_salvo)
+        return _resposta_de_perfis(
+            request,
+            destino,
+            2,
+            "mensagem",
+            texto_salvo,
+            {
+                "perfis": _perfis_para_json(criadora_id),
+                "proximo": "/onboarding?passo=2&mensagem=" + quote(texto_salvo),
+            },
+        )
     # Sem "continuar", a criadora fica no passo 1 e pode cadastrar mais contas.
-    if destino == "/onboarding":
-        perfis_core.salvar_passo(criadora_id, 1)
-    return _redirecionar_com(destino, 1, "mensagem", texto_salvo)
+    perfis_core.salvar_passo(criadora_id, 1)
+    return _resposta_de_perfis(
+        request,
+        destino,
+        1,
+        "mensagem",
+        texto_salvo,
+        {"perfis": _perfis_para_json(criadora_id)},
+    )
 
 
 @app.post("/onboarding/perfis/verificar")
@@ -1733,6 +1780,66 @@ async def verificar_perfil_monitorado(
     except perfil_publico.PerfilNaoEncontrado as erro:
         return JSONResponse({"ok": False, "erro": str(erro)}, status_code=404)
     return JSONResponse({"ok": True, "perfil": perfil})
+
+
+@app.post("/onboarding/perfis/descobrir")
+async def descobrir_perfis_do_mesmo_arroba(
+    request: Request,
+    plataforma: str = Form(""),
+    arroba: str = Form(""),
+    csrf_token: str = Form(""),
+):
+    """Procura o mesmo @ nas outras plataformas oferecidas no cadastro.
+
+    A maioria das criadoras usa o mesmo nome em tudo; encontrar as outras
+    contas a partir do primeiro @ evita cadastrar uma por uma no escuro.
+    """
+    esperado = request.session.get("csrf_token", "")
+    if not isinstance(csrf_token, str) or not secrets.compare_digest(csrf_token, esperado):
+        return JSONResponse(
+            {"ok": False, "erro": "Token CSRF inválido."}, status_code=403
+        )
+    criadora_id = request.state.user["id"]
+    base = (plataforma or "instagram").strip().lower()
+    if base not in perfis_core.PLATAFORMAS_OFERECIDAS:
+        base = "instagram"
+    try:
+        limpo = perfis_core.validar_arroba(base, arroba)
+    except ValueError as erro:
+        return JSONResponse({"ok": False, "erro": str(erro)}, status_code=400)
+
+    existentes = {
+        (perfil["plataforma"], perfil["arroba"])
+        for perfil in db.listar_perfis_monitorados(criadora_id)
+    }
+    alvos = [
+        chave
+        for chave in perfis_core.PLATAFORMAS_OFERECIDAS
+        if chave != base and (chave, limpo) not in existentes
+    ]
+
+    async def procurar(chave: str):
+        try:
+            dados = await run_in_threadpool(
+                perfil_publico.consultar, chave, limpo, criadora_id=criadora_id
+            )
+        except Exception:
+            return None
+        if dados.get("estado") != "encontrado":
+            return None
+        return {
+            "plataforma": chave,
+            "plataforma_nome": perfis_core.PLATAFORMAS_OFERECIDAS[chave],
+            "arroba": dados.get("arroba") or limpo,
+            "nome": dados.get("nome") or "",
+            "foto": dados.get("foto") or "",
+            "link": dados.get("link") or "",
+        }
+
+    encontrados = [
+        item for item in await asyncio.gather(*(procurar(chave) for chave in alvos)) if item
+    ]
+    return JSONResponse({"ok": True, "encontrados": encontrados})
 
 
 @app.get("/perfil-foto/{plataforma}/{arroba}")

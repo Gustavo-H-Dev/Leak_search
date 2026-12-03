@@ -333,3 +333,54 @@ def test_plataforma_desconhecida_falha_com_mensagem(banco):
 def test_link_perigoso_e_recusado(banco):
     with pytest.raises(ValueError, match="@ ou o link"):
         perfil_publico.consultar("", url="javascript:alert(1)")
+
+
+def test_perfil_do_x_encontrado_pelo_post_quando_a_pagina_nao_aparece(banco, sem_chaves):
+    """@morph1ne existe, mas o Google só devolveu posts: a conta é encontrada."""
+    resposta = {
+        "organic_results": [
+            {
+                "title": 'Morph1ne on X: "oi"',
+                "link": "https://x.com/morph1ne/status/1800000000000000001",
+                "snippet": "post",
+            },
+            {
+                "title": 'Morph1ne on X: "tchau"',
+                "link": "https://twitter.com/morph1ne/status/1800000000000000002",
+                "snippet": "post",
+            },
+        ]
+    }
+    with patch.object(serpapi, "pesquisar", return_value=resposta):
+        perfil = perfil_publico.consultar("x", "morph1ne")
+
+    assert perfil["estado"] == "encontrado"
+    assert perfil["consulta"] is True
+    # O link mostrado é o do perfil, nunca o do post.
+    assert perfil["link"] == "https://x.com/morph1ne"
+
+
+def test_privacy_usa_a_miniatura_do_resultado_como_avatar(banco, monkeypatch):
+    monkeypatch.setattr(coletor, "ativo", lambda: True)
+    monkeypatch.delenv("SERPAPI_API_KEY", raising=False)
+    monkeypatch.setenv("SERPAPI_API_KEY", "chave-teste")
+    def sem_leitura(link):
+        raise perfil_publico.ConsultaIndisponivel("sem leitura")
+
+    monkeypatch.setattr(perfil_publico.coletor, "ler_pagina", sem_leitura)
+    resposta = {
+        "organic_results": [
+            {
+                "title": "Marianax (@marianax) | Privacy",
+                "link": "https://privacy.com.br/checkout/marianax",
+                "snippet": "conteúdo",
+                "thumbnail": "https://img.exemplo/foto.jpg",
+            }
+        ]
+    }
+    with patch.object(serpapi, "pesquisar", return_value=resposta):
+        perfil = perfil_publico.consultar("privacy", "marianax")
+
+    assert perfil["estado"] == "encontrado"
+    assert perfil["link"] == "https://privacy.com.br/checkout/marianax"
+    assert perfil["foto"] == "/perfil-foto/privacy/marianax"

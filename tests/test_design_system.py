@@ -136,7 +136,7 @@ def test_barra_inferior_segue_o_fluxo_do_onboarding(ambiente):
     assert 'data-nav="inferior"' in pagina.text
     barra = _barra_inferior(pagina.text)
     destinos = [
-        'href="/configuracoes/perfis"',
+        'href="/onboarding"',
         'href="/revisao"',
         'href="/remocao"',
         'href="/perfil-busca"',

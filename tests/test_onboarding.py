@@ -369,7 +369,8 @@ def test_configuracoes_perfis_mostra_e_remove(criadora):
         follow_redirects=False,
     )
     assert resposta.status_code == 303
-    assert resposta.headers["location"].startswith("/configuracoes/perfis")
+    # A rota antiga de "meus dados" nao existe mais: tudo fica no passo a passo.
+    assert resposta.headers["location"].startswith("/onboarding")
     assert db.listar_perfis_monitorados(criadora.id) == []
 
 
@@ -898,3 +899,72 @@ def test_confirmacao_do_perfil_grava_tipo_e_data(criadora):
     assert perfil["confirmado_como"] == "sem_previa"
     assert perfil["confirmado_pela_criadora_em"]
     assert perfil["proximo_lembrete_em"]
+
+
+def test_salvar_perfil_devolve_json_para_a_tela_nao_recarregar(criadora):
+    token = _csrf(criadora.cliente.get("/onboarding").text)
+    resposta = criadora.cliente.post(
+        "/onboarding/perfis",
+        data={"csrf_token": token, "plataforma": "instagram", "arroba": "@marianax"},
+        headers={"Accept": "application/json"},
+    )
+
+    assert resposta.status_code == 200
+    dados = resposta.json()
+    assert dados["ok"] is True
+    assert dados["mensagem"] == "1 perfil(is) salvo(s)."
+    assert [perfil["arroba"] for perfil in dados["perfis"]] == ["marianax"]
+    assert "proximo" not in dados
+
+
+def test_descobrir_encontra_o_mesmo_arroba_nas_outras_plataformas(criadora):
+    token = _csrf(criadora.cliente.get("/onboarding").text)
+    achado = {
+        "plataforma": "tiktok",
+        "plataforma_nome": "TikTok",
+        "arroba": "marianax",
+        "nome": "Mari",
+        "foto": "",
+        "link": "https://tiktok.com/@marianax",
+        "estado": "encontrado",
+        "consulta": True,
+    }
+    with patch("app.main.perfil_publico.consultar", return_value=achado):
+        resposta = criadora.cliente.post(
+            "/onboarding/perfis/descobrir",
+            data={"csrf_token": token, "plataforma": "instagram", "arroba": "@Marianax"},
+        )
+
+    assert resposta.status_code == 200
+    dados = resposta.json()
+    assert dados["ok"] is True
+    # Procura nas outras plataformas oferecidas, nunca na que já foi informada.
+    assert {item["plataforma"] for item in dados["encontrados"]} == {
+        "privacy",
+        "x",
+        "fatalfans",
+        "tiktok",
+    }
+
+
+def test_descobrir_nao_repete_plataforma_ja_salva(criadora):
+    perfis_monitorados.salvar_perfil(criadora.id, "tiktok", "marianax")
+    token = _csrf(criadora.cliente.get("/onboarding").text)
+    achado = {
+        "plataforma": "tiktok",
+        "plataforma_nome": "TikTok",
+        "arroba": "marianax",
+        "nome": "Mari",
+        "foto": "",
+        "link": "https://tiktok.com/@marianax",
+        "estado": "encontrado",
+        "consulta": True,
+    }
+    with patch("app.main.perfil_publico.consultar", return_value=achado):
+        resposta = criadora.cliente.post(
+            "/onboarding/perfis/descobrir",
+            data={"csrf_token": token, "plataforma": "instagram", "arroba": "marianax"},
+        )
+
+    assert resposta.status_code == 200
+    assert "tiktok" not in {item["plataforma"] for item in resposta.json()["encontrados"]}

@@ -35,10 +35,15 @@
       </label>
       {% endfor %}
     </fieldset>
-    {% elif sugestoes %}
+    {% endif %}
+
+    {# As formas do nome já vêm geradas e marcadas: com letras e com números,
+       como "morph1ne" e "morphine". Sem nenhuma salva é o único bloco; com
+       cadastradas, aparece como sugestões novas. #}
+    {% if sugestoes %}
     <fieldset class="grid gap-2">
-      <legend class="ds-rotulo">Sugestões geradas a partir dos seus @s</legend>
-      <p class="ds-dica">Desmarque o que não deve ser procurado. Você pode adicionar outras abaixo.</p>
+      <legend class="ds-rotulo">{% if estado.variantes %}Sugestões novas{% else %}Sugestões geradas a partir dos seus @s{% endif %}</legend>
+      <p class="ds-dica">Já vêm prontas e marcadas. Desmarque o que não deve ser procurado; você pode adicionar outras abaixo.</p>
       {% for sugestao in sugestoes %}
       <label class="flex items-center justify-between gap-3 rounded-xl border border-borda bg-fundo px-3 py-2.5">
         <span class="text-sm text-texto">{{ sugestao }}</span>
@@ -46,7 +51,7 @@
       </label>
       {% endfor %}
     </fieldset>
-    {% else %}
+    {% elif not estado.variantes %}
     {{ estado_vazio("Nenhuma variação automática", "Seu @ é curto demais para gerar variações (o mínimo é 5 caracteres). Você pode adicionar as formas que usa abaixo.") }}
     {% endif %}
 

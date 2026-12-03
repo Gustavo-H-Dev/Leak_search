@@ -15,8 +15,7 @@
     {% if estado.perfis %}{{ badge(estado.perfis|length ~ " cadastrado(s)", "info") }}{% endif %}
   </header>
 
-  {% if estado.perfis %}
-  <ul class="ds-lista">
+  <ul class="ds-lista" data-perfis-lista{% if not estado.perfis %} hidden{% endif %}>
     {% for perfil in estado.perfis %}
     <li class="ds-lista__item">
       <div>
@@ -43,13 +42,36 @@
     </li>
     {% endfor %}
   </ul>
-  {% elif passo == 1 %}
-  {{ estado_vazio("Nenhum perfil ainda", "Sem pelo menos um arroba não há o que monitorar. Comece pelo Instagram.") }}
+  {% if passo == 1 and not estado.perfis %}
+  <div data-perfis-vazio>
+    {{ estado_vazio("Nenhum perfil ainda", "Sem pelo menos um arroba não há o que monitorar. Comece pelo Instagram.") }}
+  </div>
   {% endif %}
+  <template id="modelo-perfil-salvo">
+    <li class="ds-lista__item">
+      <div>
+        <p class="ds-lista__titulo" data-perfil-arroba></p>
+        <p class="ds-lista__texto" data-perfil-plataforma></p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <form method="post" action="" data-perfil-pausar>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="voltar_para" value="{{ voltar }}">
+          <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno" data-perfil-pausar-texto>Pausar</button>
+        </form>
+        <form method="post" action="" data-perfil-remover>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="voltar_para" value="{{ voltar }}">
+          <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">Remover</button>
+        </form>
+      </div>
+    </li>
+  </template>
 
   <form method="post" action="/onboarding/perfis" class="ds-form mt-4" data-perfis-form>
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="voltar_para" value="{{ voltar }}">
+    <p class="ds-alerta" data-perfis-retorno role="status" aria-live="polite" hidden></p>
     <div class="grid gap-3" data-perfis-linhas>
       <div class="grid items-end gap-2 sm:grid-cols-[10rem_1fr]" data-perfil-linha>
         <div class="ds-campo">
@@ -98,6 +120,7 @@
       <h2 class="ds-modal__titulo" id="modal-confirmar-titulo">Essa é a sua conta?</h2>
       <div class="ds-perfil-confirmacao">
         <img class="ds-perfil-confirmacao__foto" data-confirmar-foto alt="Foto do perfil" hidden>
+        <span class="ds-perfil-confirmacao__iniciais" data-confirmar-iniciais aria-hidden="true" hidden></span>
         <p class="ds-perfil-confirmacao__nome" data-confirmar-nome hidden></p>
         <a class="ds-perfil-confirmacao__link" data-confirmar-link href="#" target="_blank" rel="noopener">
           <span data-confirmar-arroba></span>
@@ -107,12 +130,13 @@
       </div>
       <p class="ds-alerta mt-3" data-confirmar-aviso hidden></p>
       <div class="mt-3 grid gap-1" data-confirmar-candidatos hidden></div>
-      <p class="ds-card__texto">
+      <p class="ds-card__texto" data-confirmar-explicacao>
         Confira a foto, o @ e o link. Só depois de confirmar o perfil entra no monitoramento.
       </p>
       <div class="ds-modal__acoes">
         <button type="button" class="ds-btn ds-btn--fantasma ds-btn--pequeno" data-confirmar-nao-encontrei>Não encontrei</button>
         <button type="button" class="ds-btn ds-btn--secundario" data-confirmar-nao>Não, corrigir</button>
+        <button type="button" class="ds-btn ds-btn--primario" data-confirmar-salvar-sem hidden>Salvar mesmo assim</button>
         <button type="button" class="ds-btn ds-btn--primario" data-confirmar-sim>Sim, é minha conta</button>
       </div>
     </div>

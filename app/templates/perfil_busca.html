@@ -4,19 +4,23 @@
 <section class="search-page">
   <span class="eyebrow">MEU PERFIL</span>
   <h1>Perfil de busca</h1>
-  <p>Esses dados são usados para pesquisar sua presença pública na internet. O @ é obrigatório e validado no Instagram ao salvar: assim a busca usa a grafia certa. Fotos salvas ficam privadas e só podem ser acessadas por você e administradores.</p>
+  <p>O nome público e o @ ficam no passo a passo, junto com as contas monitoradas: um lugar só para os seus dados. Aqui ficam a senha e o encerramento da conta.</p>
   {% if erro %}<p class="erro" role="alert">{{ erro }}</p>{% endif %}
   {% if mensagem %}<p class="sucesso">{{ mensagem }}</p>{% endif %}
 
-  <form class="search-form profile-search-form" method="post" action="/perfil-busca">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <label class="field-label" for="public-name">Nome de usuário público</label>
-    <input id="public-name" name="nome_publico" maxlength="80" value="{{ usuario.public_name or '' }}" placeholder="Deixe em branco para usar o nome do Instagram">
-    <label class="field-label" for="public-handle">Arroba do Instagram</label>
-    <input id="public-handle" name="arroba" maxlength="31" value="{{ '@' ~ usuario.public_handle if usuario.public_handle else '' }}" placeholder="@user875s" required>
-    <p class="account-usage-note">Ao salvar, o perfil é conferido no Instagram. Se o @ não existir, nada é gravado.</p>
-    <button type="submit">Salvar perfil</button>
-  </form>
+  <section class="profile-section">
+    <h2>Seu nome e seu @</h2>
+    <p>
+      {% if usuario.public_name or usuario.public_handle %}
+      Hoje a busca usa <strong>{{ usuario.public_name or "sem nome público" }}</strong>
+      {% if usuario.public_handle %}(@{{ usuario.public_handle }}){% endif %}.
+      {% else %}
+      Ainda falta o seu nome público e o seu @.
+      {% endif %}
+      Para corrigir, abra o passo a passo.
+    </p>
+    <a class="button" href="/onboarding">Abrir o passo a passo</a>
+  </section>
 
   <section class="profile-section">
     <h2>Alterar senha</h2>
@@ -34,14 +38,14 @@
   </section>
 
   <section class="profile-section">
-    <h2>Minha conta e meus dados</h2>
-    <p>Veja o que será apagado e exclua a conta e os dados, com confirmação por senha.</p>
+    <h2>Minha conta</h2>
+    <p>Veja o que será apagado e exclua a conta e o que está guardado, com confirmação por senha.</p>
     <a class="button button-secondary" href="/configuracoes/conta">Excluir minha conta e dados</a>
   </section>
 
   <section class="profile-section">
     <h2>Perfis monitorados</h2>
-    <p>O que a busca procura (arrobas e variações do nome) fica em Minha conta &gt; Perfis.</p>
+    <p>O que a busca procura (arrobas e variações do nome) fica no passo a passo.</p>
     {% if perfis %}
     <ul class="profile-site-list">
       {% for perfil in perfis %}
@@ -68,8 +72,7 @@
     </p>
     {% endif %}
     <p>
-      <a class="button button-secondary" href="/configuracoes/perfis">Editar perfis monitorados</a>
-      <a class="button" href="/onboarding">Abrir o passo a passo</a>
+      <a class="button" href="/onboarding">Editar no passo a passo</a>
     </p>
   </section>
 </section>

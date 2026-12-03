@@ -10,6 +10,17 @@ import re
 MINIMO_CARACTERES = 5
 _FIM_DIGITOS_PONTUACAO = re.compile(r"[0-9._\-]+$")
 _LETRAS_REPETIDAS = re.compile(r"(.)\1{2,}")
+# O mesmo nome aparece com letras e com numeros: "morph1ne" nos arrobas e
+# "morphine" nos titulos. As trocas usam so os numeros que as pessoas digitam
+# no lugar de uma letra parecida.
+_TECLAS_PARA_LETRAS = {
+    "0": "o",
+    "1": "i",
+    "3": "e",
+    "4": "a",
+    "5": "s",
+    "7": "t",
+}
 
 
 def _normalizar(arroba: str) -> str:
@@ -26,13 +37,20 @@ def _sem_repeticao(nome: str) -> str:
     return _LETRAS_REPETIDAS.sub(r"\1", nome)
 
 
+def _com_letras(nome: str) -> str:
+    """Troca os numeros pelas letras parecidas (morph1ne -> morphine)."""
+    return "".join(_TECLAS_PARA_LETRAS.get(caractere, caractere) for caractere in nome)
+
+
 def gerar_variantes_nome(arroba: str, incluir_curtas: bool = False) -> list[str]:
     """Variantes de um arroba, em minusculas e sem "@", sem duplicatas.
 
     Inclui o original, a forma sem "." e "_", a forma sem digitos/pontuacao no
-    fim, a forma com letras repetidas reduzidas e as combinacoes dessas duas
-    ultimas. Variantes com menos de 5 caracteres so entram com
-    `incluir_curtas=True`, pois so funcionam junto de um termo de hospedagem.
+    fim, a forma com letras repetidas reduzidas, a forma com os numeros
+    trocados pelas letras parecidas ("morph1ne" -> "morphine") e as
+    combinacoes dessas duas ultimas. Variantes com menos de 5 caracteres so
+    entram com `incluir_curtas=True`, pois so funcionam junto de um termo de
+    hospedagem.
     """
     base = _normalizar(arroba)
     if not base:
@@ -52,6 +70,9 @@ def gerar_variantes_nome(arroba: str, incluir_curtas: bool = False) -> list[str]
                 _sem_repeticao(nome),
                 _sem_repeticao(_sem_fim(nome)),
                 _sem_fim(_sem_repeticao(nome)),
+                _com_letras(nome),
+                _com_letras(_sem_fim(nome)),
+                _com_letras(_sem_repeticao(nome)),
             )
         )
 
