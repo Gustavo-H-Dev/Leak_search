@@ -1411,6 +1411,7 @@ def _contexto_perfis(request: Request, erro: str = "", mensagem: str = "") -> di
         ),
         "lembrete_dias": db.dias_lembrete_perfis(),
         "operadores": db.operadores_da_criadora(criadora_id),
+        "consentimentos": consentimento_core.situacao(criadora_id),
     }
 
 
@@ -1767,7 +1768,7 @@ def excluir_variante_do_onboarding(
 @app.post("/onboarding/concluir", dependencies=_csrf())
 def concluir_onboarding(request: Request):
     perfis_core.concluir(request.state.user["id"])
-    return RedirectResponse("/onboarding?passo=3", status_code=303)
+    return RedirectResponse("/onboarding?passo=4", status_code=303)
 
 
 def _executar_primeira_busca_provedores(
@@ -1875,6 +1876,82 @@ def _executar_primeira_busca_provedores(
         db.salvar_configuracao(f"primeira_busca_disparada:{user_id}", "1")
 
 
+VERSAO_AUTORIZACAO_ONBOARDING = "2026-12-passo-a-passo"
+PRIMEIRA_BUSCA_CONSULTAS = 6
+
+
+def _garantir_autorizacao_de_monitoramento(
+    request: Request, criadora_id: int
+) -> int | None:
+    """O aceite do passo a passo vale como autorização de monitoramento.
+
+    A busca só lê páginas públicas: nada é enviado a ninguém. Por isso o
+    aceite libera apenas o escopo `monitoramento`. Avisos, denúncias e
+    remoções continuam exigindo o contrato assinado.
+    """
+    situacao = representacao_core.situacao_para_tela(criadora_id)
+    if situacao["ativa"]:
+        return (situacao.get("autorizacao") or {}).get("id")
+    perfis = [
+        perfil["id"]
+        for perfil in db.listar_perfis_monitorados(criadora_id, status="ativo")
+    ]
+    pendentes = [
+        item
+        for item in db.listar_autorizacoes(criadora_id)
+        if item["status"] == "pendente"
+    ]
+    if pendentes:
+        # Reaproveita a pendente: acrescenta o monitoramento sem descartar
+        # os escopos e perfis que ela já tinha escolhido.
+        atual = pendentes[0]
+        autorizacao_id = atual["id"]
+        db.atualizar_escopo_autorizacao(
+            autorizacao_id,
+            criadora_id,
+            list(
+                dict.fromkeys(
+                    representacao_core.perceber_escopo(atual) + ["monitoramento"]
+                )
+            ),
+            list(
+                dict.fromkeys(representacao_core.perceber_perfis(atual) + perfis)
+            ),
+            representacao_core.perceber_modos(atual),
+            ator=dict(request.state.user),
+        )
+    else:
+        autorizacao_id = db.criar_autorizacao(
+            criadora_id,
+            ["monitoramento"],
+            perfis,
+            representacao_core.modos_padrao(),
+            contrato_versao=VERSAO_AUTORIZACAO_ONBOARDING,
+            contrato_referencia="Aceite no passo a passo",
+            criado_por=criadora_id,
+        )
+    db.assinar_autorizacao(
+        autorizacao_id,
+        criadora_id,
+        "aceite_no_passo_a_passo",
+        contrato_versao=VERSAO_AUTORIZACAO_ONBOARDING,
+        contrato_referencia="Aceite no passo a passo",
+        ator=dict(request.state.user),
+    )
+    db.registrar_auditoria(
+        "autorizacao_assinada",
+        actor=request.state.user,
+        alvo_tipo="autorizacao",
+        alvo_id=autorizacao_id,
+        detalhe="Aceite no passo a passo; escopo de monitoramento.",
+        ip=seguranca.ip_do_cliente(request),
+        em_nome_de=criadora_id,
+        autorizacao_id=autorizacao_id,
+        autorizacao_versao=VERSAO_AUTORIZACAO_ONBOARDING,
+    )
+    return autorizacao_id
+
+
 def _disparar_primeira_busca(
     criadora_id: int, tarefas: BackgroundTasks
 ) -> tuple[bool, str]:
@@ -1908,7 +1985,7 @@ def _disparar_primeira_busca(
         arrobas or [alvo["public_handle"]],
         termos,
         sites,
-        1,
+        PRIMEIRA_BUSCA_CONSULTAS,
         nome=alvo["public_name"] or "",
     )
     if not consultas:
@@ -1939,8 +2016,10 @@ def _disparar_primeira_busca(
 
 
 @app.post("/onboarding/comecar", dependencies=_csrf())
-def comecar_onboarding(request: Request, tarefas: BackgroundTasks):
-    """Botão único do Combinado: conclui e roda a busca inicial uma vez."""
+def comecar_onboarding(
+    request: Request, tarefas: BackgroundTasks, ciencia: str = Form("")
+):
+    """Aceite final: autoriza o monitoramento, conclui e roda a busca uma vez."""
     criadora_id = request.state.user["id"]
     if not perfis_core.arrobas_monitoradas(criadora_id):
         return _redirecionar_com(
@@ -1949,10 +2028,18 @@ def comecar_onboarding(request: Request, tarefas: BackgroundTasks):
             "erro",
             "Adicione pelo menos o seu Instagram para começar.",
         )
+    if (ciencia or "").strip().lower() not in {"1", "on", "true", "sim"}:
+        return _redirecionar_com(
+            "/onboarding",
+            4,
+            "erro",
+            "Marque a autorização de monitoramento para começar.",
+        )
     agendamento.garantir_padrao(criadora_id)
+    _garantir_autorizacao_de_monitoramento(request, criadora_id)
     _ok, texto = _disparar_primeira_busca(criadora_id, tarefas)
     perfis_core.concluir(criadora_id)
-    return RedirectResponse("/?mensagem=" + quote(texto), status_code=303)
+    return RedirectResponse("/revisao?mensagem=" + quote(texto), status_code=303)
 
 
 @app.post("/onboarding/paginas", dependencies=_csrf())
@@ -1981,11 +2068,88 @@ def continuar_paginas_do_onboarding(request: Request):
     return RedirectResponse("/onboarding?passo=2", status_code=303)
 
 
+@app.post("/onboarding/imagens", dependencies=_csrf())
+async def salvar_imagens_do_onboarding(
+    request: Request,
+    tarefas: BackgroundTasks,
+    aceite_imagem: str = Form(""),
+    aceite_biometria: str = Form(""),
+    titularidade: str = Form(""),
+    arquivo: UploadFile = File(None),
+):
+    """Consentimentos de imagem e rosto e, se ela quiser, as referências."""
+    criadora_id = request.state.user["id"]
+    ator = dict(request.state.user)
+    ligados = {"1", "on", "true", "sim"}
+    marcados = [
+        tipo
+        for tipo, valor in (
+            ("imagem", aceite_imagem),
+            ("biometria", aceite_biometria),
+        )
+        if (valor or "").strip().lower() in ligados
+    ]
+    if marcados and (titularidade or "").strip().lower() not in ligados:
+        return _redirecionar_com(
+            "/onboarding",
+            3,
+            "erro",
+            "Confirme que as imagens são suas ou de quem autorizou aparecer.",
+        )
+    for tipo in marcados:
+        if consentimento_core.exige_consentimento(criadora_id, tipo):
+            continue
+        try:
+            consentimento_core.registrar(
+                criadora_id,
+                tipo,
+                ator=ator,
+                metodo="propria_criadora",
+                titularidade=True,
+            )
+        except ValueError as erro:
+            return _redirecionar_com("/onboarding", 3, "erro", str(erro))
+    texto = ""
+    if arquivo is not None and getattr(arquivo, "filename", ""):
+        try:
+            texto = await _receber_referencia(
+                criadora_id,
+                arquivo,
+                origem="upload_criadora",
+                ator=ator,
+                em_nome_de=criadora_id,
+                background_tasks=tarefas,
+            )
+        except referencias_core.SemConsentimento as erro:
+            return _redirecionar_com(
+                "/onboarding",
+                3,
+                "erro",
+                f"{erro} Marque o consentimento de imagens acima.",
+            )
+        except referencias_core.ErroMidia as erro:
+            return _redirecionar_com("/onboarding", 3, "erro", str(erro))
+    perfis_core.marcar_imagens_vistas(criadora_id)
+    return _redirecionar_com(
+        "/onboarding",
+        4,
+        "mensagem",
+        texto or "Tudo certo por aqui. Falta só autorizar a busca.",
+    )
+
+
+@app.post("/onboarding/imagens/pular", dependencies=_csrf())
+def pular_imagens_do_onboarding(request: Request):
+    """Ela pode seguir sem comparar imagens: a busca continua pelo texto."""
+    perfis_core.marcar_imagens_vistas(request.state.user["id"])
+    return RedirectResponse("/onboarding?passo=4", status_code=303)
+
+
 @app.post("/onboarding/busca", dependencies=_csrf())
 def primeira_busca_do_onboarding(request: Request, tarefas: BackgroundTasks):
     """Compatibilidade: o botão antigo agora é o mesmo do Começar."""
     ok, texto = _disparar_primeira_busca(request.state.user["id"], tarefas)
-    return _redirecionar_com("/onboarding", 3, "mensagem" if ok else "erro", texto)
+    return _redirecionar_com("/onboarding", 4, "mensagem" if ok else "erro", texto)
 
 
 @app.get(
@@ -2565,6 +2729,9 @@ def revisao(
             "dias_filtro": revisao_core.DIAS_FILTRO,
             "nota_minima": limiar,
             "mensagem": mensagem,
+            "vazamento_status": _formatar_status_vazamento(
+                _status_vazamento(alvo["id"])
+            ),
             "acoes": revisao_core.ACOES,
             "situacoes": db.situacoes_leaks(alvo["id"]),
             "abaixo": db.contar_candidatos_abaixo_do_limiar(alvo["id"], limiar),

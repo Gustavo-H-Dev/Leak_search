@@ -64,10 +64,12 @@ PLATAFORMAS_OFERECIDAS = {
 }
 
 # Perfil e paginas sao a mesma coisa: nao existe um passo separado so para site.
+# O ultimo passo e o aceite que libera o monitoramento e dispara a busca.
 PASSOS = (
     (1, "Seu perfil e suas páginas", "Suas contas e as páginas que são suas"),
     (2, "Como seu nome aparece", "As formas do seu nome nos títulos"),
-    (3, "Combinado", "O que fazemos e o que você faz"),
+    (3, "Suas imagens", "Comparar fotos e rosto, se você quiser"),
+    (4, "Autorizar e buscar", "Confira, autorize e a busca começa"),
 )
 
 
@@ -207,16 +209,22 @@ def estado(criadora_id: int) -> dict:
     paginas_vistas = bool(
         db.obter_configuracao(_chave_estado("onboarding_paginas_vistas", criadora_id))
     )
+    imagens_vistas = bool(
+        db.obter_configuracao(_chave_estado("onboarding_imagens_vistas", criadora_id))
+    )
+    consentimento_imagem = bool(db.consentimento_ativo(criadora_id, "imagem"))
     concluido = bool(registro.get("concluido_em")) or bool(
         db.obter_configuracao(_chave_estado("onboarding_concluido", criadora_id))
     )
 
     # As páginas oficiais fazem parte do passo 1 (perfil e páginas são a
     # mesma coisa); só o perfil e o nome são obrigatórios para concluí-lo.
+    # O passo das imagens é opcional: consentir ou pular conta como visto.
     status = {
         1: bool(perfis) and bool(nome),
         2: bool(variantes) or variantes_vistas,
-        3: concluido,
+        3: consentimento_imagem or imagens_vistas,
+        4: concluido,
     }
     passos = [
         {
@@ -232,7 +240,7 @@ def estado(criadora_id: int) -> dict:
     except (TypeError, ValueError):
         atual = 0
     if atual not in status or status.get(atual):
-        atual = next((numero for numero, pronto in status.items() if not pronto), 3)
+        atual = next((numero for numero, pronto in status.items() if not pronto), 4)
     return {
         "passos": passos,
         "atual": atual,
@@ -250,7 +258,7 @@ def salvar_passo(criadora_id: int, passo: int) -> None:
 
 def concluir(criadora_id: int) -> None:
     db.concluir_onboarding_estado(criadora_id)
-    db.registrar_onboarding_evento(criadora_id, 4, "concluido")
+    db.registrar_onboarding_evento(criadora_id, len(PASSOS) + 1, "concluido")
     db.salvar_configuracao(
         _chave_estado("onboarding_concluido", criadora_id),
         datetime.now(timezone.utc).isoformat(),
@@ -264,6 +272,15 @@ def marcar_variantes_vistas(criadora_id: int) -> None:
     )
     db.salvar_onboarding_estado(criadora_id, passo_atual=3)
     db.registrar_onboarding_evento(criadora_id, 2, "variacoes_vistas")
+
+
+def marcar_imagens_vistas(criadora_id: int) -> None:
+    """O passo das imagens é opcional: consentir ou pular leva ao aceite."""
+    db.salvar_configuracao(
+        _chave_estado("onboarding_imagens_vistas", criadora_id), "1"
+    )
+    db.salvar_onboarding_estado(criadora_id, passo_atual=4)
+    db.registrar_onboarding_evento(criadora_id, 3, "imagens_vistas")
 
 
 def marcar_paginas_vistas(criadora_id: int) -> None:

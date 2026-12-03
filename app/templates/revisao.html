@@ -18,6 +18,75 @@
     </p>
   </header>
 
+  {% if vazamento_status %}
+  {% set resumo_busca = vazamento_status.get("resumo") or {} %}
+  <section class="ds-card" id="status-busca" data-estado="{{ vazamento_status.estado }}" data-alvo="{{ target_user_id }}"
+           aria-labelledby="status-busca-titulo">
+    <h2 class="ds-card__titulo" id="status-busca-titulo">Sua busca</h2>
+    {% if vazamento_status.estado == "rodando" %}
+    <p class="ds-card__texto" role="status" data-status-texto>
+      Buscando agora{% if vazamento_status.etapa %}: {{ vazamento_status.etapa }}{% endif %}…
+    </p>
+    <progress id="status-busca-barra" max="{{ vazamento_status.total or 1 }}" value="{{ vazamento_status.concluidas or 0 }}"{% if not vazamento_status.total %} hidden{% endif %}></progress>
+    <p class="ds-dica">Esta página se atualiza sozinha quando a busca terminar.</p>
+    {% elif vazamento_status.estado == "erro" %}
+    <p class="ds-alerta ds-alerta--erro" role="alert">
+      {{ vazamento_status.erro or "A busca não terminou." }}
+    </p>
+    <p class="ds-dica">Fale com a equipe pelo WhatsApp que a gente tenta de novo.</p>
+    {% else %}
+    <p class="ds-card__texto">
+      A busca terminou com <strong>{{ resumo_busca.get("novos", 0) }} resultado(s) novo(s)</strong>
+      de {{ resumo_busca.get("unicos", 0) }} encontrado(s).
+      {% if resumo_busca.get("oficiais") %}{{ resumo_busca.get("oficiais") }} página(s) sua(s) foram deixadas de fora.{% endif %}
+    </p>
+    <p class="ds-dica">O que ficou abaixo da nota mínima não aparece aqui. Você pode rodar outra busca quando quiser pelo botão da equipe.</p>
+    {% endif %}
+  </section>
+
+  {% if vazamento_status.estado == "rodando" %}
+  <script>
+    (() => {
+      const bloco = document.getElementById("status-busca");
+      if (!bloco) return;
+      const alvo = bloco.dataset.alvo;
+      const texto = bloco.querySelector("[data-status-texto]");
+      const barra = document.getElementById("status-busca-barra");
+      const consultar = async () => {
+        try {
+          const resposta = await fetch(
+            "/busca-vazamentos/status?target_user_id=" + encodeURIComponent(alvo),
+            { headers: { Accept: "application/json" }, cache: "no-store" }
+          );
+          if (!resposta.ok) return;
+          const dados = await resposta.json();
+          if (dados.estado && dados.estado !== "rodando") {
+            window.location.reload();
+            return;
+          }
+          if (texto) {
+            texto.textContent = dados.etapa
+              ? "Buscando agora: " + dados.etapa +
+                (dados.total ? " · " + dados.concluidas + "/" + dados.total : "") +
+                (dados.resultados ? " · " + dados.resultados + " resultado(s)" : "")
+              : "Preparando a busca…";
+          }
+          if (barra && dados.total) {
+            barra.max = dados.total;
+            barra.value = dados.concluidas;
+            barra.hidden = false;
+          }
+        } catch (erro) {
+          /* rede instável: tenta de novo no próximo ciclo */
+        }
+        setTimeout(consultar, 3000);
+      };
+      setTimeout(consultar, 1500);
+    })();
+  </script>
+  {% endif %}
+  {% endif %}
+
   <a class="ds-card flex items-center justify-between gap-3 no-underline" href="/revisao/imagem">
     <span>
       <span class="ds-card__titulo block">Revisar com imagem</span>

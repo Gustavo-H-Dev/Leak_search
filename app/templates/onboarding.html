@@ -198,11 +198,92 @@
       <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/">Continuar depois</a>
     </div>
 
+  {% elif passo == 3 %}
+  {% set cons_imagem = consentimentos.tipos.imagem %}
+  {% set cons_rosto = consentimentos.tipos.biometria %}
+  <section class="ds-card" aria-labelledby="imagens-titulo">
+    <header class="ds-card__cabecalho">
+      <div>
+        <h2 class="ds-card__titulo" id="imagens-titulo">Suas imagens</h2>
+        <p class="ds-card__texto">
+          O texto encontra páginas com o seu nome; a imagem confirma que o que
+          está ali é seu. Este passo é opcional: sem ele a busca continua, só
+          que pelo texto e pelas fotos públicas do seu perfil.
+        </p>
+      </div>
+    </header>
+
+    <form method="post" action="/onboarding/imagens" enctype="multipart/form-data" class="ds-form mt-4">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+      <fieldset class="grid gap-3">
+        <legend class="ds-rotulo">O que você autoriza</legend>
+
+        <label class="flex items-start justify-between gap-3 rounded-xl border border-borda bg-fundo px-3 py-2.5">
+          <span class="min-w-0">
+            <span class="block text-sm font-semibold text-texto">{{ cons_imagem.rotulo }}</span>
+            <span class="block text-xs text-texto-suave">{{ cons_imagem.finalidade }}</span>
+            <span class="block text-xs text-texto-suave">{{ cons_imagem.guardamos }}</span>
+          </span>
+          {% if cons_imagem.ativo %}
+          {{ badge("Ativo", "sucesso") }}
+          {% else %}
+          <input type="checkbox" name="aceite_imagem" value="sim" class="mt-1 h-5 w-5 flex-none accent-primaria">
+          {% endif %}
+        </label>
+
+        <label class="flex items-start justify-between gap-3 rounded-xl border border-borda bg-fundo px-3 py-2.5">
+          <span class="min-w-0">
+            <span class="block text-sm font-semibold text-texto">{{ cons_rosto.rotulo }}</span>
+            <span class="block text-xs text-texto-suave">{{ cons_rosto.finalidade }}</span>
+            <span class="block text-xs text-texto-suave">{{ cons_rosto.guardamos }}</span>
+            <span class="block text-xs text-texto-suave">É um consentimento separado do de imagens.</span>
+          </span>
+          {% if cons_rosto.ativo %}
+          {{ badge("Ativo", "sucesso") }}
+          {% else %}
+          <input type="checkbox" name="aceite_biometria" value="sim" class="mt-1 h-5 w-5 flex-none accent-primaria">
+          {% endif %}
+        </label>
+      </fieldset>
+
+      <label class="flex items-start gap-2 text-sm text-texto">
+        <input type="checkbox" name="titularidade" value="sim" class="mt-0.5 h-5 w-5 flex-none accent-primaria">
+        <span>
+          Confirmo que envio apenas imagens minhas ou de pessoas que autorizaram
+          aparecer.
+        </span>
+      </label>
+
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="onboarding-arquivo">Fotos ou vídeos seus (opcional)</label>
+        <input class="ds-input" id="onboarding-arquivo" type="file" name="arquivo"
+               accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime">
+        <p class="ds-dica">
+          A foto e o vídeo não ficam guardados: só uma impressão digital de cada
+          imagem e de cada quadro é usada na comparação.
+        </p>
+      </div>
+
+      <button type="submit" class="ds-btn ds-btn--primario">Salvar e continuar</button>
+    </form>
+
+    <form method="post" action="/onboarding/imagens/pular" class="mt-2">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">Pular por enquanto</button>
+    </form>
+
+    <div class="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-borda pt-4">
+      <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/onboarding?passo=2">Voltar</a>
+      <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/">Continuar depois</a>
+    </div>
+  </section>
+
   {% else %}
   <section class="ds-card" aria-labelledby="resumo-titulo">
     <header class="ds-card__cabecalho">
       <div>
-        <h2 class="ds-card__titulo" id="resumo-titulo">Combinado</h2>
+        <h2 class="ds-card__titulo" id="resumo-titulo">Autorizar e buscar</h2>
         <p class="ds-card__texto">Confira o que a busca vai procurar antes de começar.</p>
       </div>
     </header>
@@ -227,12 +308,18 @@
           {% if ativas %}{% for variante in ativas %}{{ variante.texto }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}nenhuma{% endif %}
         </dd>
       </div>
-      <div class="flex items-start justify-between gap-3">
+      <div class="flex items-start justify-between gap-3 border-b border-borda pb-3">
         <dt class="text-texto-suave">Suas páginas</dt>
         <dd class="m-0 max-w-[60%] text-right text-texto">
           {% if paginas_oficiais %}
             {% for pagina in paginas_oficiais %}{{ pagina.dominio }}{% if not loop.last %}, {% endif %}{% endfor %}
           {% else %}nenhuma{% endif %}
+        </dd>
+      </div>
+      <div class="flex items-start justify-between gap-3">
+        <dt class="text-texto-suave">Imagens</dt>
+        <dd class="m-0 max-w-[60%] text-right text-texto">
+          {% if consentimentos.tipos.imagem.ativo %}comparação de fotos{% else %}só texto{% endif %}{% if consentimentos.tipos.biometria.ativo %} e rosto{% endif %}
         </dd>
       </div>
     </dl>
@@ -264,12 +351,19 @@
 
     <form method="post" action="/onboarding/comecar" class="mt-5">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <button type="submit" class="ds-btn ds-btn--primario ds-btn--bloco sm:w-auto">Começar</button>
+      <label class="flex items-start gap-2 text-sm text-texto">
+        <input type="checkbox" name="ciencia" value="sim" required class="mt-0.5 h-5 w-5 flex-none accent-primaria">
+        <span>
+          Li o que a equipe faz e autorizo a busca nas páginas públicas. A
+          remoção continua dependendo do contrato assinado.
+        </span>
+      </label>
+      <button type="submit" class="ds-btn ds-btn--primario ds-btn--bloco mt-3 sm:w-auto">Autorizar e buscar</button>
     </form>
 
     <p class="ds-dica mt-3">
-      Uma busca inicial está incluída. Depois, o acompanhamento contínuo é
-      combinado com a equipe.
+      Ao concluir, a busca inicial começa sozinha e o que ela encontrar aparece
+      na Revisão. Depois, o acompanhamento contínuo é combinado com a equipe.
     </p>
     <p class="ds-dica">
       Guardamos só endereços, textos e hashes. As imagens públicas dos

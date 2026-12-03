@@ -1413,3 +1413,18 @@ corrigir a máquina). Toda decisão humana entra na calibração e na visão
 alcança criadoras atribuídas. A tela usa as mesmas classes do design system,
 funciona em 375 px e no desktop, nos temas claro e escuro, com texto
 alternativo na miniatura e alvos de toque de 48 px.
+
+### D117 — Onboarding cobre tudo o que a busca usa e termina com a busca
+
+O passo a passo passou a ter quatro etapas: perfil e páginas, variações do
+nome, imagens e rosto (opcional) e o aceite final. O passo das imagens registra
+os consentimentos de imagem e de rosto — este último separado — e aceita fotos
+ou vídeos de referência; pular também avança.
+
+O aceite do passo 4 cria, quando não existe, e assina a autorização com o
+escopo `monitoramento`: a busca só lê páginas públicas e nada é enviado a
+ninguém. Avisos, denúncias e remoções continuam exigindo o contrato assinado.
+Depois o onboarding é concluído, a busca inicial roda uma vez com até 6
+consultas de texto (M1/M2), e a tela vai para a Revisão, que mostra o andamento
+e se atualiza sozinha até terminar. Quem já tem autorização ativa não é
+alterado.
