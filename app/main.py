@@ -1771,113 +1771,7 @@ def concluir_onboarding(request: Request):
     return RedirectResponse("/onboarding?passo=4", status_code=303)
 
 
-def _executar_primeira_busca_provedores(
-    alvo, provedores, termos, sites, limite, engine, parametros
-):
-    """Roda a busca inicial em todos os provedores ativos, numa execução só.
-
-    A linha de `busca_execucao` é compartilhada para a busca continuar valendo
-    como uma só. A busca gratuita só é consumida quando ao menos um provedor
-    termina sem erro; se todos falharem, a criadora pode tentar de novo.
-    """
-    user_id = alvo["id"]
-    inicio = time.time()
-    rotulo = "+".join(provedores)
-    base = {"iniciado": inicio, "api": engine, "provedor": rotulo}
-    execucao_id = db.criar_busca_execucao(user_id, rotulo, termos)
-    agregado = {
-        "execucao_id": execucao_id,
-        "provedor": rotulo,
-        "provedores": list(provedores),
-        "total_resultados": 0,
-        "unicos": 0,
-        "novos": 0,
-        "atualizados": 0,
-        "descartados": 0,
-        "oficiais": 0,
-        "duplicados": 0,
-        "grupos": 0,
-        "possiveis_reuploads": 0,
-        "dominios_sugeridos": 0,
-        "nota_minima": pontuacao.limiar_revisao(),
-        "erros": [],
-        "por_consulta": [],
-        "arrobas": [],
-        "consultas": [],
-    }
-    falhos = []
-    for provedor in provedores:
-        try:
-            resumo = fluxo_busca.executar(
-                alvo,
-                provedor,
-                termos=termos,
-                sites=sites,
-                limite=limite,
-                engine=engine,
-                parametros=parametros,
-                execucao_id=execucao_id,
-                progresso=_progresso_do_status(user_id, base),
-            )
-        except Exception as erro:
-            logger.exception("Falha na busca inicial (%s)", provedor)
-            falhos.append(provedor)
-            agregado["erros"].append(f"{provedor}: {erro}")
-            continue
-        if resumo.get("erro"):
-            falhos.append(provedor)
-            agregado["erros"].append(f"{provedor}: {resumo['erro']}")
-        for chave in (
-            "total_resultados",
-            "unicos",
-            "novos",
-            "atualizados",
-            "descartados",
-            "oficiais",
-            "duplicados",
-            "grupos",
-            "possiveis_reuploads",
-            "dominios_sugeridos",
-        ):
-            agregado[chave] += int(resumo.get(chave) or 0)
-        agregado["erros"].extend(resumo.get("erros") or [])
-        agregado["por_consulta"].extend(resumo.get("por_consulta") or [])
-        for chave in ("arrobas", "consultas"):
-            for item in resumo.get(chave) or []:
-                if item not in agregado[chave]:
-                    agregado[chave].append(item)
-    estado = "ok" if len(falhos) < len(provedores) else "erro"
-    erro_final = ""
-    if estado == "erro":
-        erro_final = "; ".join(agregado["erros"][:3]) or "A busca falhou."
-    if erro_final:
-        db.atualizar_busca_execucao(
-            execucao_id, status="erro", erro=erro_final, resumo=agregado
-        )
-    else:
-        db.atualizar_busca_execucao(
-            execucao_id, status="concluida", resumo=agregado
-        )
-    _salvar_status_vazamento(
-        user_id,
-        {
-            **agregado,
-            "estado": estado,
-            "iniciado": inicio,
-            "fim": time.time(),
-            "api": engine,
-            "provedor": rotulo,
-            "resumo": agregado,
-            "erro": erro_final,
-            "falhas": falhos,
-        },
-    )
-    if estado == "ok":
-        db.salvar_configuracao(f"primeira_busca_disparada:{user_id}", "1")
-
-
 VERSAO_AUTORIZACAO_ONBOARDING = "2026-12-passo-a-passo"
-PRIMEIRA_BUSCA_CONSULTAS = 6
 
 
 def _garantir_autorizacao_de_monitoramento(
@@ -1955,7 +1849,7 @@ def _garantir_autorizacao_de_monitoramento(
 def _disparar_primeira_busca(
     criadora_id: int, tarefas: BackgroundTasks
 ) -> tuple[bool, str]:
-    """A busca inicial é uma só, incluída no cadastro (plano gratuito)."""
+    """A busca inicial é uma só, incluída no cadastro, e igual às demais."""
     chave = f"primeira_busca_disparada:{criadora_id}"
     if db.obter_configuracao(chave):
         return True, "Sua busca inicial já foi feita."
@@ -1965,54 +1859,11 @@ def _disparar_primeira_busca(
             False,
             "Tudo pronto. Sua busca começa quando a autorização estiver ativa.",
         )
-    arrobas = perfis_core.arrobas_monitoradas(criadora_id)
-    if not arrobas and not (alvo["public_handle"] or "").strip():
+    if not perfis_core.arrobas_monitoradas(criadora_id) and not (
+        alvo["public_handle"] or ""
+    ).strip():
         return False, "Adicione ao menos um perfil antes de buscar."
-    provedores = [
-        nome
-        for nome in ("serpapi", "tinyfish")
-        if busca_provedores.configurado(nome)
-    ]
-    if not provedores:
-        return False, "A busca ainda não está disponível. Fale com a equipe."
-    atual = _status_vazamento(criadora_id)
-    if atual.get("estado") == "rodando" and (
-        time.time() - atual.get("iniciado", 0) < TEMPO_MAXIMO_BUSCA_VAZAMENTO
-    ):
-        return False, "Sua busca inicial já está em andamento."
-    termos, sites = _config_vazamentos()
-    consultas = consultas_vazamento.gerar_consultas_busca(
-        arrobas or [alvo["public_handle"]],
-        termos,
-        sites,
-        PRIMEIRA_BUSCA_CONSULTAS,
-        nome=alvo["public_name"] or "",
-    )
-    if not consultas:
-        return False, "Ainda não há uma busca configurada. Fale com a equipe."
-    rotulo = "+".join(provedores)
-    _salvar_status_vazamento(
-        criadora_id,
-        {
-            "estado": "rodando",
-            "iniciado": time.time(),
-            "consultas": consultas,
-            "api": "google",
-            "provedor": rotulo,
-            "provedores": provedores,
-        },
-    )
-    tarefas.add_task(
-        _executar_primeira_busca_provedores,
-        alvo,
-        provedores,
-        termos,
-        sites,
-        1,
-        "google",
-        {"gl": "br", "hl": "pt", "safe": "off"},
-    )
-    return True, "Sua busca inicial começou. Os resultados aparecem na Revisão."
+    return _iniciar_busca_de_vazamentos(alvo, tarefas, primeira=True)
 
 
 @app.post("/onboarding/comecar", dependencies=_csrf())
@@ -4538,7 +4389,7 @@ async def buscar_vazamentos(
     periodo: str = Form(""),
     provedor: str = Form("serpapi"),
 ):
-    """Inicia a busca no provedor escolhido, sempre com o Instagram primeiro."""
+    """A busca da página web e a do onboarding usam o mesmo caminho."""
     if provedor not in busca_provedores.PROVEDORES_TEXTO:
         provedor = "serpapi"
     alvo = _usuario_alvo_busca(request, target_user_id)
@@ -4548,66 +4399,22 @@ async def buscar_vazamentos(
     def erro(mensagem):
         return _contexto_serpapi(request, target_user_id, erro=mensagem, **contexto)
 
-    if provedor == "serpapi" and api not in SERPAPI_ENGINES:
-        return erro("API selecionada inválida para o SerpAPI.")
-    if periodo not in consultas_vazamento.PERIODOS:
-        return erro("Período inválido.")
     if consentimento != "on":
-        return erro(f"Confirme o envio das consultas ao {busca_provedores.PROVEDORES_NOMES[provedor]}.")
+        return erro(
+            "Confirme o envio das consultas ao "
+            f"{busca_provedores.PROVEDORES_NOMES[provedor]}."
+        )
     if not (alvo["public_name"] and alvo["public_handle"]):
         return erro("Complete o nome público e a arroba no perfil de busca.")
-    if not busca_provedores.configurado(provedor):
-        variavel = "SERPAPI_API_KEY" if provedor == "serpapi" else "TINYFISH_API_KEY"
-        return erro(f"Configure {variavel} no ambiente do servidor.")
-
-    termos, sites = _config_vazamentos()
-    limite = _limite_consultas_busca()
-    consultas = consultas_vazamento.gerar_consultas_busca(
-        _arrobas_para_busca(alvo),
-        termos,
-        sites,
-        limite,
-        nome=alvo["public_name"] or "",
+    ok, mensagem = _iniciar_busca_de_vazamentos(
+        alvo, tarefas, provedor=provedor, api=api, periodo=periodo
     )
-    if not consultas:
-        return erro("Cadastre ao menos um termo ou site para pesquisar.")
-
-    atual = _status_vazamento(target_user_id)
-    if atual.get("estado") == "rodando" and (
-        time.time() - atual.get("iniciado", 0) < TEMPO_MAXIMO_BUSCA_VAZAMENTO
-    ):
-        return erro("Já existe uma busca em andamento para esta criadora.")
-
-    parametros = {"gl": "br", "hl": "pt", "safe": "off"}
-    if periodo:
-        parametros["tbs"] = f"qdr:{periodo}"
-    _salvar_status_vazamento(
-        target_user_id,
-        {
-            "estado": "rodando",
-            "iniciado": time.time(),
-            "consultas": consultas,
-            "api": api,
-            "provedor": provedor,
-        },
-    )
-    tarefas.add_task(
-        _executar_busca_provedor,
-        alvo,
-        provedor,
-        termos,
-        sites,
-        limite,
-        api,
-        parametros,
-    )
+    if not ok:
+        return erro(mensagem)
     return _contexto_serpapi(
         request,
         target_user_id,
-        mensagem=(
-            "Busca iniciada em segundo plano. O Instagram é consultado primeiro "
-            "e os candidatos aparecem na Valida."
-        ),
+        mensagem=mensagem,
         api_ativa=api,
         provedor_selecionado=provedor,
     )
@@ -4652,8 +4459,98 @@ def _arrobas_para_busca(alvo) -> list[str]:
     return arrobas
 
 
+PARAMETROS_PADRAO_BUSCA = {"gl": "br", "hl": "pt", "safe": "off"}
+
+
+def _iniciar_busca_de_vazamentos(
+    alvo,
+    tarefas,
+    *,
+    provedor: str = "",
+    api: str = "google",
+    periodo: str = "",
+    primeira: bool = False,
+) -> tuple[bool, str]:
+    """O único começo de busca do site: onboarding, página web e autorização.
+
+    Usa sempre o mesmo provedor padrão, os mesmos termos, sites, período e
+    limite de consultas, e uma única execução por vez. Antes, a busca inicial
+    repetia as mesmas consultas em todos os provedores configurados e com um
+    limite próprio, então trazia um resultado diferente da busca da página web.
+    """
+    provedor = provedor or agendamento.provedor_padrao()
+    if provedor not in busca_provedores.PROVEDORES_TEXTO:
+        return False, "A busca ainda não está disponível. Fale com a equipe."
+    if provedor == "serpapi" and api not in SERPAPI_ENGINES:
+        return False, "API selecionada inválida para o SerpAPI."
+    if periodo not in consultas_vazamento.PERIODOS:
+        return False, "Período inválido."
+    if not busca_provedores.configurado(provedor):
+        variavel = (
+            "SERPAPI_API_KEY" if provedor == "serpapi" else "TINYFISH_API_KEY"
+        )
+        return False, f"Configure {variavel} no ambiente do servidor."
+
+    termos, sites = _config_vazamentos()
+    limite = _limite_consultas_busca()
+    consultas = consultas_vazamento.gerar_consultas_busca(
+        _arrobas_para_busca(alvo),
+        termos,
+        sites,
+        limite,
+        nome=alvo["public_name"] or "",
+    )
+    if not consultas:
+        return False, "Ainda não há uma busca configurada. Fale com a equipe."
+
+    atual = _status_vazamento(alvo["id"])
+    if atual.get("estado") == "rodando" and (
+        time.time() - atual.get("iniciado", 0) < TEMPO_MAXIMO_BUSCA_VAZAMENTO
+    ):
+        return False, "Já existe uma busca em andamento para esta criadora."
+
+    parametros = dict(PARAMETROS_PADRAO_BUSCA)
+    if periodo:
+        parametros["tbs"] = f"qdr:{periodo}"
+    _salvar_status_vazamento(
+        alvo["id"],
+        {
+            "estado": "rodando",
+            "iniciado": time.time(),
+            "consultas": consultas,
+            "api": api,
+            "provedor": provedor,
+        },
+    )
+    tarefas.add_task(
+        _executar_busca_provedor,
+        alvo,
+        provedor,
+        termos,
+        sites,
+        limite,
+        api,
+        parametros,
+        primeira_busca=primeira,
+    )
+    if primeira:
+        return True, "Sua busca inicial começou. Os resultados aparecem na Revisão."
+    return True, (
+        "Busca iniciada em segundo plano. O Instagram é consultado primeiro "
+        "e os candidatos aparecem na Valida."
+    )
+
+
 def _executar_busca_provedor(
-    alvo, provedor, termos, sites, limite, engine, parametros, primeira_busca=False
+    alvo,
+    provedor,
+    termos,
+    sites,
+    limite,
+    engine,
+    parametros,
+    primeira_busca=False,
+    consultas=None,
 ):
     """Roda em segundo plano: Instagram, consultas, pontuacao e persistencia."""
     user_id = alvo["id"]
@@ -4668,6 +4565,7 @@ def _executar_busca_provedor(
             limite=limite,
             engine=engine,
             parametros=parametros,
+            consultas=consultas,
             progresso=_progresso_do_status(user_id, base),
         )
     except Exception as erro:
@@ -4705,48 +4603,17 @@ def _executar_busca_provedor(
 
 
 def _executar_busca_vazamentos(alvo, api, consultas, parametros):
-    """Compatibilidade: executa uma lista de consultas pelo fluxo novo."""
-    inicio = _status_vazamento(alvo["id"]).get("iniciado", time.time())
+    """Compatibilidade: reaproveita o mesmo executor único da busca."""
     termos, sites = _config_vazamentos()
-    try:
-        resumo = fluxo_busca.executar(
-            alvo,
-            "serpapi",
-            termos=termos,
-            sites=sites,
-            limite=max(1, len(consultas)),
-            engine=api,
-            parametros=parametros,
-            consultas=consultas,
-            progresso=_progresso_do_status(
-                alvo["id"], {"iniciado": inicio, "api": api}
-            ),
-        )
-    except Exception as erro:
-        logger.exception("Falha na busca de vazamentos (%s)", api)
-        _salvar_status_vazamento(
-            alvo["id"],
-            {
-                "estado": "erro",
-                "iniciado": inicio,
-                "erro": str(erro)[:300],
-                "fim": time.time(),
-                "api": api,
-            },
-        )
-        return
-    estado = "erro" if resumo.get("erro") else "ok"
-    _salvar_status_vazamento(
-        alvo["id"],
-        {
-            **resumo,
-            "estado": estado,
-            "iniciado": inicio,
-            "fim": time.time(),
-            "api": api,
-            "resumo": resumo,
-            "erro": resumo.get("erro", ""),
-        },
+    _executar_busca_provedor(
+        alvo,
+        "serpapi",
+        termos,
+        sites,
+        max(1, len(consultas)),
+        api,
+        parametros,
+        consultas=consultas,
     )
 
 

@@ -1424,7 +1424,18 @@ ou vídeos de referência; pular também avança.
 O aceite do passo 4 cria, quando não existe, e assina a autorização com o
 escopo `monitoramento`: a busca só lê páginas públicas e nada é enviado a
 ninguém. Avisos, denúncias e remoções continuam exigindo o contrato assinado.
-Depois o onboarding é concluído, a busca inicial roda uma vez com até 6
-consultas de texto (M1/M2), e a tela vai para a Revisão, que mostra o andamento
-e se atualiza sozinha até terminar. Quem já tem autorização ativa não é
-alterado.
+Depois o onboarding é concluído, a busca inicial roda uma vez pelo mesmo
+caminho de qualquer busca do site (ver D118) e a tela vai para a Revisão, que
+mostra o andamento e se atualiza sozinha até terminar. Quem já tem autorização
+ativa não é alterado.
+
+### D118 — Uma busca só: onboarding, página web e agendador no mesmo caminho
+
+A busca inicial era um fluxo próprio: rodava as mesmas consultas em todos os
+provedores configurados numa execução só e tinha limite de consultas próprio.
+Por isso o resultado não batia com o da busca da página web, e cada consulta
+era paga duas vezes. Agora o onboarding, a página web e o disparo depois do
+contrato chamam a mesma função: provedor padrão configurado, termos e sites do
+painel, limite de consultas do painel e uma execução por vez. O executor de
+segundo plano também é um só; a função antiga de execução virou um adaptador
+fino, para não duplicar registro de status e de pontuação.

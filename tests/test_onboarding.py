@@ -537,7 +537,7 @@ def test_aceite_do_onboarding_libera_a_busca_sem_o_contrato(criadora):
     token = _csrf(criadora.cliente.get("/onboarding?passo=4").text)
     with (
         patch.dict(os.environ, {"SERPAPI_API_KEY": "chave-teste"}),
-        patch("app.main._executar_primeira_busca_provedores") as executar,
+        patch("app.main._executar_busca_provedor") as executar,
         patch(
             "app.main.consultas_vazamento.gerar_consultas_busca",
             return_value=[{"modelo": "M1", "consulta": "marianax"}],
@@ -560,7 +560,7 @@ def test_aceite_do_onboarding_libera_a_busca_sem_o_contrato(criadora):
 def test_passo_4_sem_o_aceite_nao_autoriza_nem_busca(criadora):
     perfis_monitorados.salvar_perfil(criadora.id, "instagram", "marianax")
     token = _csrf(criadora.cliente.get("/onboarding?passo=4").text)
-    with patch("app.main._executar_primeira_busca_provedores") as executar:
+    with patch("app.main._executar_busca_provedor") as executar:
         resposta = criadora.cliente.post(
             "/onboarding/comecar",
             data={"csrf_token": token},
@@ -601,7 +601,7 @@ def test_busca_inicial_roda_uma_vez_com_as_consultas_configuradas(criadora):
             os.environ,
             {"SERPAPI_API_KEY": "chave-teste", "TINYFISH_API_KEY": ""},
         ),
-        patch("app.main._executar_primeira_busca_provedores") as executar,
+        patch("app.main._executar_busca_provedor") as executar,
         patch(
             "app.main.consultas_vazamento.gerar_consultas_busca",
             return_value=[{"modelo": "M1", "consulta": "marianax"}],
@@ -614,7 +614,7 @@ def test_busca_inicial_roda_uma_vez_com_as_consultas_configuradas(criadora):
         )
         assert resposta.status_code == 303
         assert resposta.headers["location"].startswith("/revisao?mensagem=")
-        assert gerar.call_args.args[3] == 6
+        assert gerar.call_args.args[3] == main._limite_consultas_busca()
         assert executar.call_count == 1
 
         token = _csrf(criadora.cliente.get("/onboarding?passo=4").text)
@@ -627,7 +627,8 @@ def test_busca_inicial_roda_uma_vez_com_as_consultas_configuradas(criadora):
         assert executar.call_count == 1
 
 
-def test_busca_inicial_percorre_todos_os_provedores_ativos(criadora):
+def test_busca_inicial_nao_repete_as_consultas_em_dois_provedores(criadora):
+    """A busca inicial usa um provedor só, como qualquer busca do site."""
     perfis_monitorados.salvar_perfil(criadora.id, "instagram", "marianax")
     token = _csrf(criadora.cliente.get("/onboarding?passo=4").text)
     with (
@@ -635,7 +636,7 @@ def test_busca_inicial_percorre_todos_os_provedores_ativos(criadora):
             os.environ,
             {"SERPAPI_API_KEY": "chave-teste", "TINYFISH_API_KEY": "outra-chave"},
         ),
-        patch("app.main._executar_primeira_busca_provedores") as executar,
+        patch("app.main._executar_busca_provedor") as executar,
         patch(
             "app.main.consultas_vazamento.gerar_consultas_busca",
             return_value=[{"modelo": "M1", "consulta": "marianax"}],
@@ -648,27 +649,50 @@ def test_busca_inicial_percorre_todos_os_provedores_ativos(criadora):
         )
     assert resposta.status_code == 303
     assert executar.call_count == 1
-    assert executar.call_args.args[1] == ["serpapi", "tinyfish"]
+    assert executar.call_args.args[1] == "serpapi"
 
 
-def test_primeira_busca_agrega_os_provedores_numa_execucao_so(criadora):
+def test_busca_na_web_e_busca_inicial_disparam_o_mesmo_trabalho(criadora):
+    """O onboarding não tem uma busca própria: mesmos termos, site e limite."""
     perfis_monitorados.salvar_perfil(criadora.id, "instagram", "marianax")
-    alvo = db.obter_usuario_por_id(criadora.id)
-    resumo = {"novos": 3, "total_resultados": 5, "consultas": ["marianax"]}
-    with patch("app.main.fluxo_busca.executar", return_value=resumo) as executar:
-        main._executar_primeira_busca_provedores(
-            alvo, ["serpapi", "tinyfish"], ["termo"], ["site"], 1, "google", {}
+    token = _csrf(criadora.cliente.get("/onboarding?passo=4").text)
+    consulta = [{"modelo": "M1", "consulta": "marianax"}]
+    with (
+        patch.dict(os.environ, {"SERPAPI_API_KEY": "chave-teste"}),
+        patch("app.main._executar_busca_provedor") as executar,
+        patch(
+            "app.main.consultas_vazamento.gerar_consultas_busca",
+            return_value=consulta,
+        ),
+    ):
+        resposta = criadora.cliente.post(
+            "/buscar-vazamentos",
+            data={
+                "csrf_token": token,
+                "consentimento": "on",
+                "api": "google",
+                "periodo": "",
+                "provedor": "serpapi",
+            },
+            follow_redirects=False,
         )
-    assert executar.call_count == 2
-    assert [chamada.args[1] for chamada in executar.call_args_list] == [
-        "serpapi",
-        "tinyfish",
-    ]
-    assert db.obter_configuracao(f"primeira_busca_disparada:{criadora.id}") == "1"
-    status = main._status_vazamento(criadora.id)
-    assert status["estado"] == "ok"
-    assert status["provedor"] == "serpapi+tinyfish"
-    assert status["novos"] == 6
+        da_web = executar.call_args
+        db.salvar_status_busca_usuario(
+            criadora.id, f"vazamento_status_{criadora.id}", "{}"
+        )
+        criadora.cliente.post(
+            "/onboarding/comecar",
+            data={"csrf_token": token, "ciencia": "sim"},
+            follow_redirects=False,
+        )
+        do_onboarding = executar.call_args
+    assert resposta.status_code == 200
+    assert da_web.args[1] == do_onboarding.args[1] == "serpapi"
+    assert da_web.args[2] == do_onboarding.args[2]
+    assert da_web.args[3] == do_onboarding.args[3]
+    assert da_web.args[4] == do_onboarding.args[4] == main._limite_consultas_busca()
+    assert da_web.args[5] == do_onboarding.args[5] == "google"
+    assert da_web.args[6] == do_onboarding.args[6]
 
 
 def test_falha_do_provedor_nao_queima_a_busca_inicial(criadora):
