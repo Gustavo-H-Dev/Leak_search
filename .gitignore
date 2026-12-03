@@ -4,6 +4,7 @@ catalogo/
 *.sqlite3
 .env
 __pycache__/
+.venv/
 data/
 
 node_modules/
