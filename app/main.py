@@ -1602,6 +1602,7 @@ def salvar_perfis_monitorados(
     plataforma: list[str] = Form([]),
     arroba: list[str] = Form([]),
     nome_publico: str = Form(""),
+    pagina_url: str = Form(""),
     voltar_para: str = Form(""),
     avancar: str = Form(""),
 ):
@@ -1642,12 +1643,21 @@ def salvar_perfis_monitorados(
             .lower()
         )
         db.atualizar_perfil_busca(criadora_id, nome, handle or None)
-    if not adicionados and not nome:
+    pagina_salva = False
+    if (pagina_url or "").strip():
+        try:
+            perfis_core.salvar_pagina(criadora_id, pagina_url, origem="onboarding")
+            pagina_salva = True
+        except ValueError as falha:
+            return _redirecionar_com(destino, 1, "erro", str(falha))
+    if not adicionados and not nome and not pagina_salva:
         return _redirecionar_com(
             destino, 1, "mensagem", "Nenhum perfil novo para salvar."
         )
     _espelhar_instagram_no_perfil_de_busca(criadora_id, instagram_salvo)
     texto_salvo = f"{adicionados} perfil(is) salvo(s)."
+    if pagina_salva:
+        texto_salvo += " Página adicionada."
     if destino == "/onboarding" and (avancar or "").strip().lower() in {
         "sim",
         "1",
@@ -1891,32 +1901,6 @@ def comecar_onboarding(
     _ok, texto = _disparar_primeira_busca(criadora_id, tarefas)
     perfis_core.concluir(criadora_id)
     return RedirectResponse("/revisao?mensagem=" + quote(texto), status_code=303)
-
-
-@app.post("/onboarding/paginas", dependencies=_csrf())
-def salvar_pagina_do_onboarding(request: Request, url: str = Form("")):
-    if not (url or "").strip():
-        return _redirecionar_com(
-            "/onboarding", 1, "erro", "Informe o endereço da sua página."
-        )
-    try:
-        perfis_core.salvar_pagina(
-            request.state.user["id"], url, origem="onboarding"
-        )
-    except ValueError as erro:
-        return _redirecionar_com("/onboarding", 1, "erro", str(erro))
-    return _redirecionar_com(
-        "/onboarding",
-        1,
-        "mensagem",
-        "Página adicionada às suas páginas oficiais.",
-    )
-
-
-@app.post("/onboarding/paginas/continuar", dependencies=_csrf())
-def continuar_paginas_do_onboarding(request: Request):
-    perfis_core.marcar_paginas_vistas(request.state.user["id"])
-    return RedirectResponse("/onboarding?passo=2", status_code=303)
 
 
 @app.post("/onboarding/imagens", dependencies=_csrf())

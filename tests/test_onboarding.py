@@ -99,6 +99,12 @@ def test_onboarding_abre_no_passo_1_com_tres_etapas(criadora):
         assert titulo in pagina.text
     assert "Suas páginas" in pagina.text
     assert "Onde você publica" not in pagina.text
+    # Todas as plataformas oferecidas aparecem no cadastro, não só o Instagram.
+    for plataforma in ("Instagram", "Privacy", "X (Twitter)", "Fatal Fans", "TikTok"):
+        assert plataforma in pagina.text
+    # Um cadastro só: a página é um campo do mesmo formulário de perfil.
+    assert 'name="pagina_url"' in pagina.text
+    assert "/onboarding/paginas" not in pagina.text
 
 
 def test_onboarding_deixa_o_agendamento_semanal_ativo(criadora):
@@ -458,12 +464,18 @@ def test_onboarding_retoma_no_passo_seguinte(criadora):
 def test_passo_1_guarda_pagina_oficial_sem_sair_do_passo(criadora):
     token = _csrf(criadora.cliente.get("/onboarding").text)
     resposta = criadora.cliente.post(
-        "/onboarding/paginas",
-        data={"csrf_token": token, "url": "https://marianax.com"},
-        follow_redirects=False,
+        "/onboarding/perfis",
+        data={
+            "csrf_token": token,
+            "plataforma": ["instagram"],
+            "arroba": ["marianax"],
+            "pagina_url": "https://marianax.com",
+            "avancar": "nao",
+        },
+        follow_redirects=True,
     )
-    assert resposta.status_code == 303
-    assert "passo=1" in resposta.headers["location"]
+    assert resposta.status_code == 200
+    assert "Página adicionada." in resposta.text
     paginas = db.listar_paginas_oficiais(criadora.id)
     assert [pagina["dominio"] for pagina in paginas] == ["marianax.com"]
 

@@ -1439,3 +1439,18 @@ contrato chamam a mesma função: provedor padrão configurado, termos e sites d
 painel, limite de consultas do painel e uma execução por vez. O executor de
 segundo plano também é um só; a função antiga de execução virou um adaptador
 fino, para não duplicar registro de status e de pontuação.
+
+### D119 — Um cadastro só no passo 1: qualquer plataforma e a página junto
+
+O passo 1 oferecia um seletor de plataforma com uma única opção, o Instagram,
+e escondia as outras atrás de "Adicionar outro perfil"; quem publica na Privacy,
+no X, na Fatal Fans ou no TikTok não tinha como escolher a plataforma na
+primeira linha. Agora o seletor lista todas as plataformas oferecidas no
+cadastro, com o Instagram já marcado.
+
+A tela também tinha dois formulários — o do perfil e o de "Suas páginas" —, o
+que fazia a criadora cadastrar duas vezes na mesma etapa. Os links da bio já
+entram sozinhos como páginas oficiais desde `registrar_perfil_instagram`; por
+isso o endereço passou a ser um campo opcional do mesmo formulário de perfil,
+salvo no mesmo envio. A lista de páginas fica só como informação, e as rotas
+`/onboarding/paginas` e `/onboarding/paginas/continuar` deixaram de existir.

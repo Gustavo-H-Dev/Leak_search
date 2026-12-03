@@ -45,8 +45,8 @@
       <div>
         <h2 class="ds-card__titulo" id="perfil-titulo">Seu perfil</h2>
         <p class="ds-card__texto">
-          Comece pelo Instagram, que é onde a busca começa. Se você publica em
-          outro lugar, adicione ali embaixo.
+          Escolha a plataforma, informe o seu @ e, se quiser, o site ou a loja
+          que é sua. É um cadastro só.
         </p>
       </div>
     </header>
@@ -83,12 +83,14 @@
         <div class="ds-campo">
           <label class="ds-rotulo" for="onboarding-plataforma">Plataforma</label>
           <select class="ds-input" id="onboarding-plataforma" name="plataforma">
-            <option value="instagram" selected>Instagram</option>
+            {% for chave, nome in plataformas.items() %}
+            <option value="{{ chave }}"{% if chave == "instagram" %} selected{% endif %}>{{ nome }}</option>
+            {% endfor %}
           </select>
         </div>
         <div class="ds-campo">
-          <label class="ds-rotulo" for="onboarding-instagram">Seu @ do Instagram <span aria-hidden="true">*</span></label>
-          <input class="ds-input" id="onboarding-instagram" name="arroba" maxlength="31"
+          <label class="ds-rotulo" for="onboarding-arroba">Seu @ <span aria-hidden="true">*</span></label>
+          <input class="ds-input" id="onboarding-arroba" name="arroba" maxlength="31"
                  placeholder="@seuuser" autocomplete="off" required>
         </div>
         <p class="ds-dica sm:col-span-2" data-perfil-status role="status" aria-live="polite"></p>
@@ -102,6 +104,16 @@
         </button>
       </details>
 
+      <div class="ds-campo mt-2">
+        <label class="ds-rotulo" for="onboarding-pagina">Seu site ou loja (opcional)</label>
+        <input class="ds-input" id="onboarding-pagina" name="pagina_url" maxlength="500" inputmode="url"
+               placeholder="https://seu-site.com">
+        <p class="ds-dica">
+          Os links que já aparecem na bio do seu perfil entram sozinhos como
+          páginas suas. Use o campo só para uma página que falte.
+        </p>
+      </div>
+
       <div class="flex flex-wrap items-center gap-2">
         <button type="submit" name="avancar" value="nao" class="ds-btn ds-btn--secundario">Salvar</button>
         <button type="submit" name="avancar" value="sim" class="ds-btn ds-btn--primario">Salvar e continuar</button>
@@ -112,9 +124,8 @@
     <div class="mt-6 border-t border-borda pt-4" aria-labelledby="paginas-titulo">
       <h2 class="ds-card__titulo" id="paginas-titulo">Suas páginas</h2>
       <p class="ds-card__texto">
-        Um site, uma loja ou uma página sua fazem parte do mesmo cadastro do
-        perfil: é por elas que a busca sabe o que é seu e não trata como
-        vazamento.
+        As páginas são as mesmas do cadastro acima: é por elas que a busca sabe
+        o que é seu e não trata como vazamento.
       </p>
 
       {% if paginas_oficiais %}
@@ -130,21 +141,10 @@
       </ul>
       {% else %}
       <p class="ds-dica">
-        Ainda não encontramos páginas suas. Se você tem um site ou uma loja, pode
-        adicionar aqui — ou seguir sem elas.
+        Ainda não encontramos páginas suas. Elas entram sozinhas quando aparecem
+        na bio do seu perfil.
       </p>
       {% endif %}
-
-      <form method="post" action="/onboarding/paginas" class="ds-form mt-4">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <div class="ds-campo">
-          <label class="ds-rotulo" for="pagina-oficial">Adicionar uma página sua</label>
-          <input class="ds-input" id="pagina-oficial" name="url" maxlength="500" inputmode="url"
-                 placeholder="https://seu-site.com">
-          <p class="ds-dica">Só o endereço. Não pedimos fotos nem conteúdo.</p>
-        </div>
-        <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Adicionar página</button>
-      </form>
     </div>
 
     <template id="modelo-linha-perfil">

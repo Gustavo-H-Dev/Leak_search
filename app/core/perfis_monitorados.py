@@ -206,9 +206,6 @@ def estado(criadora_id: int) -> dict:
     variantes_vistas = bool(
         db.obter_configuracao(_chave_estado("onboarding_variantes_vistas", criadora_id))
     )
-    paginas_vistas = bool(
-        db.obter_configuracao(_chave_estado("onboarding_paginas_vistas", criadora_id))
-    )
     imagens_vistas = bool(
         db.obter_configuracao(_chave_estado("onboarding_imagens_vistas", criadora_id))
     )
@@ -281,15 +278,6 @@ def marcar_imagens_vistas(criadora_id: int) -> None:
     )
     db.salvar_onboarding_estado(criadora_id, passo_atual=4)
     db.registrar_onboarding_evento(criadora_id, 3, "imagens_vistas")
-
-
-def marcar_paginas_vistas(criadora_id: int) -> None:
-    """As páginas vivem no passo 1; seguir daqui leva ao nome e às variações."""
-    db.salvar_configuracao(
-        _chave_estado("onboarding_paginas_vistas", criadora_id), "1"
-    )
-    db.salvar_onboarding_estado(criadora_id, passo_atual=2)
-    db.registrar_onboarding_evento(criadora_id, 1, "paginas_vistas")
 
 
 def marcar_onboarding_pendente(criadora_id: int) -> None:
