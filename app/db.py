@@ -9559,6 +9559,22 @@ def obter_miniatura_candidato(candidato_id):
     return bytes(linha["miniatura_borrada"] or b"") if linha else b""
 
 
+def candidatos_com_miniatura(candidato_ids) -> set[int]:
+    """Quais candidatos já têm miniatura borrada, numa consulta só."""
+    ids = sorted({int(item) for item in candidato_ids or () if item})
+    if not ids:
+        return set()
+    marcadores = ", ".join("?" for _ in ids)
+    with conexao() as conn:
+        linhas = conn.execute(
+            "SELECT DISTINCT candidato_id FROM candidato_imagem"
+            f" WHERE candidato_id IN ({marcadores}) AND estado = 'ok'"
+            " AND miniatura_borrada IS NOT NULL",
+            tuple(ids),
+        ).fetchall()
+    return {int(linha["candidato_id"]) for linha in linhas}
+
+
 def contar_candidato_imagens(criadora_id):
     with conexao() as conn:
         linhas = conn.execute(

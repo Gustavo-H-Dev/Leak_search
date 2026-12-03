@@ -66,7 +66,64 @@
     }
   }
 
+  function renderSugestoes(lista) {
+    var caixa = el("[data-confirmar-sugestoes]");
+    if (!caixa) return;
+    caixa.innerHTML = "";
+    if (!lista || !lista.length) {
+      caixa.hidden = true;
+      return;
+    }
+    caixa.hidden = false;
+    var titulo = document.createElement("p");
+    titulo.className = "ds-rotulo m-0";
+    titulo.textContent = "Também encontramos estas contas na bio. Monitorar?";
+    caixa.appendChild(titulo);
+    lista.forEach(function (item) {
+      var rotulo = document.createElement("label");
+      rotulo.className = "flex items-center gap-2 text-sm";
+      var caixaMarcar = document.createElement("input");
+      caixaMarcar.type = "checkbox";
+      caixaMarcar.value = item.plataforma + ":" + item.arroba;
+      caixaMarcar.setAttribute("data-sugestao", "1");
+      rotulo.appendChild(caixaMarcar);
+      var nome = document.createElement("span");
+      nome.textContent = item.plataforma_nome + " · @" + item.arroba;
+      rotulo.appendChild(nome);
+      caixa.appendChild(rotulo);
+    });
+  }
+
+  function adicionarSugestoes(linha) {
+    var caixa = el("[data-confirmar-sugestoes]");
+    var form = linha ? linha.closest("form") : null;
+    if (!caixa || !form) return;
+    Array.prototype.forEach.call(
+      caixa.querySelectorAll("input[type=checkbox]:checked"),
+      function (marcado) {
+        var chave = marcado.value;
+        if (
+          form.querySelector(
+            "input[data-sugestao-adicionada='" + chave + "']"
+          )
+        )
+          return;
+        var partes = chave.split(":");
+        ["plataforma", "arroba"].forEach(function (nome, indice) {
+          var campo = document.createElement("input");
+          campo.type = "hidden";
+          campo.name = nome;
+          campo.value = partes[indice];
+          campo.setAttribute("data-sugestao-adicionada", chave);
+          form.appendChild(campo);
+        });
+      }
+    );
+    caixa.hidden = true;
+  }
+
   function preencher(dados) {
+    renderSugestoes(dados.sugestoes);
     texto("[data-confirmar-plataforma]", dados.plataforma_nome);
     texto("[data-confirmar-nome]", dados.nome);
     texto("[data-confirmar-arroba]", "@" + dados.arroba);
@@ -157,6 +214,7 @@
       status(linha, "", "");
       return abrir(resultado.json.perfil, gatilho).then(function (confirmado) {
         if (confirmado) {
+          adicionarSugestoes(linha);
           marcar(linha, true);
         } else {
           marcar(linha, false);
@@ -185,6 +243,20 @@
         return confirmarLinha(linha, botao);
       });
     });
+
+    // O envio programatico nao leva o botao clicado; "avancar" decide se a
+    // tela segue para o passo seguinte ou fica para cadastrar mais contas.
+    var clicado = evento.submitter;
+    if (clicado && clicado.name === "avancar") {
+      var oculto = form.querySelector("input[type=hidden][name='avancar']");
+      if (!oculto) {
+        oculto = document.createElement("input");
+        oculto.type = "hidden";
+        oculto.name = "avancar";
+        form.appendChild(oculto);
+      }
+      oculto.value = clicado.value;
+    }
 
     cadeia.then(function (ok) {
       if (botao) botao.disabled = false;

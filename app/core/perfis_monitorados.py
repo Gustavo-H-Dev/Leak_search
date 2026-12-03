@@ -20,6 +20,7 @@ PLATAFORMAS = {
     "youtube": "YouTube",
     "onlyfans": "OnlyFans",
     "privacy": "Privacy",
+    "fatalfans": "Fatal Fans",
     "fansly": "Fansly",
     "telegram": "Telegram",
     "linktree": "Linktree",
@@ -38,6 +39,7 @@ MODELOS_DE_URL = {
     "youtube": "https://youtube.com/@{}",
     "onlyfans": "https://onlyfans.com/{}",
     "privacy": "https://privacy.com.br/@{}",
+    "fatalfans": "https://fatalfans.com/{}",
     "fansly": "https://fansly.com/{}",
     "telegram": "https://t.me/{}",
     "linktree": "https://linktr.ee/{}",
@@ -51,11 +53,21 @@ MODELOS_DE_URL = {
 
 _ARROBA_VALIDA = re.compile(r"^[a-z0-9](?:[a-z0-9._-]{0,29})[a-z0-9]$")
 
+# Plataformas oferecidas no cadastro, na ordem em que a criadora as usa.
+# O dicionario completo acima continua valendo para contas ja cadastradas.
+PLATAFORMAS_OFERECIDAS = {
+    "instagram": "Instagram",
+    "privacy": "Privacy",
+    "x": "X (Twitter)",
+    "fatalfans": "Fatal Fans",
+    "tiktok": "TikTok",
+}
+
+# Perfil e paginas sao a mesma coisa: nao existe um passo separado so para site.
 PASSOS = (
-    (1, "Seu perfil", "Seu Instagram e o nome que você usa"),
+    (1, "Seu perfil e suas páginas", "Suas contas e as páginas que são suas"),
     (2, "Como seu nome aparece", "As formas do seu nome nos títulos"),
-    (3, "Onde você publica", "As páginas que são suas"),
-    (4, "Combinado", "O que fazemos e o que você faz"),
+    (3, "Combinado", "O que fazemos e o que você faz"),
 )
 
 
@@ -199,11 +211,12 @@ def estado(criadora_id: int) -> dict:
         db.obter_configuracao(_chave_estado("onboarding_concluido", criadora_id))
     )
 
+    # As páginas oficiais fazem parte do passo 1 (perfil e páginas são a
+    # mesma coisa); só o perfil e o nome são obrigatórios para concluí-lo.
     status = {
         1: bool(perfis) and bool(nome),
         2: bool(variantes) or variantes_vistas,
-        3: bool(paginas) or paginas_vistas,
-        4: concluido,
+        3: concluido,
     }
     passos = [
         {
@@ -219,7 +232,7 @@ def estado(criadora_id: int) -> dict:
     except (TypeError, ValueError):
         atual = 0
     if atual not in status or status.get(atual):
-        atual = next((numero for numero, pronto in status.items() if not pronto), 4)
+        atual = next((numero for numero, pronto in status.items() if not pronto), 3)
     return {
         "passos": passos,
         "atual": atual,
@@ -254,12 +267,12 @@ def marcar_variantes_vistas(criadora_id: int) -> None:
 
 
 def marcar_paginas_vistas(criadora_id: int) -> None:
-    """Etapa 3: confirmar as páginas ou seguir sem elas."""
+    """As páginas vivem no passo 1; seguir daqui leva ao nome e às variações."""
     db.salvar_configuracao(
         _chave_estado("onboarding_paginas_vistas", criadora_id), "1"
     )
-    db.salvar_onboarding_estado(criadora_id, passo_atual=4)
-    db.registrar_onboarding_evento(criadora_id, 3, "paginas_vistas")
+    db.salvar_onboarding_estado(criadora_id, passo_atual=2)
+    db.registrar_onboarding_evento(criadora_id, 1, "paginas_vistas")
 
 
 def marcar_onboarding_pendente(criadora_id: int) -> None:

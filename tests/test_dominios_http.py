@@ -93,17 +93,20 @@ def test_pagina_lista_sugeridos_por_nota_e_barra_nao_admin(ambiente):
 
     admin = TestClient(app)
     _entrar(admin, "admin_http")
-    resposta = admin.get("/dominios?status=sugerido")
+    resposta = admin.get("/admin/dominios?status=sugerido")
     assert resposta.status_code == 200
     corpo = resposta.text
     assert alta in corpo and baixa in corpo
     assert corpo.index(alta) < corpo.index(baixa)
-    assert "sinal da alta" in corpo
-    assert f"https://{alta}/a/7W7gu1yU" in corpo
-    assert f"{alta}" in corpo and "3 aparições" in corpo
-    # O formulario que o navegador usa esta na propria pagina.
-    assert f'action="/dominios/{alta}/status"' in corpo
-    assert 'name="tipo"' in corpo and "Aprovar" in corpo
+
+    # A lista e um grid: os detalhes e o formulario ficam no cadastro do item.
+    detalhe = admin.get(f"/admin/dominios/{alta}")
+    assert detalhe.status_code == 200
+    assert "sinal da alta" in detalhe.text
+    assert f"https://{alta}/a/7W7gu1yU" in detalhe.text
+    assert "3 aparições" in detalhe.text
+    assert f'action="/dominios/{alta}/status"' in detalhe.text
+    assert 'name="tipo"' in detalhe.text and "Aprovar" in detalhe.text
 
     sem_papel = TestClient(app)
     _entrar(sem_papel, "cliente_http")
@@ -123,7 +126,7 @@ def test_pagina_abre_com_os_dominios_vistos_nas_buscas(ambiente):
 
     admin = TestClient(app)
     _entrar(admin, "admin_http")
-    corpo = admin.get("/dominios").text
+    corpo = admin.get("/admin/dominios").text
     assert visto in corpo
     assert "Vistos nas buscas" in corpo
 
@@ -310,12 +313,11 @@ def test_rejeitado_mostra_aprovar_e_pode_ser_reaberto(ambiente):
     )
     assert db.obter_dominio_suspeito(dominio)["status"] == "rejeitado"
 
-    corpo = cliente.get("/dominios?status=rejeitado").text
-    assert f"<h2>{dominio}</h2>" in corpo
-    card = corpo.split(f"<h2>{dominio}</h2>", 1)[1].split("</article>", 1)[0]
-    assert 'value="aprovar"' in card
+    corpo = cliente.get(f"/admin/dominios/{dominio}").text
+    assert dominio in corpo
+    assert 'value="aprovar"' in corpo
     # Repetir a rejeicao nao muda nada, entao o botao nao aparece.
-    assert 'value="rejeitar"' not in card
+    assert 'value="rejeitar"' not in corpo
 
     resposta = _post(
         cliente,

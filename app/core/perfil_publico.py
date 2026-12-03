@@ -54,6 +54,24 @@ _OPEN_GRAPH = {
 }
 
 
+# Links de outras contas que costumam aparecer na bio do perfil.
+_LINKS_NA_BIO = {
+    "instagram": re.compile(r"instagram\.com/([A-Za-z0-9._]+)", re.IGNORECASE),
+    "tiktok": re.compile(r"tiktok\.com/@?([A-Za-z0-9._]+)", re.IGNORECASE),
+    "x": re.compile(r"(?:twitter|x)\.com/([A-Za-z0-9_]+)", re.IGNORECASE),
+    "privacy": re.compile(r"privacy\.com\.br/@?([A-Za-z0-9._-]+)", re.IGNORECASE),
+    "fatalfans": re.compile(r"fatalfans\.com/(?:u/)?([A-Za-z0-9._-]+)", re.IGNORECASE),
+    "onlyfans": re.compile(r"onlyfans\.com/([A-Za-z0-9._-]+)", re.IGNORECASE),
+    "fansly": re.compile(r"fansly\.com/([A-Za-z0-9._-]+)", re.IGNORECASE),
+    "linktree": re.compile(r"linktr\.ee/([A-Za-z0-9._-]+)", re.IGNORECASE),
+}
+_ARROBA_SOLTA = re.compile(r"@([A-Za-z0-9._]{2,30})")
+_URL_NA_BIO = re.compile(
+    r"https?://\S+|(?:www\.)?[a-z0-9-]+\.[a-z]{2,6}/\S*", re.IGNORECASE
+)
+_CAMINHOS_GENERICOS = {"p", "reel", "reels", "stories", "explore", "share", "i", "u"}
+
+
 class PerfilNaoEncontrado(Exception):
     """A plataforma respondeu que o @ nao existe."""
 
@@ -221,6 +239,47 @@ def _open_graph(nome: str, arroba: str, link: str) -> tuple[dict, str]:
     )
 
 
+def _sugestoes_da_bio(bio: str, plataforma: str, arroba: str) -> list[dict]:
+    """Outras contas citadas na bio, para a criadora dizer sim ou não.
+
+    Só entram plataformas que o cadastro conhece. A própria conta consultada
+    fica de fora.
+    """
+    texto = _limpo(bio)
+    if not texto:
+        return []
+    ja_tem = {(plataforma, arroba)}
+    sugestoes: list[dict] = []
+
+    def adicionar(chave: str, candidato: str) -> None:
+        if chave not in perfis_monitorados.PLATAFORMAS:
+            return
+        try:
+            limpo = perfis_monitorados.validar_arroba(chave, candidato)
+        except ValueError:
+            return
+        if limpo in _CAMINHOS_GENERICOS or (chave, limpo) in ja_tem:
+            return
+        ja_tem.add((chave, limpo))
+        sugestoes.append(
+            {
+                "plataforma": chave,
+                "plataforma_nome": perfis_monitorados.PLATAFORMAS[chave],
+                "arroba": limpo,
+                "link": perfis_monitorados.url_do_perfil(chave, limpo),
+            }
+        )
+
+    for chave, padrao in _LINKS_NA_BIO.items():
+        for achado in padrao.findall(texto):
+            adicionar(chave, achado)
+
+    # @ sem link explícito: a praxe é ser o Instagram da pessoa.
+    for achado in _ARROBA_SOLTA.findall(_URL_NA_BIO.sub(" ", texto)):
+        adicionar("instagram", achado)
+    return sugestoes[:6]
+
+
 def consultar(plataforma: str, arroba: str) -> dict:
     """Perfil publico para a tela confirmar, ou os dados digitados em `manual`."""
     plataforma = (plataforma or "").strip().lower()
@@ -241,6 +300,7 @@ def consultar(plataforma: str, arroba: str) -> dict:
         "consulta": False,
         "fonte": "",
         "aviso": "",
+        "sugestoes": [],
     }
 
     try:
@@ -269,4 +329,5 @@ def consultar(plataforma: str, arroba: str) -> dict:
     perfil["fonte"] = fonte
     if not perfil["link"]:
         perfil["link"] = link
+    perfil["sugestoes"] = _sugestoes_da_bio(perfil.get("bio") or "", plataforma, arroba)
     return perfil

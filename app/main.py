@@ -1383,7 +1383,7 @@ def _contexto_perfis(request: Request, erro: str = "", mensagem: str = "") -> di
     textos = {variante["texto"] for variante in dados["variantes"]}
     return {
         "estado": dados,
-        "plataformas": perfis_core.PLATAFORMAS,
+        "plataformas": perfis_core.PLATAFORMAS_OFERECIDAS,
         "sugestoes": [
             texto
             for texto in perfis_core.sugerir_variantes(criadora_id)
@@ -1602,6 +1602,7 @@ def salvar_perfis_monitorados(
     arroba: list[str] = Form([]),
     nome_publico: str = Form(""),
     voltar_para: str = Form(""),
+    avancar: str = Form(""),
 ):
     criadora_id = request.state.user["id"]
     destino = _destino_do_formulario(voltar_para)
@@ -1645,14 +1646,18 @@ def salvar_perfis_monitorados(
             destino, 1, "mensagem", "Nenhum perfil novo para salvar."
         )
     _espelhar_instagram_no_perfil_de_busca(criadora_id, instagram_salvo)
-    if destino == "/onboarding":
+    texto_salvo = f"{adicionados} perfil(is) salvo(s)."
+    if destino == "/onboarding" and (avancar or "").strip().lower() in {
+        "sim",
+        "1",
+        "on",
+    }:
         perfis_core.salvar_passo(criadora_id, 2)
-        return _redirecionar_com(
-            destino, 2, "mensagem", f"{adicionados} perfil(is) salvo(s)."
-        )
-    return _redirecionar_com(
-        destino, 1, "mensagem", f"{adicionados} perfil(is) salvo(s)."
-    )
+        return _redirecionar_com(destino, 2, "mensagem", texto_salvo)
+    # Sem "continuar", a criadora fica no passo 1 e pode cadastrar mais contas.
+    if destino == "/onboarding":
+        perfis_core.salvar_passo(criadora_id, 1)
+    return _redirecionar_com(destino, 1, "mensagem", texto_salvo)
 
 
 @app.post("/onboarding/perfis/verificar")
@@ -1762,7 +1767,7 @@ def excluir_variante_do_onboarding(
 @app.post("/onboarding/concluir", dependencies=_csrf())
 def concluir_onboarding(request: Request):
     perfis_core.concluir(request.state.user["id"])
-    return RedirectResponse("/onboarding?passo=4", status_code=303)
+    return RedirectResponse("/onboarding?passo=3", status_code=303)
 
 
 def _executar_primeira_busca_provedores(
@@ -1954,17 +1959,17 @@ def comecar_onboarding(request: Request, tarefas: BackgroundTasks):
 def salvar_pagina_do_onboarding(request: Request, url: str = Form("")):
     if not (url or "").strip():
         return _redirecionar_com(
-            "/onboarding", 3, "erro", "Informe o endereço da sua página."
+            "/onboarding", 1, "erro", "Informe o endereço da sua página."
         )
     try:
         perfis_core.salvar_pagina(
             request.state.user["id"], url, origem="onboarding"
         )
     except ValueError as erro:
-        return _redirecionar_com("/onboarding", 3, "erro", str(erro))
+        return _redirecionar_com("/onboarding", 1, "erro", str(erro))
     return _redirecionar_com(
         "/onboarding",
-        3,
+        1,
         "mensagem",
         "Página adicionada às suas páginas oficiais.",
     )
@@ -1973,14 +1978,14 @@ def salvar_pagina_do_onboarding(request: Request, url: str = Form("")):
 @app.post("/onboarding/paginas/continuar", dependencies=_csrf())
 def continuar_paginas_do_onboarding(request: Request):
     perfis_core.marcar_paginas_vistas(request.state.user["id"])
-    return RedirectResponse("/onboarding?passo=4", status_code=303)
+    return RedirectResponse("/onboarding?passo=2", status_code=303)
 
 
 @app.post("/onboarding/busca", dependencies=_csrf())
 def primeira_busca_do_onboarding(request: Request, tarefas: BackgroundTasks):
     """Compatibilidade: o botão antigo agora é o mesmo do Começar."""
     ok, texto = _disparar_primeira_busca(request.state.user["id"], tarefas)
-    return _redirecionar_com("/onboarding", 4, "mensagem" if ok else "erro", texto)
+    return _redirecionar_com("/onboarding", 3, "mensagem" if ok else "erro", texto)
 
 
 @app.get(
@@ -2392,11 +2397,48 @@ def _baixar_miniatura(url: str) -> str:
 
 
 def _buscar_postagens_instagram(alvo: dict) -> list[dict]:
-    """Busca postagens recentes e calcula o pHash das miniaturas (rota legada)."""
+    """Postagens de todas as contas do Instagram da criadora.
+
+    As referências de imagem podem vir de qualquer conta monitorada, não só do
+    @ principal do cadastro.
+    """
     dados_alvo = dict(alvo) if not isinstance(alvo, dict) else alvo
-    _perfil, posts = instagram.buscar_postagens(
-        dados_alvo.get("public_handle") or ""
-    )
+    contas: list[str] = []
+    principal = (dados_alvo.get("public_handle") or "").strip().lstrip("@").lower()
+    if principal:
+        contas.append(principal)
+    try:
+        for perfil in db.listar_perfis_monitorados(
+            int(dados_alvo.get("id") or 0), status="ativo"
+        ):
+            arroba = (perfil["arroba"] or "").strip().lstrip("@").lower()
+            if perfil["plataforma"] == "instagram" and arroba and arroba not in contas:
+                contas.append(arroba)
+    except Exception:
+        logger.warning("Não foi possível listar os perfis monitorados", exc_info=True)
+    if not contas:
+        raise BuscaInstagramIndisponivel("Nenhuma conta do Instagram configurada.")
+
+    posts: list[dict] = []
+    vistos: set[str] = set()
+    falhas: list[Exception] = []
+    for conta in contas:
+        try:
+            _perfil, achados = instagram.buscar_postagens(conta)
+        except BuscaInstagramIndisponivel as erro:
+            falhas.append(erro)
+            continue
+        for post in achados:
+            codigo = (
+                post.get("shortcode") or post.get("codigo") or post.get("url") or ""
+            )
+            if codigo and codigo in vistos:
+                continue
+            if codigo:
+                vistos.add(codigo)
+            posts.append(post)
+    if not posts and falhas:
+        raise falhas[0]
     return posts
 
 
@@ -2476,6 +2518,13 @@ def revisao(
     pagina_atual = min(max(1, _inteiro(pagina, 1)), total_paginas)
     inicio = (pagina_atual - 1) * revisao_core.POR_PAGINA
     grupos_pagina = grupos[inicio : inicio + revisao_core.POR_PAGINA]
+    # A foto do site entra no card quando já foi coletada; sem isso, o card
+    # oferece o botão para tentar trazê-la.
+    com_foto = db.candidatos_com_miniatura(
+        [int(candidato_id) for grupo in grupos_pagina for candidato_id in grupo["ids"]]
+    )
+    for grupo in grupos_pagina:
+        grupo["tem_miniatura"] = int(grupo["principal"]["id"]) in com_foto
 
     contadores = db.contar_painel_revisao(alvo["id"], limiar)
     contagens_fila = {
@@ -2574,6 +2623,35 @@ def decidir_reupload(
             f"&mensagem={quote(mensagem)}"
         )
     return RedirectResponse(destino, status_code=303)
+
+
+@app.post("/revisao/{candidato_id}/foto", dependencies=_csrf())
+async def buscar_foto_do_candidato(
+    request: Request,
+    candidato_id: int,
+    target_user_id: int = Form(0),
+    status: str = Form("pending"),
+):
+    """Tenta trazer a foto pública do site para o card de revisão."""
+    candidato = _candidato_visivel(request, candidato_id)
+    resultado = await run_in_threadpool(
+        candidatos_imagem_core.coletar_candidato,
+        int(candidato_id),
+        criadora_id=int(candidato.get("user_id") or 0),
+    )
+    estado = str(resultado.get("estado") or "")
+    if estado == "ok":
+        texto = "Foto do site carregada."
+    elif estado == "sem_consentimento":
+        texto = "A revisão com imagem está desligada na sua conta."
+    elif estado == "sem_imagem":
+        texto = "O site não publica uma foto que possamos trazer."
+    else:
+        texto = resultado.get("motivo") or "Não foi possível trazer a foto do site."
+    consulta = f"target_user_id={int(target_user_id or 0)}&status={quote(status or 'pending')}"
+    return RedirectResponse(
+        f"/revisao?{consulta}&mensagem={quote(texto)}", status_code=303
+    )
 
 
 def _resposta_revisao(request: Request, dados: dict, destino: str):
@@ -3256,13 +3334,17 @@ def admin_dominios(
     status: str = "",
     foco: str = "",
     ativo: str = "",
+    pagina: str = "1",
     mensagem: str = "",
     erro: str = "",
 ):
-    """Console de dominios de foco do operador (card K1)."""
-    itens = db.listar_dominios_suspeitos(None)
+    """Console único de domínios: grid enxuto; cada item abre o cadastro."""
+    todos = db.listar_dominios_suspeitos(None)
+    contagens = {"todos": len(todos)}
+    for chave in db.STATUS_DOMINIO:
+        contagens[chave] = sum(1 for item in todos if item["status"] == chave)
     itens = dominios_admin.filtrar(
-        itens, busca=busca, tipo=tipo, status=status, foco=foco, ativo=ativo
+        todos, busca=busca, tipo=tipo, status=status, foco=foco, ativo=ativo
     )
     itens.sort(
         key=lambda item: (
@@ -3272,14 +3354,21 @@ def admin_dominios(
             item["dominio"],
         )
     )
-    for item in itens[:100]:
-        item["contadores"] = dominios_admin.contadores(item["dominio"])
+    por_pagina = 24
+    total = len(itens)
+    total_paginas = max(1, -(-total // por_pagina))
+    pagina_atual = min(max(1, _inteiro(pagina, 1)), total_paginas)
+    inicio = (pagina_atual - 1) * por_pagina
+    focos = db.dominios_foco()
     return templates.TemplateResponse(
         request,
         "admin_dominios.html",
         {
-            "dominios": itens[:100],
-            "total": len(itens),
+            "dominios": itens[inicio : inicio + por_pagina],
+            "total": total,
+            "contagens": contagens,
+            "pagina": pagina_atual,
+            "total_paginas": total_paginas,
             "tipos": db.TIPOS_DOMINIO,
             "status_opcoes": db.STATUS_DOMINIO,
             "filtros": {
@@ -3294,10 +3383,35 @@ def admin_dominios(
             "coletor_disponivel": coletor_disponivel(),
             "coletor_config": coletor.configuracao(),
             "coletor_logs": db.listar_coleta_log(15),
-            "focos": db.dominios_foco(),
-            "cota_focos": min(
-                len(db.dominios_foco()), consultas_vazamento.MAXIMO_FOCOS
-            ),
+            "focos": focos,
+            "cota_focos": min(len(focos), consultas_vazamento.MAXIMO_FOCOS),
+        },
+    )
+
+
+@app.get(
+    "/admin/dominios/{dominio}",
+    response_class=HTMLResponse,
+    dependencies=[Depends(exigir_admin)],
+)
+def admin_dominio_detalhe(
+    request: Request, dominio: str, mensagem: str = "", erro: str = ""
+):
+    """Um domínio por vez, com todos os dados e o formulário de edição."""
+    registro = db.obter_dominio_suspeito(dominio)
+    if registro is None:
+        raise HTTPException(status_code=404, detail="Domínio não encontrado.")
+    item = dict(registro)
+    item["contadores"] = dominios_admin.contadores(item["dominio"])
+    return templates.TemplateResponse(
+        request,
+        "admin_dominio.html",
+        {
+            "dominio": item,
+            "tipos": db.TIPOS_DOMINIO,
+            "status_opcoes": db.STATUS_DOMINIO,
+            "mensagem": mensagem,
+            "erro": erro,
         },
     )
 
@@ -3541,48 +3655,11 @@ def analise_dados(request: Request):
     response_class=HTMLResponse,
     dependencies=[Depends(exigir_admin)],
 )
-def dominios_suspeitos_pagina(
-    request: Request, status: str = "observado", mensagem: str = ""
-):
-    """Revisao humana dos dominios vistos nas buscas, com decisao por dominio."""
-    if status not in {*dominios_core.STATUS, "todos"}:
-        status = "observado"
-    itens = db.listar_dominios_suspeitos(None if status == "todos" else status)
-    itens.sort(
-        key=lambda item: (
-            -int(item.get("nota") or 0),
-            -int(item["n_execucoes_distintas"] or 0),
-            item["dominio"],
-        )
-    )
-    return templates.TemplateResponse(
-        request,
-        "dominios.html",
-        {
-            "dominios": itens,
-            "status_atual": status,
-            "tipos": dominios_core.TIPOS,
-            "status_opcoes": dominios_core.STATUS,
-            "rotulos": {
-                "observado": "Vistos nas buscas",
-                "sugerido": "Sugeridos",
-                "aprovado": "Aprovados",
-                "rejeitado": "Rejeitados",
-                "todos": "Todos",
-            },
-            "contagens": {
-                **{
-                    chave: len(db.listar_dominios_suspeitos(chave))
-                    for chave in dominios_core.STATUS
-                },
-                "todos": len(db.listar_dominios_suspeitos(None)),
-            },
-            "limiar": dominios_core.limiar(),
-            "minimo_execucoes": dominios_core.minimo_execucoes(),
-            "minimo_criadoras": dominios_core.minimo_criadoras(),
-            "mensagem": mensagem,
-        },
-    )
+def dominios_suspeitos_pagina(request: Request):
+    """Só existe um conceito de domínio: esta rota leva ao console único."""
+    consulta = request.url.query
+    destino = "/admin/dominios" + (f"?{consulta}" if consulta else "")
+    return RedirectResponse(destino, status_code=303)
 
 
 @app.post("/dominios/{dominio}/status", dependencies=_admin_csrf())
@@ -3616,7 +3693,7 @@ def atualizar_dominio_suspeito(
         ip=seguranca.ip_do_cliente(request),
     )
     return RedirectResponse(
-        f"/dominios?mensagem={quote(texto)}", status_code=303
+        f"/admin/dominios/{quote(dominio)}?mensagem={quote(texto)}", status_code=303
     )
 
 

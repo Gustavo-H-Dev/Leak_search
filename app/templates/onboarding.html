@@ -103,10 +103,49 @@
       </details>
 
       <div class="flex flex-wrap items-center gap-2">
-        {{ botao("Salvar e continuar", tipo="submit") }}
+        <button type="submit" name="avancar" value="nao" class="ds-btn ds-btn--secundario">Salvar</button>
+        <button type="submit" name="avancar" value="sim" class="ds-btn ds-btn--primario">Salvar e continuar</button>
         <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/">Continuar depois</a>
       </div>
     </form>
+
+    <div class="mt-6 border-t border-borda pt-4" aria-labelledby="paginas-titulo">
+      <h2 class="ds-card__titulo" id="paginas-titulo">Suas páginas</h2>
+      <p class="ds-card__texto">
+        Um site, uma loja ou uma página sua fazem parte do mesmo cadastro do
+        perfil: é por elas que a busca sabe o que é seu e não trata como
+        vazamento.
+      </p>
+
+      {% if paginas_oficiais %}
+      <ul class="ds-lista">
+        {% for pagina in paginas_oficiais %}
+        <li class="ds-lista__item">
+          <div class="min-w-0">
+            <p class="ds-lista__titulo break-words">{{ pagina.dominio }}</p>
+            <p class="ds-lista__texto break-words">{{ pagina.url }}</p>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="ds-dica">
+        Ainda não encontramos páginas suas. Se você tem um site ou uma loja, pode
+        adicionar aqui — ou seguir sem elas.
+      </p>
+      {% endif %}
+
+      <form method="post" action="/onboarding/paginas" class="ds-form mt-4">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="pagina-oficial">Adicionar uma página sua</label>
+          <input class="ds-input" id="pagina-oficial" name="url" maxlength="500" inputmode="url"
+                 placeholder="https://seu-site.com">
+          <p class="ds-dica">Só o endereço. Não pedimos fotos nem conteúdo.</p>
+        </div>
+        <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Adicionar página</button>
+      </form>
+    </div>
 
     <template id="modelo-linha-perfil">
       <div class="grid items-end gap-2 sm:grid-cols-[10rem_1fr_auto]" data-perfil-linha>
@@ -141,6 +180,7 @@
           <p class="ds-perfil-confirmacao__bio" data-confirmar-bio hidden></p>
         </div>
         <p class="ds-alerta mt-3" data-confirmar-aviso hidden></p>
+        <div class="mt-3 grid gap-1" data-confirmar-sugestoes hidden></div>
         <p class="ds-card__texto">Confira a foto, o @ e o link antes de salvar.</p>
         <div class="ds-modal__acoes">
           <button type="button" class="ds-btn ds-btn--secundario" data-confirmar-nao>Não, corrigir</button>
@@ -157,56 +197,6 @@
       <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/onboarding?passo=1">Voltar</a>
       <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/">Continuar depois</a>
     </div>
-
-  {% elif passo == 3 %}
-  <section class="ds-card" aria-labelledby="paginas-titulo">
-    <header class="ds-card__cabecalho">
-      <div>
-        <h2 class="ds-card__titulo" id="paginas-titulo">Onde você publica</h2>
-        <p class="ds-card__texto">
-          Estas são as páginas que já reconhecemos como suas. Confirme para a
-          busca não tratar o seu próprio conteúdo como vazamento.
-        </p>
-      </div>
-    </header>
-
-    {% if paginas_oficiais %}
-    <ul class="ds-lista">
-      {% for pagina in paginas_oficiais %}
-      <li class="ds-lista__item">
-        <div class="min-w-0">
-          <p class="ds-lista__titulo break-words">{{ pagina.dominio }}</p>
-          <p class="ds-lista__texto break-words">{{ pagina.url }}</p>
-        </div>
-      </li>
-      {% endfor %}
-    </ul>
-    {% else %}
-    <p class="ds-dica">
-      Ainda não encontramos páginas suas. Se você tem um site ou uma loja, pode
-      adicionar agora — ou seguir sem elas.
-    </p>
-    {% endif %}
-
-    <form method="post" action="/onboarding/paginas" class="ds-form mt-4">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <div class="ds-campo">
-        <label class="ds-rotulo" for="pagina-oficial">Adicionar uma página sua</label>
-        <input class="ds-input" id="pagina-oficial" name="url" maxlength="500" inputmode="url"
-               placeholder="https://seu-site.com">
-        <p class="ds-dica">Só o endereço. Não pedimos fotos nem conteúdo.</p>
-      </div>
-      <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Adicionar página</button>
-    </form>
-
-    <form method="post" action="/onboarding/paginas/continuar" class="mt-4">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <div class="flex flex-wrap items-center gap-2">
-        <button type="submit" class="ds-btn ds-btn--primario">Estas são minhas, continuar</button>
-        <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/onboarding?passo=2">Voltar</a>
-      </div>
-    </form>
-  </section>
 
   {% else %}
   <section class="ds-card" aria-labelledby="resumo-titulo">
@@ -288,7 +278,7 @@
     </p>
 
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/onboarding?passo=3">Voltar</a>
+      <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/onboarding?passo=2">Voltar</a>
       <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/">Continuar depois</a>
     </div>
   </section>

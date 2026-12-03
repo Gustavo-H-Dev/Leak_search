@@ -1,17 +1,26 @@
 {% extends "base.html" %}
-{% block titulo %}Domínios de foco{% endblock %}
+{% block titulo %}Domínios{% endblock %}
 {% block conteudo %}
-<div class="mx-auto grid w-full max-w-5xl gap-4 py-2">
+{% set rotulos = {
+  "observado": "Vistos nas buscas",
+  "sugerido": "Sugeridos",
+  "aprovado": "Aprovados",
+  "rejeitado": "Rejeitados",
+  "todos": "Todos",
+} %}
+{% set consulta_filtros = "busca=" ~ (filtros.busca|urlencode) ~ "&tipo=" ~ filtros.tipo
+  ~ "&foco=" ~ filtros.foco ~ "&ativo=" ~ filtros.ativo %}
+<div class="mx-auto grid w-full max-w-6xl gap-4 py-2">
 
   <header>
     <span class="ds-eyebrow">Operador</span>
     <h1 class="mt-2 mb-1 text-[clamp(1.6rem,5vw,2.25rem)] font-bold leading-tight tracking-tight text-texto">
-      Domínios de foco
+      Domínios
     </h1>
     <p class="ds-card__texto">
-      Domínios aprovados somam na nota; os de foco entram em toda busca com
-      prioridade. Uso misto conta menos. O coletor lê apenas o texto público das
-      páginas — nunca mídia — e “Verificar agora” só funciona com ele ligado.
+      Uma página só para todos os domínios: os vistos nas buscas, os sugeridos e
+      os de foco. Domínios aprovados somam na nota; os de foco entram em toda
+      busca com prioridade. Clique em um domínio para ver todos os dados.
       {% if not coletor_disponivel %}
       <strong>O coletor está desligado; nada é acessado até você ligar abaixo.</strong>
       {% endif %}
@@ -25,9 +34,145 @@
   {% if mensagem %}<p class="ds-alerta ds-alerta--sucesso" role="status">{{ mensagem }}</p>{% endif %}
   {% if erro %}<p class="ds-alerta ds-alerta--erro" role="alert">{{ erro }}</p>{% endif %}
 
-  <section class="ds-card" aria-labelledby="coletor-titulo">
-    <h2 id="coletor-titulo" class="ds-card__titulo">Coletor seguro (K0)</h2>
-    <p class="ds-card__texto">
+  <nav class="flex flex-wrap gap-2" aria-label="Status dos domínios">
+    {% for chave in ["observado", "sugerido", "aprovado", "rejeitado"] %}
+    <a class="ds-btn ds-btn--pequeno {% if filtros.status == chave %}ds-btn--primario{% else %}ds-btn--fantasma{% endif %}"
+       href="/admin/dominios?status={{ chave }}&{{ consulta_filtros }}">
+      {{ rotulos[chave] }} ({{ contagens.get(chave, 0) }})
+    </a>
+    {% endfor %}
+    <a class="ds-btn ds-btn--pequeno {% if not filtros.status %}ds-btn--primario{% else %}ds-btn--fantasma{% endif %}"
+       href="/admin/dominios?{{ consulta_filtros }}">
+      {{ rotulos["todos"] }} ({{ contagens.todos }})
+    </a>
+  </nav>
+
+  <form class="ds-card" method="get" action="/admin/dominios" aria-label="Filtrar domínios">
+    <input type="hidden" name="status" value="{{ filtros.status }}">
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="busca">Buscar</label>
+        <input class="ds-input" id="busca" name="busca" value="{{ filtros.busca }}" placeholder="domínio ou observação">
+      </div>
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="filtro-tipo">Tipo</label>
+        <select class="ds-input" id="filtro-tipo" name="tipo">
+          <option value="">Todos</option>
+          {% for tipo in tipos %}
+          <option value="{{ tipo }}"{% if filtros.tipo == tipo %} selected{% endif %}>{{ tipo }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="filtro-foco">Foco</label>
+        <select class="ds-input" id="filtro-foco" name="foco">
+          <option value="">Todos</option>
+          <option value="sim"{% if filtros.foco == "sim" %} selected{% endif %}>Sim</option>
+          <option value="nao"{% if filtros.foco == "nao" %} selected{% endif %}>Não</option>
+        </select>
+      </div>
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="filtro-ativo">Ativo</label>
+        <select class="ds-input" id="filtro-ativo" name="ativo">
+          <option value="">Todos</option>
+          <option value="sim"{% if filtros.ativo == "sim" %} selected{% endif %}>Sim</option>
+          <option value="nao"{% if filtros.ativo == "nao" %} selected{% endif %}>Não</option>
+          <option value="desconhecido"{% if filtros.ativo == "desconhecido" %} selected{% endif %}>Desconhecido</option>
+        </select>
+      </div>
+    </div>
+    <div class="mt-3 flex flex-wrap gap-2">
+      <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Filtrar</button>
+      <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/admin/dominios">Limpar</a>
+    </div>
+  </form>
+
+  <form id="lote-form" class="ds-card flex flex-wrap items-end gap-2"
+        method="post" action="/admin/dominios/lote">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="ds-campo">
+      <label class="ds-rotulo" for="lote-acao">Ação em lote</label>
+      <select class="ds-input" id="lote-acao" name="acao" required>
+        <option value="">Escolha</option>
+        <option value="foco_sim">Marcar como foco</option>
+        <option value="foco_nao">Tirar do foco</option>
+        <option value="aprovar">Aprovar</option>
+        <option value="rejeitar">Rejeitar</option>
+        <option value="uso_misto_sim">Marcar uso misto</option>
+        <option value="uso_misto_nao">Tirar uso misto</option>
+      </select>
+    </div>
+    <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Aplicar aos marcados</button>
+    <p class="ds-dica m-0">{{ total }} domínio(s) no filtro.</p>
+  </form>
+
+  <section class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Domínios">
+    {% for item in dominios %}
+    <article class="ds-card flex min-w-0 flex-col gap-2">
+      <p class="ds-lista__texto m-0 flex items-start gap-2">
+        <input type="checkbox" name="dominios" value="{{ item.dominio }}" form="lote-form"
+               aria-label="Selecionar {{ item.dominio }}">
+        <a class="break-words font-semibold no-underline" href="/admin/dominios/{{ item.dominio|urlencode }}">{{ item.dominio }}</a>
+      </p>
+      <p class="m-0 flex flex-wrap gap-1">
+        <span class="ds-badge ds-badge--info">{{ item.tipo }}</span>
+        <span class="ds-badge ds-badge--alerta">{{ rotulos.get(item.status, item.status) }}</span>
+        {% if item.foco %}<span class="ds-badge ds-badge--sucesso">foco</span>{% endif %}
+        {% if item.uso_misto %}<span class="ds-badge ds-badge--alerta">uso misto</span>{% endif %}
+        <span class="ds-badge ds-badge--info">ativo: {{ item.ativo }}</span>
+      </p>
+      <p class="ds-lista__texto m-0">
+        {{ item.n_aparicoes }} aparições · {{ item.n_confirmados }} confirmados ·
+        nota {{ item.nota }}/100
+      </p>
+      <p class="m-0 mt-auto">
+        <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/admin/dominios/{{ item.dominio|urlencode }}">Abrir cadastro</a>
+      </p>
+    </article>
+    {% else %}
+    <p class="ds-card__texto">Nenhum domínio com os filtros atuais.</p>
+    {% endfor %}
+  </section>
+
+  {% if total_paginas > 1 %}
+  <nav class="flex flex-wrap items-center justify-between gap-2" aria-label="Paginação">
+    {% if pagina > 1 %}
+    <a class="ds-btn ds-btn--fantasma ds-btn--pequeno"
+       href="/admin/dominios?status={{ filtros.status }}&{{ consulta_filtros }}&pagina={{ pagina - 1 }}">Anterior</a>
+    {% else %}
+    <span></span>
+    {% endif %}
+    <span class="text-sm text-texto-suave">Página {{ pagina }} de {{ total_paginas }}</span>
+    {% if pagina < total_paginas %}
+    <a class="ds-btn ds-btn--fantasma ds-btn--pequeno"
+       href="/admin/dominios?status={{ filtros.status }}&{{ consulta_filtros }}&pagina={{ pagina + 1 }}">Próxima</a>
+    {% else %}
+    <span></span>
+    {% endif %}
+  </nav>
+  {% endif %}
+
+  <details class="ds-card">
+    <summary class="cursor-pointer text-sm font-semibold text-primaria-clara">Cadastrar em massa</summary>
+    <form class="ds-form mt-3" method="post" action="/admin/dominios/importar">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="importar-lista">Uma linha por domínio</label>
+        <textarea class="ds-input" id="importar-lista" name="lista" rows="4"
+                  placeholder="dominio.com
+outro.com, forum, sugerido, nao, nao, observação"></textarea>
+      </div>
+      <p class="ds-dica">
+        Ou CSV: domínio, tipo, status, foco, uso misto, observação. Domínio que
+        já existe não é alterado.
+      </p>
+      <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Importar</button>
+    </form>
+  </details>
+
+  <details class="ds-card">
+    <summary class="cursor-pointer text-sm font-semibold text-primaria-clara">Coletor seguro (K0)</summary>
+    <p class="ds-card__texto mt-3">
       Quando ligado, o coletor lê o texto público das páginas (título, contagens
       e datas) e baixa imagens públicas dos resultados só na memória, para
       comparar com as referências da criadora. Ele respeita o robots.txt, não
@@ -85,12 +230,9 @@
       User-Agent de navegador comum (decisão do dono). Cada leitura fica em
       <code>coleta_log</code> sem nenhum conteúdo de página.
     </p>
-  </section>
 
-  {% if coletor_logs %}
-  <section class="ds-card" aria-labelledby="leituras-titulo">
-    <h2 id="leituras-titulo" class="ds-card__titulo">Últimas leituras do coletor</h2>
-    <div class="overflow-x-auto">
+    {% if coletor_logs %}
+    <div class="mt-3 overflow-x-auto">
       <table class="ds-tabela">
         <thead>
           <tr>
@@ -101,10 +243,7 @@
           {% for log in coletor_logs %}
           <tr>
             <td>{{ log.executado_em[:16]|replace("T", " ") }}</td>
-            <td class="break-words">
-              {{ log.dominio }}
-              {% if log.url %}<br><span class="ds-dica">{{ log.url[:70] }}</span>{% endif %}
-            </td>
+            <td class="break-words">{{ log.dominio }}</td>
             <td>{{ log.backend or "—" }}</td>
             <td>{{ log.status_http or "—" }}</td>
             <td>{{ log.estado }}</td>
@@ -114,185 +253,7 @@
         </tbody>
       </table>
     </div>
-  </section>
-  {% endif %}
-
-  <form class="ds-card ds-form" method="get" action="/admin/dominios" aria-label="Filtrar domínios">
-    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-      <div class="ds-campo">
-        <label class="ds-rotulo" for="busca">Buscar</label>
-        <input class="ds-input" id="busca" name="busca" value="{{ filtros.busca }}" placeholder="domínio ou observação">
-      </div>
-      <div class="ds-campo">
-        <label class="ds-rotulo" for="filtro-tipo">Tipo</label>
-        <select class="ds-input" id="filtro-tipo" name="tipo">
-          <option value="">Todos</option>
-          {% for tipo in tipos %}
-          <option value="{{ tipo }}"{% if filtros.tipo == tipo %} selected{% endif %}>{{ tipo }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="ds-campo">
-        <label class="ds-rotulo" for="filtro-status">Status</label>
-        <select class="ds-input" id="filtro-status" name="status">
-          <option value="">Todos</option>
-          {% for status in status_opcoes %}
-          <option value="{{ status }}"{% if filtros.status == status %} selected{% endif %}>{{ status }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="ds-campo">
-        <label class="ds-rotulo" for="filtro-foco">Foco</label>
-        <select class="ds-input" id="filtro-foco" name="foco">
-          <option value="">Todos</option>
-          <option value="sim"{% if filtros.foco == "sim" %} selected{% endif %}>Sim</option>
-          <option value="nao"{% if filtros.foco == "nao" %} selected{% endif %}>Não</option>
-        </select>
-      </div>
-      <div class="ds-campo">
-        <label class="ds-rotulo" for="filtro-ativo">Ativo</label>
-        <select class="ds-input" id="filtro-ativo" name="ativo">
-          <option value="">Todos</option>
-          <option value="sim"{% if filtros.ativo == "sim" %} selected{% endif %}>Sim</option>
-          <option value="nao"{% if filtros.ativo == "nao" %} selected{% endif %}>Não</option>
-          <option value="desconhecido"{% if filtros.ativo == "desconhecido" %} selected{% endif %}>Desconhecido</option>
-        </select>
-      </div>
-    </div>
-    <div class="flex flex-wrap gap-2">
-      <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Filtrar</button>
-      <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/admin/dominios">Limpar</a>
-    </div>
-  </form>
-
-  <form class="ds-card ds-form" method="post" action="/admin/dominios/importar">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <div class="ds-campo">
-      <label class="ds-rotulo" for="importar-lista">Cadastrar em massa</label>
-      <textarea class="ds-input" id="importar-lista" name="lista" rows="4"
-                placeholder="dominio.com
-outro.com, forum, sugerido, nao, nao, observação"></textarea>
-    </div>
-    <p class="ds-dica">
-      Uma linha por domínio, ou CSV: domínio, tipo, status, foco, uso misto,
-      observação. Domínio que já existe não é alterado.
-    </p>
-    <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Importar</button>
-  </form>
-
-  <form id="lote-form" class="ds-card flex flex-wrap items-end gap-2"
-        method="post" action="/admin/dominios/lote">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <div class="ds-campo">
-      <label class="ds-rotulo" for="lote-acao">Ação em lote</label>
-      <select class="ds-input" id="lote-acao" name="acao" required>
-        <option value="">Escolha</option>
-        <option value="foco_sim">Marcar como foco</option>
-        <option value="foco_nao">Tirar do foco</option>
-        <option value="aprovar">Aprovar</option>
-        <option value="rejeitar">Rejeitar</option>
-        <option value="uso_misto_sim">Marcar uso misto</option>
-        <option value="uso_misto_nao">Tirar uso misto</option>
-      </select>
-    </div>
-    <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Aplicar aos marcados</button>
-    <p class="ds-dica m-0">{{ total }} domínio(s) no filtro.</p>
-  </form>
-
-  {% for item in dominios %}
-  <article class="ds-card min-w-0" aria-labelledby="dominio-{{ loop.index }}">
-    <header class="ds-card__cabecalho">
-      <div class="min-w-0">
-        <p class="ds-lista__texto m-0">
-          <input type="checkbox" name="dominios" value="{{ item.dominio }}" form="lote-form"
-                 aria-label="Selecionar {{ item.dominio }}">
-          <strong class="break-words">{{ item.dominio }}</strong>
-        </p>
-        <p class="mt-1 flex flex-wrap gap-1">
-          <span class="ds-badge ds-badge--info">{{ item.tipo }}</span>
-          <span class="ds-badge ds-badge--alerta">{{ item.status }}</span>
-          {% if item.foco %}<span class="ds-badge ds-badge--sucesso">foco</span>{% endif %}
-          {% if item.uso_misto %}<span class="ds-badge ds-badge--alerta">uso misto</span>{% endif %}
-          <span class="ds-badge ds-badge--info">ativo: {{ item.ativo }}</span>
-          <span class="ds-badge ds-badge--info">origem: {{ item.origem }}</span>
-        </p>
-        {% if item.observacao %}<p class="ds-lista__texto mt-1 break-words">{{ item.observacao }}</p>{% endif %}
-        {% if item.verificado_em %}<p class="ds-dica">verificado em {{ item.verificado_em[:16]|replace("T", " ") }}{% if item.redireciona_para %} · redireciona para {{ item.redireciona_para }}{% endif %}</p>{% endif %}
-        {% if item.dominios_relacionados %}<p class="ds-dica">relacionados: {{ item.dominios_relacionados }}</p>{% endif %}
-      </div>
-      <span class="shrink-0 rounded-lg border border-borda px-2 py-1 text-sm font-bold" title="Nota por regras">
-        {{ item.nota }}/100
-      </span>
-    </header>
-
-    <p class="ds-lista__texto">
-      {{ item.contadores.aparicoes }} aparições · {{ item.contadores.confirmados }} confirmados ·
-      {{ item.contadores.removidos }} removidos · {{ item.contadores.reincidencias }} reincidências ·
-      tempo médio até remover: {{ item.contadores.tempo_medio_dias }} dia(s)
-    </p>
-
-    <form class="mt-3 grid gap-2 sm:grid-cols-2" method="post"
-          action="/admin/dominios/{{ item.dominio }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <div class="ds-campo">
-        <label class="ds-rotulo" for="tipo-{{ loop.index }}">Tipo</label>
-        <select class="ds-input" id="tipo-{{ loop.index }}" name="tipo">
-          {% for tipo in tipos %}
-          <option value="{{ tipo }}"{% if item.tipo == tipo %} selected{% endif %}>{{ tipo }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="ds-campo">
-        <label class="ds-rotulo" for="status-{{ loop.index }}">Status</label>
-        <select class="ds-input" id="status-{{ loop.index }}" name="status">
-          {% for status in status_opcoes %}
-          <option value="{{ status }}"{% if item.status == status %} selected{% endif %}>{{ status }}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="ds-campo">
-        <label class="ds-rotulo" for="foco-{{ loop.index }}">Foco</label>
-        <select class="ds-input" id="foco-{{ loop.index }}" name="foco">
-          <option value="sim"{% if item.foco %} selected{% endif %}>Sim</option>
-          <option value="nao"{% if not item.foco %} selected{% endif %}>Não</option>
-        </select>
-      </div>
-      <div class="ds-campo">
-        <label class="ds-rotulo" for="misto-{{ loop.index }}">Uso misto</label>
-        <select class="ds-input" id="misto-{{ loop.index }}" name="uso_misto">
-          <option value="sim"{% if item.uso_misto %} selected{% endif %}>Sim</option>
-          <option value="nao"{% if not item.uso_misto %} selected{% endif %}>Não</option>
-        </select>
-      </div>
-      <div class="ds-campo">
-        <label class="ds-rotulo" for="prioridade-{{ loop.index }}">Prioridade</label>
-        <input class="ds-input" id="prioridade-{{ loop.index }}" name="prioridade" type="number"
-               min="0" max="100" inputmode="numeric" value="{{ item.prioridade }}">
-      </div>
-      <div class="ds-campo">
-        <label class="ds-rotulo" for="ativo-{{ loop.index }}">Ativo</label>
-        <select class="ds-input" id="ativo-{{ loop.index }}" name="ativo">
-          <option value="sim"{% if item.ativo == "sim" %} selected{% endif %}>Sim</option>
-          <option value="nao"{% if item.ativo == "nao" %} selected{% endif %}>Não</option>
-          <option value="desconhecido"{% if item.ativo == "desconhecido" %} selected{% endif %}>Desconhecido</option>
-        </select>
-      </div>
-      <div class="ds-campo sm:col-span-2">
-        <label class="ds-rotulo" for="obs-{{ loop.index }}">Observação</label>
-        <input class="ds-input" id="obs-{{ loop.index }}" name="observacao" maxlength="500"
-               value="{{ item.observacao }}" placeholder="deixe em branco para manter">
-      </div>
-      <div class="flex flex-wrap gap-2 sm:col-span-2">
-        <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Salvar</button>
-      </div>
-    </form>
-    <form class="mt-2" method="post" action="/admin/dominios/{{ item.dominio }}/verificar">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">Verificar agora</button>
-    </form>
-  </article>
-  {% else %}
-  <p class="ds-card__texto">Nenhum domínio com os filtros atuais.</p>
-  {% endfor %}
+    {% endif %}
+  </details>
 </div>
 {% endblock %}

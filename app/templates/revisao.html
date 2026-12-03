@@ -316,6 +316,24 @@
       {% endif %}
     </header>
 
+    <div class="mt-2 flex flex-wrap items-center gap-3">
+      {% if grupo.tem_miniatura %}
+      <figure class="m-0 flex items-center gap-2">
+        <img class="h-20 w-20 rounded-lg border border-borda object-cover"
+             src="/imagens-candidatos/{{ candidato.id }}/miniatura"
+             alt="Prévia borrada da imagem do resultado" loading="lazy" width="80" height="80">
+        <figcaption class="ds-dica m-0 max-w-[10rem]">Prévia borrada do site</figcaption>
+      </figure>
+      {% else %}
+      <form method="post" action="/revisao/{{ candidato.id }}/foto">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
+        <input type="hidden" name="status" value="{{ status_atual }}">
+        <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">Tentar trazer a foto do site</button>
+      </form>
+      {% endif %}
+    </div>
+
     {% if candidato.snippet %}
     <p class="ds-card__texto break-words">{{ candidato.snippet|truncate(320) }}</p>
     {% endif %}

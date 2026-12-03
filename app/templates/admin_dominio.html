@@ -1,0 +1,186 @@
+{% extends "base.html" %}
+{% block titulo %}Domínio {{ dominio.dominio }}{% endblock %}
+{% block conteudo %}
+{% set rotulos = {
+  "observado": "Visto nas buscas",
+  "sugerido": "Sugerido",
+  "aprovado": "Aprovado",
+  "rejeitado": "Rejeitado",
+} %}
+<div class="mx-auto grid w-full max-w-4xl gap-4 py-2">
+
+  <nav aria-label="Voltar">
+    <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/admin/dominios">← Todos os domínios</a>
+  </nav>
+
+  <header>
+    <span class="ds-eyebrow">Domínio</span>
+    <h1 class="mt-2 mb-1 break-words text-[clamp(1.5rem,5vw,2rem)] font-bold leading-tight tracking-tight text-texto">
+      {{ dominio.dominio }}
+    </h1>
+    <p class="m-0 flex flex-wrap gap-1">
+      <span class="ds-badge ds-badge--info">{{ dominio.tipo }}</span>
+      <span class="ds-badge ds-badge--alerta">{{ rotulos.get(dominio.status, dominio.status) }}</span>
+      {% if dominio.foco %}<span class="ds-badge ds-badge--sucesso">foco</span>{% endif %}
+      {% if dominio.uso_misto %}<span class="ds-badge ds-badge--alerta">uso misto</span>{% endif %}
+      <span class="ds-badge ds-badge--info">ativo: {{ dominio.ativo }}</span>
+      <span class="ds-badge ds-badge--info">origem: {{ dominio.origem }}</span>
+    </p>
+    <p class="ds-dica">
+      Nota por regras: {{ dominio.nota }}/100 · prioridade {{ dominio.prioridade }}
+    </p>
+  </header>
+
+  {% if mensagem %}<p class="ds-alerta ds-alerta--sucesso" role="status">{{ mensagem }}</p>{% endif %}
+  {% if erro %}<p class="ds-alerta ds-alerta--erro" role="alert">{{ erro }}</p>{% endif %}
+
+  <section class="ds-card" aria-labelledby="resumo-titulo">
+    <h2 class="ds-card__titulo" id="resumo-titulo">Como aparece nas buscas</h2>
+    <p class="ds-lista__texto">
+      {{ dominio.contadores.aparicoes }} aparições ·
+      {{ dominio.contadores.confirmados }} confirmados ·
+      {{ dominio.contadores.removidos }} removidos ·
+      {{ dominio.contadores.reincidencias }} reincidências ·
+      tempo médio até remover: {{ dominio.contadores.tempo_medio_dias }} dia(s)
+    </p>
+    <dl class="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+      <div>
+        <dt class="text-texto-suave">Execuções distintas</dt>
+        <dd class="m-0">{{ dominio.n_execucoes_distintas }}</dd>
+      </div>
+      <div>
+        <dt class="text-texto-suave">Criadoras distintas</dt>
+        <dd class="m-0">{{ dominio.n_criadoras_distintas }}</dd>
+      </div>
+      <div>
+        <dt class="text-texto-suave">Primeira vez</dt>
+        <dd class="m-0">{{ (dominio.primeira_vez_em or "—")|string }}</dd>
+      </div>
+      <div>
+        <dt class="text-texto-suave">Última vez</dt>
+        <dd class="m-0">{{ (dominio.ultima_vez_em or "—")|string }}</dd>
+      </div>
+      {% if dominio.verificado_em %}
+      <div>
+        <dt class="text-texto-suave">Verificado em</dt>
+        <dd class="m-0">{{ dominio.verificado_em[:16]|replace("T", " ") }}</dd>
+      </div>
+      {% endif %}
+      {% if dominio.redireciona_para %}
+      <div>
+        <dt class="text-texto-suave">Redireciona para</dt>
+        <dd class="m-0 break-words">{{ dominio.redireciona_para }}</dd>
+      </div>
+      {% endif %}
+    </dl>
+
+    {% if dominio.motivos.sinais %}
+    <ul class="mt-3 grid gap-1 pl-5 text-sm text-texto-suave">
+      {% for sinal in dominio.motivos.sinais %}<li>{{ sinal }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+
+    {% if dominio.exemplo_url %}
+    <p class="ds-dica mt-3 break-words">
+      Exemplo: <a href="{{ dominio.exemplo_url }}" target="_blank" rel="noopener noreferrer nofollow">{{ dominio.exemplo_url }}</a>
+    </p>
+    {% endif %}
+    {% if dominio.dominios_relacionados %}
+    <p class="ds-dica break-words">Relacionados: {{ dominio.dominios_relacionados }}</p>
+    {% endif %}
+  </section>
+
+  <section class="ds-card" aria-labelledby="decisao-titulo">
+    <h2 class="ds-card__titulo" id="decisao-titulo">Decisão</h2>
+    <div class="flex flex-wrap items-end gap-3">
+      <form class="flex flex-wrap items-end gap-2" method="post"
+            action="/dominios/{{ dominio.dominio }}/status">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="acao" value="aprovar">
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="aprovar-tipo">Aprovar como</label>
+          <select class="ds-input" id="aprovar-tipo" name="tipo" required>
+            {% for tipo in tipos %}
+            <option value="{{ tipo }}"{% if dominio.tipo == tipo %} selected{% endif %}>{{ tipo }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <button type="submit" class="ds-btn ds-btn--primario ds-btn--pequeno">Aprovar</button>
+      </form>
+      {% if dominio.status != "rejeitado" %}
+      <form method="post" action="/dominios/{{ dominio.dominio }}/status">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="acao" value="rejeitar">
+        <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">Rejeitar</button>
+      </form>
+      {% endif %}
+      <form method="post" action="/admin/dominios/{{ dominio.dominio }}/verificar">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Verificar agora</button>
+      </form>
+    </div>
+    <p class="ds-dica mt-2">
+      Aprovar exige o tipo; só o aprovado muda a pontuação da busca.
+    </p>
+  </section>
+
+  <section class="ds-card" aria-labelledby="editar-titulo">
+    <h2 class="ds-card__titulo" id="editar-titulo">Cadastro do domínio</h2>
+    <form class="mt-3 grid gap-3 sm:grid-cols-2" method="post"
+          action="/admin/dominios/{{ dominio.dominio }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="tipo">Tipo</label>
+        <select class="ds-input" id="tipo" name="tipo">
+          {% for tipo in tipos %}
+          <option value="{{ tipo }}"{% if dominio.tipo == tipo %} selected{% endif %}>{{ tipo }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="status">Status</label>
+        <select class="ds-input" id="status" name="status">
+          {% for status in status_opcoes %}
+          <option value="{{ status }}"{% if dominio.status == status %} selected{% endif %}>{{ status }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="foco">Foco</label>
+        <select class="ds-input" id="foco" name="foco">
+          <option value="sim"{% if dominio.foco %} selected{% endif %}>Sim</option>
+          <option value="nao"{% if not dominio.foco %} selected{% endif %}>Não</option>
+        </select>
+      </div>
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="misto">Uso misto</label>
+        <select class="ds-input" id="misto" name="uso_misto">
+          <option value="sim"{% if dominio.uso_misto %} selected{% endif %}>Sim</option>
+          <option value="nao"{% if not dominio.uso_misto %} selected{% endif %}>Não</option>
+        </select>
+      </div>
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="prioridade">Prioridade</label>
+        <input class="ds-input" id="prioridade" name="prioridade" type="number"
+               min="0" max="100" inputmode="numeric" value="{{ dominio.prioridade }}">
+      </div>
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="ativo">Ativo</label>
+        <select class="ds-input" id="ativo" name="ativo">
+          <option value="sim"{% if dominio.ativo == "sim" %} selected{% endif %}>Sim</option>
+          <option value="nao"{% if dominio.ativo == "nao" %} selected{% endif %}>Não</option>
+          <option value="desconhecido"{% if dominio.ativo == "desconhecido" %} selected{% endif %}>Desconhecido</option>
+        </select>
+      </div>
+      <div class="ds-campo sm:col-span-2">
+        <label class="ds-rotulo" for="observacao">Observação</label>
+        <input class="ds-input" id="observacao" name="observacao" maxlength="500"
+               value="{{ dominio.observacao }}" placeholder="deixe em branco para manter">
+      </div>
+      <div class="flex flex-wrap gap-2 sm:col-span-2">
+        <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Salvar</button>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

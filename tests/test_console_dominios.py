@@ -69,9 +69,14 @@ def ambiente(tmp_path):
 def test_admin_acessa_o_console_de_dominios(ambiente):
     resposta = ambiente.cliente.get("/admin/dominios")
     assert resposta.status_code == 200
-    assert "Domínios de foco" in resposta.text
+    assert "Domínios" in resposta.text
     assert "Cadastrar em massa" in resposta.text
-    assert "Verificar agora" in resposta.text
+    assert "Coletor seguro (K0)" in resposta.text
+
+    # O cadastro de um dominio traz os dados e as acoes (grid -> item).
+    detalhe = ambiente.cliente.get("/admin/dominios/bunkr.cr")
+    assert detalhe.status_code == 200
+    assert "Verificar agora" in detalhe.text
 
 
 def test_admin_liga_o_coletor_seguro(ambiente):

@@ -84,23 +84,25 @@ def criadora(tmp_path):
             yield SimpleNamespace(cliente=cliente, id=user_id)
 
 
-def test_onboarding_abre_no_passo_1_com_quatro_etapas(criadora):
+def test_onboarding_abre_no_passo_1_com_tres_etapas(criadora):
     pagina = criadora.cliente.get("/onboarding")
     assert pagina.status_code == 200
-    assert "Passo 1 de 4" in pagina.text
+    assert "Passo 1 de 3" in pagina.text
     assert "aria-current=\"step\"" in pagina.text
+    # Perfil e páginas são uma coisa só: não existe etapa separada de site.
     for titulo in (
-        "Seu perfil",
+        "Seu perfil e suas páginas",
         "Como seu nome aparece",
-        "Onde você publica",
         "Combinado",
     ):
         assert titulo in pagina.text
+    assert "Suas páginas" in pagina.text
+    assert "Onde você publica" not in pagina.text
 
 
 def test_onboarding_deixa_o_agendamento_semanal_ativo(criadora):
     perfis_monitorados.salvar_perfil(criadora.id, "instagram", "marianax")
-    token = _csrf(criadora.cliente.get("/onboarding?passo=4").text)
+    token = _csrf(criadora.cliente.get("/onboarding?passo=3").text)
     with (
         patch.dict(os.environ, {"SERPAPI_API_KEY": "chave-teste"}),
         patch("app.main.consultas_vazamento.gerar_consultas_busca", return_value=[]),
@@ -372,21 +374,38 @@ def test_cadastro_pede_so_usuario_email_e_senha(criadora):
     assert "Mostrar senha" in pagina.text
 
 
-def test_passo_1_salva_o_nome_e_avanca(criadora):
+def test_passo_1_salva_e_so_avanca_quando_pedido(criadora):
     token = _csrf(criadora.cliente.get("/onboarding").text)
-    resposta = criadora.cliente.post(
+    ficou = criadora.cliente.post(
         "/onboarding/perfis",
         data={
             "csrf_token": token,
             "nome_publico": "Mari Nova",
             "plataforma": "instagram",
             "arroba": "marianax",
+            "avancar": "nao",
         },
         follow_redirects=False,
     )
-    assert resposta.status_code == 303
-    assert "passo=2" in resposta.headers["location"]
+    assert ficou.status_code == 303
+    # Sem "continuar", a criadora fica no passo 1 e cadastra mais contas.
+    assert "passo=1" in ficou.headers["location"]
     assert db.obter_usuario_por_id(criadora.id)["public_name"] == "Mari Nova"
+
+    token = _csrf(criadora.cliente.get("/onboarding").text)
+    seguiu = criadora.cliente.post(
+        "/onboarding/perfis",
+        data={
+            "csrf_token": token,
+            "nome_publico": "Mari Nova",
+            "plataforma": "instagram",
+            "arroba": "marianax",
+            "avancar": "sim",
+        },
+        follow_redirects=False,
+    )
+    assert seguiu.status_code == 303
+    assert "passo=2" in seguiu.headers["location"]
 
 
 def test_telas_da_criadora_nao_mostram_jargao(criadora):
@@ -402,7 +421,7 @@ def test_telas_da_criadora_nao_mostram_jargao(criadora):
         "smtp",
         "automatico_no_escopo",
     )
-    for url in ("/", "/onboarding", "/onboarding?passo=3", "/onboarding?passo=4", "/cadastro"):
+    for url in ("/", "/onboarding", "/onboarding?passo=2", "/onboarding?passo=3", "/cadastro"):
         pagina = criadora.cliente.get(url)
         assert pagina.status_code == 200, url
         html = pagina.text.lower()
@@ -419,28 +438,30 @@ def test_onboarding_retoma_no_passo_seguinte(criadora):
             "nome_publico": "Mari",
             "plataforma": "instagram",
             "arroba": "marianax",
+            "avancar": "sim",
         },
         follow_redirects=False,
     )
     retomada = criadora.cliente.get("/onboarding", follow_redirects=False)
     assert retomada.status_code == 200
-    assert "Passo 2 de 4" in retomada.text
+    assert "Passo 2 de 3" in retomada.text
 
 
-def test_passo_3_guarda_pagina_oficial(criadora):
-    token = _csrf(criadora.cliente.get("/onboarding?passo=3").text)
+def test_passo_1_guarda_pagina_oficial_sem_sair_do_passo(criadora):
+    token = _csrf(criadora.cliente.get("/onboarding").text)
     resposta = criadora.cliente.post(
         "/onboarding/paginas",
         data={"csrf_token": token, "url": "https://marianax.com"},
         follow_redirects=False,
     )
     assert resposta.status_code == 303
+    assert "passo=1" in resposta.headers["location"]
     paginas = db.listar_paginas_oficiais(criadora.id)
     assert [pagina["dominio"] for pagina in paginas] == ["marianax.com"]
 
 
-def test_passo_4_tem_um_unico_botao_comecar(criadora):
-    pagina = criadora.cliente.get("/onboarding?passo=4")
+def test_passo_3_tem_um_unico_botao_comecar(criadora):
+    pagina = criadora.cliente.get("/onboarding?passo=3")
     assert pagina.status_code == 200
     assert "/onboarding/comecar" in pagina.text
     assert "Só concluir" not in pagina.text
@@ -450,7 +471,7 @@ def test_passo_4_tem_um_unico_botao_comecar(criadora):
 
 def test_busca_inicial_roda_uma_vez_com_uma_consulta(criadora):
     perfis_monitorados.salvar_perfil(criadora.id, "instagram", "marianax")
-    token = _csrf(criadora.cliente.get("/onboarding?passo=4").text)
+    token = _csrf(criadora.cliente.get("/onboarding?passo=3").text)
     with (
         patch.dict(
             os.environ,
@@ -472,7 +493,7 @@ def test_busca_inicial_roda_uma_vez_com_uma_consulta(criadora):
         assert gerar.call_args.args[3] == 1
         assert executar.call_count == 1
 
-        token = _csrf(criadora.cliente.get("/onboarding?passo=4").text)
+        token = _csrf(criadora.cliente.get("/onboarding?passo=3").text)
         repetida = criadora.cliente.post(
             "/onboarding/comecar",
             data={"csrf_token": token},
@@ -484,7 +505,7 @@ def test_busca_inicial_roda_uma_vez_com_uma_consulta(criadora):
 
 def test_busca_inicial_percorre_todos_os_provedores_ativos(criadora):
     perfis_monitorados.salvar_perfil(criadora.id, "instagram", "marianax")
-    token = _csrf(criadora.cliente.get("/onboarding?passo=4").text)
+    token = _csrf(criadora.cliente.get("/onboarding?passo=3").text)
     with (
         patch.dict(
             os.environ,
@@ -531,7 +552,7 @@ def test_falha_do_provedor_nao_queima_a_busca_inicial(criadora):
     chave = f"primeira_busca_disparada:{criadora.id}"
     consulta = [{"modelo": "M1", "consulta": "marianax"}]
 
-    token = _csrf(criadora.cliente.get("/onboarding?passo=4").text)
+    token = _csrf(criadora.cliente.get("/onboarding?passo=3").text)
     with (
         patch.dict(os.environ, {"SERPAPI_API_KEY": "chave-teste"}),
         patch(
@@ -551,7 +572,7 @@ def test_falha_do_provedor_nao_queima_a_busca_inicial(criadora):
     assert falhou.status_code == 303
     assert db.obter_configuracao(chave) in (None, "")
 
-    token = _csrf(criadora.cliente.get("/onboarding?passo=4").text)
+    token = _csrf(criadora.cliente.get("/onboarding?passo=3").text)
     with (
         patch.dict(os.environ, {"SERPAPI_API_KEY": "chave-teste"}),
         patch(
@@ -569,7 +590,7 @@ def test_falha_do_provedor_nao_queima_a_busca_inicial(criadora):
     assert db.obter_configuracao(chave) == "1"
 
     # Depois de uma execução bem-sucedida, não dispara outra.
-    token = _csrf(criadora.cliente.get("/onboarding?passo=4").text)
+    token = _csrf(criadora.cliente.get("/onboarding?passo=3").text)
     with patch("app.main._executar_busca_provedor") as executar:
         terceira = criadora.cliente.post(
             "/onboarding/comecar",
@@ -590,7 +611,7 @@ def test_primeira_busca_sem_provedor_avisa_em_vez_de_quebrar(criadora):
     )
     assert resposta.status_code == 303
     destino = resposta.headers["location"]
-    assert destino.startswith("/onboarding?passo=4")
+    assert destino.startswith("/onboarding?passo=3")
     assert "erro=" in destino
     assert "A%20busca%20ainda%20n%C3%A3o%20est%C3%A1%20dispon%C3%ADvel" in destino
 
@@ -639,7 +660,7 @@ def test_usuario_criado_pelo_admin_passa_pelo_onboarding_no_primeiro_acesso(cria
 
             pagina = novo.get("/onboarding")
             assert pagina.status_code == 200
-            assert "Passo 1 de 4" in pagina.text
+            assert "Passo 1 de 3" in pagina.text
 
             # O aviso de primeiro acesso vale uma vez: depois segue o fluxo normal.
             token = _csrf(novo.get("/").text)
