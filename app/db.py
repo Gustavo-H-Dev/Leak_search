@@ -111,6 +111,9 @@ def iniciar_banco():
         _migrar_coleta()
         _migrar_consentimento()
         _migrar_referencias()
+        _migrar_candidatos_imagem()
+        _migrar_validacao_imagem()
+        _migrar_rosto()
         _criar_tabelas_fase_r()
         _migrar_fase_r()
         _semear_planos()
@@ -619,6 +622,9 @@ def iniciar_banco():
     _migrar_coleta()
     _migrar_consentimento()
     _migrar_referencias()
+    _migrar_candidatos_imagem()
+    _migrar_validacao_imagem()
+    _migrar_rosto()
 
     _criar_tabelas_fase_r()
     _migrar_fase_r()
@@ -1647,6 +1653,201 @@ def _migrar_referencias():
         conn.execute(
             "CREATE INDEX IF NOT EXISTS referencia_job_criadora"
             " ON referencia_job (criadora_id, status, id)"
+        )
+
+
+def _migrar_candidatos_imagem():
+    """Imagens dos candidatos (card V2): hashes e miniatura borrada, sem pixels."""
+    pg = usando_postgresql()
+    id_tipo = "BIGINT" if pg else "INTEGER"
+    pk = "BIGSERIAL PRIMARY KEY" if pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    tipo_json = "JSONB" if pg else "TEXT"
+    tipo_blob = "BYTEA" if pg else "BLOB"
+    with conexao() as conn:
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS candidato_imagem (
+                id {pk},
+                candidato_id {id_tipo} NOT NULL,
+                criadora_id {id_tipo} NOT NULL,
+                origem TEXT NOT NULL DEFAULT '',
+                hashes {tipo_json} NOT NULL DEFAULT '{{}}',
+                largura INTEGER NOT NULL DEFAULT 0,
+                altura INTEGER NOT NULL DEFAULT 0,
+                estado TEXT NOT NULL DEFAULT 'ok',
+                motivo TEXT NOT NULL DEFAULT '',
+                miniatura_borrada {tipo_blob},
+                provedor TEXT NOT NULL DEFAULT '',
+                duracao_ms INTEGER NOT NULL DEFAULT 0,
+                coletado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS candidato_imagem_dedup"
+            " ON candidato_imagem (candidato_id, origem)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS candidato_imagem_criadora"
+            " ON candidato_imagem (criadora_id, estado)"
+        )
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS candidato_imagem_job (
+                id {pk},
+                candidato_id {id_tipo} NOT NULL,
+                criadora_id {id_tipo} NOT NULL,
+                provedor TEXT NOT NULL DEFAULT '',
+                prioridade INTEGER NOT NULL DEFAULT 50,
+                estado TEXT NOT NULL DEFAULT 'pendente',
+                tentativas INTEGER NOT NULL DEFAULT 0,
+                mensagem TEXT NOT NULL DEFAULT '',
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                iniciado_em TEXT,
+                concluido_em TEXT
+            )
+            """
+        )
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS candidato_imagem_job_dedup"
+            " ON candidato_imagem_job (candidato_id)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS candidato_imagem_job_fila"
+            " ON candidato_imagem_job (estado, prioridade, id)"
+        )
+
+
+def _migrar_validacao_imagem():
+    """Avaliação por imagem e faixas (card V3) e revisão com imagem (V5).
+
+    Só números, hashes e decisões. Nenhuma imagem entra nestas tabelas.
+    """
+    pg = usando_postgresql()
+    id_tipo = "BIGINT" if pg else "INTEGER"
+    pk = "BIGSERIAL PRIMARY KEY" if pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    tipo_json = "JSONB" if pg else "TEXT"
+    with conexao() as conn:
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS avaliacao_candidato (
+                id {pk},
+                candidato_id {id_tipo} NOT NULL UNIQUE,
+                criadora_id {id_tipo} NOT NULL,
+                nota_texto INTEGER NOT NULL DEFAULT 0,
+                nota_imagem INTEGER,
+                nota_rosto INTEGER,
+                n_rostos INTEGER NOT NULL DEFAULT 0,
+                nota_final INTEGER NOT NULL DEFAULT 0,
+                faixa TEXT NOT NULL DEFAULT 'sem_imagem',
+                concordancia INTEGER NOT NULL DEFAULT 0,
+                referencia_id {id_tipo},
+                hash_tipo TEXT NOT NULL DEFAULT '',
+                motivos_json {tipo_json} NOT NULL DEFAULT '[]',
+                explicacao TEXT NOT NULL DEFAULT '',
+                modo_sombra INTEGER NOT NULL DEFAULT 1,
+                amostra_auditoria INTEGER NOT NULL DEFAULT 0,
+                decisao_maquina TEXT NOT NULL DEFAULT '',
+                decisao_humana TEXT NOT NULL DEFAULT '',
+                decidido_por {id_tipo},
+                decidido_em TEXT,
+                avaliado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS avaliacao_candidato_faixa"
+            " ON avaliacao_candidato (criadora_id, faixa)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS avaliacao_candidato_amostra"
+            " ON avaliacao_candidato (criadora_id, amostra_auditoria)"
+        )
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS rejeicao_hash (
+                id {pk},
+                criadora_id {id_tipo} NOT NULL,
+                tipo_hash TEXT NOT NULL DEFAULT '',
+                valor TEXT NOT NULL DEFAULT '',
+                origem TEXT NOT NULL DEFAULT '',
+                candidato_id {id_tipo},
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS rejeicao_hash_dedup"
+            " ON rejeicao_hash (criadora_id, tipo_hash, valor)"
+        )
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS hash_vazado_confirmado (
+                id {pk},
+                criadora_id {id_tipo} NOT NULL,
+                tipo_hash TEXT NOT NULL DEFAULT '',
+                valor TEXT NOT NULL DEFAULT '',
+                candidato_id {id_tipo},
+                origem TEXT NOT NULL DEFAULT '',
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS hash_vazado_confirmado_dedup"
+            " ON hash_vazado_confirmado (criadora_id, tipo_hash, valor)"
+        )
+
+
+def _migrar_rosto():
+    """Reconhecimento facial (card V4): só embeddings criptografados da criadora.
+
+    O embedding de candidato nunca é gravado; só a nota, o número de rostos e a
+    data, que ficam em `avaliacao_candidato`.
+    """
+    pg = usando_postgresql()
+    id_tipo = "BIGINT" if pg else "INTEGER"
+    pk = "BIGSERIAL PRIMARY KEY" if pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    tipo_blob = "BYTEA" if pg else "BLOB"
+    with conexao() as conn:
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS referencia_rosto (
+                id {pk},
+                criadora_id {id_tipo} NOT NULL,
+                embedding {tipo_blob} NOT NULL,
+                dimensao INTEGER NOT NULL DEFAULT 0,
+                qualidade INTEGER NOT NULL DEFAULT 0,
+                pose TEXT NOT NULL DEFAULT 'nao_informada',
+                origem TEXT NOT NULL DEFAULT '',
+                consentimento_id {id_tipo},
+                ativo INTEGER NOT NULL DEFAULT 1,
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS referencia_rosto_criadora"
+            " ON referencia_rosto (criadora_id, ativo)"
+        )
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS rosto_job (
+                id {pk},
+                criadora_id {id_tipo} NOT NULL,
+                candidato_id {id_tipo} NOT NULL,
+                estado TEXT NOT NULL DEFAULT 'pendente',
+                mensagem TEXT NOT NULL DEFAULT '',
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS rosto_job_dedup"
+            " ON rosto_job (candidato_id)"
         )
 
 
@@ -9025,6 +9226,8 @@ def contar_dados_derivados(criadora_id, tipo=None):
         total = int(conn.execute(sql, parametros).fetchone()["total"] or 0)
     if not tipo or tipo == "imagem":
         total += int(contar_referencias_imagem(criadora_id)["total"])
+    if tipo == "biometria":
+        total += int(contar_referencias_rosto(criadora_id)["total"])
     return total
 
 
@@ -9059,6 +9262,11 @@ def apagar_dados_derivados(criadora_id, tipo=None):
         conn.execute(remocao, parametros)
     if not tipo or tipo == "imagem":
         total += apagar_referencias_criadora(criadora_id)
+        total += apagar_candidato_imagens_criadora(criadora_id)
+    if tipo == "biometria":
+        total += apagar_referencias_rosto(criadora_id)
+        total += limpar_notas_rosto(criadora_id)
+        cancelar_rosto_jobs(criadora_id)
     return total
 
 
@@ -9137,7 +9345,7 @@ def listar_jobs_imagem(criadora_id, status=None):
 # --- Base de referência da criadora (card V1) -------------------------------
 
 _COLUNAS_REFERENCIA = (
-    "id, criadora_id, origem, tipo, midia_origem, criado_em, ativo,"
+    "id, criadora_id, origem, tipo, midia_origem, hashes, criado_em, ativo,"
     " consentimento_id"
 )
 _COLUNAS_JOB_REFERENCIA = (
@@ -9264,6 +9472,771 @@ def apagar_referencias_criadora(criadora_id):
         cur = conn.execute(
             "DELETE FROM referencia_imagem WHERE criadora_id = ?",
             (int(criadora_id),),
+        )
+        return int(cur.rowcount or 0)
+
+
+# --- Imagens dos candidatos (card V2) ---------------------------------------
+
+_COLUNAS_CANDIDATO_IMAGEM = (
+    "id, candidato_id, criadora_id, origem, hashes, largura, altura, estado,"
+    " motivo, provedor, duracao_ms, coletado_em"
+)
+_COLUNAS_CANDIDATO_JOB = (
+    "id, candidato_id, criadora_id, provedor, prioridade, estado, tentativas,"
+    " mensagem, criado_em, atualizado_em, iniciado_em, concluido_em"
+)
+
+
+def salvar_candidato_imagem(
+    candidato_id,
+    criadora_id,
+    *,
+    origem,
+    hashes,
+    largura,
+    altura,
+    estado,
+    motivo="",
+    miniatura=b"",
+    provedor="",
+    duracao_ms=0,
+):
+    """Guarda o resultado da coleta; a miniatura é a única imagem (borrada)."""
+    with conexao() as conn:
+        conn.execute(
+            """
+            INSERT INTO candidato_imagem
+                (candidato_id, criadora_id, origem, hashes, largura, altura,
+                 estado, motivo, miniatura_borrada, provedor, duracao_ms, coletado_em)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (candidato_id, origem) DO UPDATE SET
+                hashes = excluded.hashes,
+                largura = excluded.largura,
+                altura = excluded.altura,
+                estado = excluded.estado,
+                motivo = excluded.motivo,
+                miniatura_borrada = excluded.miniatura_borrada,
+                provedor = excluded.provedor,
+                duracao_ms = excluded.duracao_ms,
+                coletado_em = excluded.coletado_em
+            """,
+            (
+                int(candidato_id),
+                int(criadora_id),
+                (origem or "")[:40],
+                _valor_json(hashes or {}),
+                int(largura or 0),
+                int(altura or 0),
+                (estado or "erro")[:40],
+                (motivo or "")[:400],
+                miniatura or b"",
+                (provedor or "")[:40],
+                max(0, int(duracao_ms or 0)),
+                _agora_utc(),
+            ),
+        )
+
+
+def obter_candidato_imagem(candidato_id):
+    with conexao() as conn:
+        linha = conn.execute(
+            f"SELECT {_COLUNAS_CANDIDATO_IMAGEM} FROM candidato_imagem"
+            " WHERE candidato_id = ? ORDER BY id DESC LIMIT 1",
+            (int(candidato_id),),
+        ).fetchone()
+    return dict(linha) if linha else None
+
+
+def obter_miniatura_candidato(candidato_id):
+    """Só a miniatura borrada, para a tela de revisão (V5)."""
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT miniatura_borrada FROM candidato_imagem"
+            " WHERE candidato_id = ? AND estado = 'ok' ORDER BY id DESC LIMIT 1",
+            (int(candidato_id),),
+        ).fetchone()
+    return bytes(linha["miniatura_borrada"] or b"") if linha else b""
+
+
+def contar_candidato_imagens(criadora_id):
+    with conexao() as conn:
+        linhas = conn.execute(
+            """
+            SELECT estado, origem, provedor, COUNT(*) AS total,
+                   COALESCE(AVG(duracao_ms), 0) AS media_ms
+            FROM candidato_imagem WHERE criadora_id = ?
+            GROUP BY estado, origem, provedor
+            """,
+            (int(criadora_id),),
+        ).fetchall()
+    por_estado: dict[str, int] = {}
+    por_origem: dict[str, int] = {}
+    por_provedor: dict[str, int] = {}
+    total = 0
+    soma_tempo = 0.0
+    for linha in linhas:
+        quantidade = int(linha["total"] or 0)
+        total += quantidade
+        estado = str(linha["estado"] or "")
+        por_estado[estado] = por_estado.get(estado, 0) + quantidade
+        if estado == "ok" and linha["origem"]:
+            origem = str(linha["origem"])
+            por_origem[origem] = por_origem.get(origem, 0) + quantidade
+        provedor = str(linha["provedor"] or "")
+        if provedor:
+            por_provedor[provedor] = por_provedor.get(provedor, 0) + quantidade
+        soma_tempo += float(linha["media_ms"] or 0) * quantidade
+    return {
+        "total": total,
+        "por_estado": por_estado,
+        "por_origem": por_origem,
+        "por_provedor": por_provedor,
+        "tempo_medio_ms": int(soma_tempo / total) if total else 0,
+    }
+
+
+def contar_candidatos_sem_imagem(criadora_id):
+    """Resultados da criadora que ainda não têm imagem coletada."""
+    with conexao() as conn:
+        linha = conn.execute(
+            """
+            SELECT COUNT(*) AS total FROM search_candidates c
+            WHERE c.user_id = ? AND c.status <> 'official'
+              AND NOT EXISTS (
+                  SELECT 1 FROM candidato_imagem i
+                  WHERE i.candidato_id = c.id AND i.estado = 'ok'
+              )
+            """,
+            (int(criadora_id),),
+        ).fetchone()
+    return int((dict(linha).get("total") if linha else 0) or 0)
+
+
+def criar_candidato_imagem_job(candidato_id, criadora_id, provedor="", prioridade=50):
+    """Cria um job por candidato (a dedup evita repetir a mesma imagem)."""
+    agora = _agora_utc()
+    with conexao() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO candidato_imagem_job
+                (candidato_id, criadora_id, provedor, prioridade, estado,
+                 criado_em, atualizado_em)
+            VALUES (?, ?, ?, ?, 'pendente', ?, ?)
+            ON CONFLICT (candidato_id) DO NOTHING
+            RETURNING id
+            """,
+            (
+                int(candidato_id),
+                int(criadora_id),
+                (provedor or "")[:40],
+                int(prioridade or 50),
+                agora,
+                agora,
+            ),
+        )
+        registro = cur.fetchone()
+    return 1 if registro else 0
+
+
+def reservar_candidato_imagem_job(criadora_id=None):
+    """Troca um job pendente por 'processando' antes de rodar (reserva atômica)."""
+    agora = _agora_utc()
+    filtro = "estado = 'pendente'"
+    parametros: list = []
+    if criadora_id is not None:
+        filtro += " AND criadora_id = ?"
+        parametros.append(int(criadora_id))
+    with conexao() as conn:
+        if usando_postgresql():
+            sql = (
+                "UPDATE candidato_imagem_job SET estado = 'processando',"
+                " tentativas = tentativas + 1, atualizado_em = ?, iniciado_em = ?"
+                f" WHERE id = (SELECT id FROM candidato_imagem_job WHERE {filtro}"
+                " ORDER BY prioridade, id LIMIT 1 FOR UPDATE SKIP LOCKED)"
+                f" RETURNING {_COLUNAS_CANDIDATO_JOB}"
+            )
+        else:
+            sql = (
+                "UPDATE candidato_imagem_job SET estado = 'processando',"
+                " tentativas = tentativas + 1, atualizado_em = ?, iniciado_em = ?"
+                f" WHERE id = (SELECT id FROM candidato_imagem_job WHERE {filtro}"
+                " ORDER BY prioridade, id LIMIT 1)"
+                f" RETURNING {_COLUNAS_CANDIDATO_JOB}"
+            )
+        cur = conn.execute(sql, [agora, agora, *parametros])
+        linha = cur.fetchone()
+    return dict(linha) if linha else None
+
+
+def concluir_candidato_imagem_job(job_id, *, estado, mensagem=""):
+    with conexao() as conn:
+        conn.execute(
+            "UPDATE candidato_imagem_job SET estado = ?, mensagem = ?,"
+            " atualizado_em = ?, concluido_em = ? WHERE id = ?",
+            (
+                (estado or "concluido")[:40],
+                (mensagem or "")[:400],
+                _agora_utc(),
+                _agora_utc(),
+                int(job_id),
+            ),
+        )
+
+
+def falhar_candidato_imagem_job(job_id, mensagem=""):
+    concluir_candidato_imagem_job(job_id, estado="erro", mensagem=mensagem)
+
+
+def contar_candidato_imagem_jobs(criadora_id):
+    with conexao() as conn:
+        linhas = conn.execute(
+            "SELECT estado, COUNT(*) AS total FROM candidato_imagem_job"
+            " WHERE criadora_id = ? GROUP BY estado",
+            (int(criadora_id),),
+        ).fetchall()
+    return {str(linha["estado"]): int(linha["total"] or 0) for linha in linhas}
+
+
+def cancelar_candidato_imagem_jobs(criadora_id):
+    with conexao() as conn:
+        cur = conn.execute(
+            "UPDATE candidato_imagem_job SET estado = 'cancelado', atualizado_em = ?"
+            " WHERE criadora_id = ? AND estado = 'pendente'",
+            (_agora_utc(), int(criadora_id)),
+        )
+        return int(cur.rowcount or 0)
+
+
+def apagar_candidato_imagens_criadora(criadora_id):
+    """Apaga hashes, miniaturas borradas, faixas e jobs (sem conteúdo)."""
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT COUNT(*) AS total FROM candidato_imagem WHERE criadora_id = ?",
+            (int(criadora_id),),
+        ).fetchone()
+        total = int((dict(linha).get("total") if linha else 0) or 0)
+        conn.execute(
+            "DELETE FROM candidato_imagem WHERE criadora_id = ?", (int(criadora_id),)
+        )
+        conn.execute(
+            "DELETE FROM candidato_imagem_job WHERE criadora_id = ?",
+            (int(criadora_id),),
+        )
+        conn.execute(
+            "DELETE FROM avaliacao_candidato WHERE criadora_id = ?",
+            (int(criadora_id),),
+        )
+        conn.execute(
+            "DELETE FROM rosto_job WHERE criadora_id = ?", (int(criadora_id),)
+        )
+        conn.execute(
+            "DELETE FROM rejeicao_hash WHERE criadora_id = ?", (int(criadora_id),)
+        )
+        conn.execute(
+            "DELETE FROM hash_vazado_confirmado WHERE criadora_id = ?",
+            (int(criadora_id),),
+        )
+    return total
+
+
+# --- Validação por imagem (card V3) e revisão com imagem (V5) ----------------
+
+_COLUNAS_AVALIACAO = (
+    "a.id, a.candidato_id, a.criadora_id, a.nota_texto, a.nota_imagem,"
+    " a.nota_rosto, a.n_rostos, a.nota_final, a.faixa, a.concordancia,"
+    " a.referencia_id, a.hash_tipo, a.motivos_json, a.explicacao,"
+    " a.modo_sombra, a.amostra_auditoria, a.decisao_maquina,"
+    " a.decisao_humana, a.decidido_por, a.decidido_em, a.avaliado_em,"
+    " a.atualizado_em"
+)
+_COLUNAS_AVALIACAO_LISTA = (
+    _COLUNAS_AVALIACAO
+    + ", c.url, c.title, c.source, c.snippet, c.status, c.chave_grupo,"
+    " c.dominio, c.thumbnail, c.created_at"
+)
+
+
+def _avaliacao_dict(linha):
+    if linha is None:
+        return None
+    item = dict(linha)
+    motivos = item.get("motivos_json")
+    if isinstance(motivos, str):
+        try:
+            motivos = json.loads(motivos or "[]")
+        except (TypeError, ValueError):
+            motivos = []
+    item["motivos"] = [str(valor) for valor in motivos or []]
+    item["modo_sombra"] = bool(item.get("modo_sombra"))
+    item["amostra_auditoria"] = bool(item.get("amostra_auditoria"))
+    return item
+
+
+def salvar_avaliacao_candidato(
+    candidato_id,
+    criadora_id,
+    *,
+    nota_texto=0,
+    nota_imagem=None,
+    nota_rosto=None,
+    n_rostos=0,
+    nota_final=0,
+    faixa="sem_imagem",
+    concordancia=0,
+    referencia_id=None,
+    hash_tipo="",
+    motivos=(),
+    explicacao="",
+    modo_sombra=True,
+    amostra_auditoria=False,
+    decisao_maquina="",
+):
+    """Grava a decisão da máquina; a decisão humana existente é preservada."""
+    agora = _agora_utc()
+    with conexao() as conn:
+        conn.execute(
+            """
+            INSERT INTO avaliacao_candidato
+                (candidato_id, criadora_id, nota_texto, nota_imagem, nota_rosto,
+                 n_rostos, nota_final, faixa, concordancia, referencia_id,
+                 hash_tipo, motivos_json, explicacao, modo_sombra,
+                 amostra_auditoria, decisao_maquina, avaliado_em, atualizado_em)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (candidato_id) DO UPDATE SET
+                criadora_id = excluded.criadora_id,
+                nota_texto = excluded.nota_texto,
+                nota_imagem = excluded.nota_imagem,
+                nota_rosto = COALESCE(excluded.nota_rosto, avaliacao_candidato.nota_rosto),
+                n_rostos = CASE WHEN excluded.n_rostos > 0
+                                THEN excluded.n_rostos
+                                ELSE avaliacao_candidato.n_rostos END,
+                nota_final = excluded.nota_final,
+                faixa = excluded.faixa,
+                concordancia = excluded.concordancia,
+                referencia_id = excluded.referencia_id,
+                hash_tipo = excluded.hash_tipo,
+                motivos_json = excluded.motivos_json,
+                explicacao = excluded.explicacao,
+                modo_sombra = excluded.modo_sombra,
+                amostra_auditoria = excluded.amostra_auditoria,
+                decisao_maquina = excluded.decisao_maquina,
+                avaliado_em = excluded.avaliado_em,
+                atualizado_em = excluded.atualizado_em
+            """,
+            (
+                int(candidato_id),
+                int(criadora_id),
+                max(0, min(100, int(nota_texto or 0))),
+                None if nota_imagem is None else max(0, min(100, int(nota_imagem))),
+                None if nota_rosto is None else max(0, min(100, int(nota_rosto))),
+                max(0, int(n_rostos or 0)),
+                max(0, min(100, int(nota_final or 0))),
+                (faixa or "sem_imagem")[:20],
+                max(0, int(concordancia or 0)),
+                referencia_id or None,
+                (hash_tipo or "")[:20],
+                _valor_json(list(motivos or [])),
+                (explicacao or "")[:300],
+                1 if modo_sombra else 0,
+                1 if amostra_auditoria else 0,
+                (decisao_maquina or faixa or "")[:30],
+                agora,
+                agora,
+            ),
+        )
+
+
+def obter_avaliacao_candidato(candidato_id, criadora_id=None):
+    sql = (
+        f"SELECT {_COLUNAS_AVALIACAO_LISTA}"
+        " FROM avaliacao_candidato a"
+        " JOIN search_candidates c ON c.id = a.candidato_id"
+        " AND c.user_id = a.criadora_id"
+        " WHERE a.candidato_id = ?"
+    )
+    parametros = [int(candidato_id)]
+    if criadora_id is not None:
+        sql += " AND a.criadora_id = ?"
+        parametros.append(int(criadora_id))
+    with conexao() as conn:
+        linha = conn.execute(sql, parametros).fetchone()
+    return _avaliacao_dict(linha)
+
+
+def listar_avaliacoes_criadora(criadora_id, faixa=None, limite=500):
+    """Avaliações da criadora com os dados do candidato, para as telas."""
+    sql = (
+        f"SELECT {_COLUNAS_AVALIACAO_LISTA}"
+        " FROM avaliacao_candidato a"
+        " JOIN search_candidates c ON c.id = a.candidato_id"
+        " AND c.user_id = a.criadora_id"
+        " WHERE a.criadora_id = ?"
+    )
+    parametros = [int(criadora_id)]
+    if faixa:
+        sql += " AND a.faixa = ?"
+        parametros.append(faixa)
+    sql += " ORDER BY a.nota_final DESC, a.id DESC LIMIT ?"
+    parametros.append(max(1, int(limite)))
+    with conexao() as conn:
+        linhas = conn.execute(sql, parametros).fetchall()
+    return [_avaliacao_dict(linha) for linha in linhas]
+
+
+def contar_avaliacoes_criadora(criadora_id):
+    with conexao() as conn:
+        linhas = conn.execute(
+            "SELECT faixa, COUNT(*) AS total FROM avaliacao_candidato"
+            " WHERE criadora_id = ? GROUP BY faixa",
+            (int(criadora_id),),
+        ).fetchall()
+    return {str(linha["faixa"]): int(linha["total"] or 0) for linha in linhas}
+
+
+def listar_amostra_auditoria(criadora_id, limite=50):
+    """Itens sorteados para o humano conferir os erros da máquina."""
+    sql = (
+        f"SELECT {_COLUNAS_AVALIACAO_LISTA}"
+        " FROM avaliacao_candidato a"
+        " JOIN search_candidates c ON c.id = a.candidato_id"
+        " AND c.user_id = a.criadora_id"
+        " WHERE a.criadora_id = ? AND a.amostra_auditoria = 1"
+        " ORDER BY a.faixa, a.id DESC LIMIT ?"
+    )
+    with conexao() as conn:
+        linhas = conn.execute(sql, (int(criadora_id), max(1, int(limite)))).fetchall()
+    return [_avaliacao_dict(linha) for linha in linhas]
+
+
+def atualizar_faixa_avaliacao(candidato_id, criadora_id, faixa):
+    with conexao() as conn:
+        cur = conn.execute(
+            "UPDATE avaliacao_candidato SET faixa = ?, atualizado_em = ?"
+            " WHERE candidato_id = ? AND criadora_id = ?",
+            ((faixa or "")[:20], _agora_utc(), int(candidato_id), int(criadora_id)),
+        )
+        return cur.rowcount > 0
+
+
+def atualizar_faixa_por_grupo(criadora_id, chave_grupo, faixa):
+    """Reclassifica de uma vez todos os itens do mesmo álbum/grupo."""
+    with conexao() as conn:
+        cur = conn.execute(
+            "UPDATE avaliacao_candidato SET faixa = ?, atualizado_em = ?"
+            " WHERE criadora_id = ? AND candidato_id IN ("
+            "   SELECT id FROM search_candidates"
+            "   WHERE user_id = ? AND chave_grupo = ?"
+            " )",
+            (
+                (faixa or "")[:20],
+                _agora_utc(),
+                int(criadora_id),
+                int(criadora_id),
+                (chave_grupo or "")[:120],
+            ),
+        )
+        return int(cur.rowcount or 0)
+
+
+def listar_ignorados_por_seguranca(criadora_id, limite=50):
+    """Só o operador vê: itens interrompidos por sinal de conteúdo com menores."""
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                "SELECT i.candidato_id, i.motivo, i.coletado_em, c.title, c.url,"
+                " c.dominio FROM candidato_imagem i"
+                " JOIN search_candidates c ON c.id = i.candidato_id"
+                " AND c.user_id = i.criadora_id"
+                " WHERE i.criadora_id = ? AND i.estado = 'ignorada_por_seguranca'"
+                " ORDER BY i.id DESC LIMIT ?",
+                (int(criadora_id), max(1, int(limite))),
+            ).fetchall()
+        ]
+
+
+def atualizar_nota_rosto(candidato_id, criadora_id, nota, n_rostos=0):
+    with conexao() as conn:
+        cur = conn.execute(
+            "UPDATE avaliacao_candidato SET nota_rosto = ?, n_rostos = ?,"
+            " atualizado_em = ? WHERE candidato_id = ? AND criadora_id = ?",
+            (
+                None if nota is None else max(0, min(100, int(nota))),
+                max(0, int(n_rostos or 0)),
+                _agora_utc(),
+                int(candidato_id),
+                int(criadora_id),
+            ),
+        )
+        return cur.rowcount > 0
+
+
+def definir_decisao_humana(
+    candidato_id, criadora_id, decisao, autor_id=None, faixa=None
+):
+    sql = (
+        "UPDATE avaliacao_candidato SET decisao_humana = ?, decidido_por = ?,"
+        " decidido_em = ?, atualizado_em = ?"
+    )
+    parametros = [
+        (decisao or "")[:30],
+        autor_id or None,
+        _agora_utc(),
+        _agora_utc(),
+    ]
+    if faixa:
+        sql += ", faixa = ?"
+        parametros.append((faixa or "")[:20])
+    sql += " WHERE candidato_id = ? AND criadora_id = ?"
+    parametros.extend([int(candidato_id), int(criadora_id)])
+    with conexao() as conn:
+        cur = conn.execute(sql, parametros)
+        return cur.rowcount > 0
+
+
+def adicionar_rejeicoes_hash(criadora_id, hashes, candidato_id=None, origem=""):
+    """Guarda só hashes de um resultado confirmado como outra pessoa."""
+    if isinstance(hashes, str):
+        try:
+            hashes = json.loads(hashes or "{}")
+        except (TypeError, ValueError):
+            hashes = {}
+    criados = []
+    with conexao() as conn:
+        for tipo in ("phash", "dhash", "whash"):
+            valores = hashes.get(tipo) or []
+            if isinstance(valores, str):
+                valores = [valores]
+            for valor in valores[:5]:
+                registro = conn.execute(
+                    "INSERT INTO rejeicao_hash"
+                    " (criadora_id, tipo_hash, valor, origem, candidato_id, criado_em)"
+                    " VALUES (?, ?, ?, ?, ?, ?)"
+                    " ON CONFLICT (criadora_id, tipo_hash, valor) DO NOTHING"
+                    " RETURNING id",
+                    (
+                        int(criadora_id),
+                        tipo,
+                        str(valor)[:40],
+                        (origem or "revisao")[:40],
+                        candidato_id or None,
+                        _agora_utc(),
+                    ),
+                ).fetchone()
+                if registro:
+                    criados.append(int(registro["id"]))
+    return criados
+
+
+def listar_rejeicoes_hash(criadora_id, limite=300):
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                "SELECT id, criadora_id, tipo_hash, valor, origem, candidato_id,"
+                " criado_em FROM rejeicao_hash WHERE criadora_id = ?"
+                " ORDER BY id DESC LIMIT ?",
+                (int(criadora_id), max(1, int(limite))),
+            ).fetchall()
+        ]
+
+
+def remover_rejeicoes_hash(ids, criadora_id):
+    ids = [int(item) for item in ids or [] if str(item).strip().isdigit()]
+    if not ids:
+        return 0
+    marcadores = ", ".join("?" for _ in ids)
+    with conexao() as conn:
+        cur = conn.execute(
+            f"DELETE FROM rejeicao_hash WHERE criadora_id = ? AND id IN ({marcadores})",
+            [int(criadora_id), *ids],
+        )
+        return int(cur.rowcount or 0)
+
+
+def adicionar_hashes_vazados_confirmados(criadora_id, hashes, candidato_id=None):
+    """Hashe do vazamento confirmado: alimenta o monitor de reupload."""
+    if isinstance(hashes, str):
+        try:
+            hashes = json.loads(hashes or "{}")
+        except (TypeError, ValueError):
+            hashes = {}
+    with conexao() as conn:
+        for tipo in ("phash", "dhash", "whash"):
+            valores = hashes.get(tipo) or []
+            if isinstance(valores, str):
+                valores = [valores]
+            for valor in valores[:5]:
+                conn.execute(
+                    "INSERT INTO hash_vazado_confirmado"
+                    " (criadora_id, tipo_hash, valor, candidato_id, origem, criado_em)"
+                    " VALUES (?, ?, ?, ?, 'revisao', ?)"
+                    " ON CONFLICT (criadora_id, tipo_hash, valor) DO NOTHING",
+                    (
+                        int(criadora_id),
+                        tipo,
+                        str(valor)[:40],
+                        candidato_id or None,
+                        _agora_utc(),
+                    ),
+                )
+
+
+def remover_hashes_vazados_do_candidato(candidato_id, criadora_id):
+    with conexao() as conn:
+        cur = conn.execute(
+            "DELETE FROM hash_vazado_confirmado"
+            " WHERE candidato_id = ? AND criadora_id = ?",
+            (int(candidato_id), int(criadora_id)),
+        )
+        return int(cur.rowcount or 0)
+
+
+def listar_hashes_vazados_confirmados(criadora_id, limite=500):
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                "SELECT id, criadora_id, tipo_hash, valor, candidato_id, criado_em"
+                " FROM hash_vazado_confirmado WHERE criadora_id = ?"
+                " ORDER BY id DESC LIMIT ?",
+                (int(criadora_id), max(1, int(limite))),
+            ).fetchall()
+        ]
+
+
+# --- Rosto (card V4) ---------------------------------------------------------
+
+
+def salvar_referencia_rosto(
+    criadora_id,
+    embedding,
+    *,
+    dimensao=0,
+    qualidade=0,
+    pose="nao_informada",
+    origem="",
+    consentimento_id=None,
+):
+    """O embedding já chega criptografado; o vetor em claro não passa daqui."""
+    with conexao() as conn:
+        cur = conn.execute(
+            "INSERT INTO referencia_rosto"
+            " (criadora_id, embedding, dimensao, qualidade, pose, origem,"
+            "  consentimento_id, ativo, criado_em)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)"
+            " RETURNING id",
+            (
+                int(criadora_id),
+                embedding,
+                max(0, int(dimensao or 0)),
+                max(0, min(100, int(qualidade or 0))),
+                (pose or "nao_informada")[:30],
+                (origem or "")[:40],
+                consentimento_id or None,
+                _agora_utc(),
+            ),
+        )
+        return int(cur.fetchone()["id"])
+
+
+def listar_referencias_rosto(criadora_id, limite=200):
+    """Uso interno do processo de comparação; nunca expor numa tela."""
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                "SELECT id, criadora_id, embedding, dimensao, qualidade, pose,"
+                " origem, consentimento_id, ativo, criado_em"
+                " FROM referencia_rosto WHERE criadora_id = ? AND ativo = 1"
+                " ORDER BY id DESC LIMIT ?",
+                (int(criadora_id), max(1, int(limite))),
+            ).fetchall()
+        ]
+
+
+def contar_referencias_rosto(criadora_id):
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT COUNT(*) AS total, MAX(criado_em) AS ultima"
+            " FROM referencia_rosto WHERE criadora_id = ? AND ativo = 1",
+            (int(criadora_id),),
+        ).fetchone()
+    dados = dict(linha) if linha else {}
+    return {
+        "total": int(dados.get("total") or 0),
+        "ultima": dados.get("ultima") or "",
+    }
+
+
+def apagar_referencias_rosto(criadora_id):
+    """Apaga os embeddings faciais e devolve quantos saíram (comprovante)."""
+    with conexao() as conn:
+        cur = conn.execute(
+            "DELETE FROM referencia_rosto WHERE criadora_id = ?", (int(criadora_id),)
+        )
+        return int(cur.rowcount or 0)
+
+
+def limpar_notas_rosto(criadora_id):
+    """A nota de rosto some junto com o consentimento de biometria."""
+    with conexao() as conn:
+        cur = conn.execute(
+            "UPDATE avaliacao_candidato SET nota_rosto = NULL, n_rostos = 0,"
+            " atualizado_em = ? WHERE criadora_id = ? AND nota_rosto IS NOT NULL",
+            (_agora_utc(), int(criadora_id)),
+        )
+        return int(cur.rowcount or 0)
+
+
+def contar_notas_rosto(criadora_id):
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT COUNT(*) AS total,"
+            " COALESCE(SUM(CASE WHEN n_rostos > 0 THEN 1 ELSE 0 END), 0) AS com_rosto"
+            " FROM avaliacao_candidato WHERE criadora_id = ?"
+            " AND nota_rosto IS NOT NULL",
+            (int(criadora_id),),
+        ).fetchone()
+    dados = dict(linha) if linha else {}
+    return {
+        "total": int(dados.get("total") or 0),
+        "com_rosto": int(dados.get("com_rosto") or 0),
+    }
+
+
+def criar_rosto_job(candidato_id, criadora_id):
+    with conexao() as conn:
+        registro = conn.execute(
+            "INSERT INTO rosto_job (criadora_id, candidato_id, estado, criado_em,"
+            " atualizado_em) VALUES (?, ?, 'pendente', ?, ?)"
+            " ON CONFLICT (candidato_id) DO NOTHING RETURNING id",
+            (
+                int(criadora_id),
+                int(candidato_id),
+                _agora_utc(),
+                _agora_utc(),
+            ),
+        ).fetchone()
+    return int(registro["id"]) if registro else 0
+
+
+def concluir_rosto_job(candidato_id, estado="concluido", mensagem=""):
+    with conexao() as conn:
+        conn.execute(
+            "UPDATE rosto_job SET estado = ?, mensagem = ?, atualizado_em = ?"
+            " WHERE candidato_id = ?",
+            ((estado or "")[:30], (mensagem or "")[:300], _agora_utc(), int(candidato_id)),
+        )
+
+
+def cancelar_rosto_jobs(criadora_id):
+    with conexao() as conn:
+        cur = conn.execute(
+            "UPDATE rosto_job SET estado = 'cancelado', atualizado_em = ?"
+            " WHERE criadora_id = ? AND estado = 'pendente'",
+            (_agora_utc(), int(criadora_id)),
         )
         return int(cur.rowcount or 0)
 

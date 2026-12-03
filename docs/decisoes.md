@@ -1286,3 +1286,130 @@ imagem (proteção contra bomba de descompressão), 120 s de vídeo, 60 quadros 
 vídeo e 2.000 linhas por criadora. O FFmpeg vem do pacote `imageio-ffmpeg`
 (sem depender de instalação no sistema) e, se faltar, a tela informa que o
 processamento de vídeo não está disponível.
+
+### D113 — Imagens dos candidatos (card V2)
+
+O V2 fecha o outro lado da comparação: o texto reúne, a imagem valida. Cada
+candidato salvo pela busca ganha um job em `candidato_imagem_job` (prioridade
+média, dedup por `candidato_id`) e o processamento só acontece com o coletor
+ligado e consentimento de imagem ativo. Nada roda em teste com o coletor
+desligado, o que mantém a suíte determinística.
+
+A imagem nunca é gravada: `coletor.buscar_imagem` reaproveita as proteções do K0
+(só http/https, DNS/IP público em cada salto, limite por domínio, disjuntor,
+teto por execução e auditoria em `coleta_log` sem conteúdo), aceita só JPEG, PNG
+e WebP pelos magic bytes, recusa acima de 1 MB e de 20 MP e devolve os bytes em
+memória. `candidato_imagem` guarda hashes (as mesmas cinco variações do V1), as
+dimensões, o estado, o provedor, o tempo e uma miniatura de 64 px com desfoque
+forte em JPEG de baixa qualidade (até 3 KB). O original sai de escopo no fim da
+função.
+
+Fontes, na ordem do card: miniatura do provedor, prévia da página
+(`og:image`/`twitter:image`/`poster`, extraída do HTML no próprio coletor) e,
+opcionalmente, um quadro de um trecho do vídeo de prévia. A opção de vídeo
+(`CANDIDATO_VIDEO_AMOSTRA`) nasce desligada e usa `Range` para baixar no máximo
+3 MB; o trecho vira um temporário, o FFmpeg extrai um quadro e o temporário é
+apagado no `finally`, inclusive em erro. Se o servidor ignorar o `Range`, nada é
+guardado.
+
+Estados: `ok`, `sem_imagem`, `bloqueada`, `erro` e `ignorada_por_seguranca`. O
+último cobre sinal público de conteúdo envolvendo menores: a imagem nem é
+baixada, nenhum hash é gravado e o operador recebe a orientação de denúncia do
+K0. Revogar o consentimento cancela a fila e `apagar_dados_derivados` passou a
+apagar também `candidato_imagem` (hashes, miniaturas e jobs), mantendo o
+comprovante.
+
+Telas: o console do operador ganhou **Imagens dos candidatos**, com contadores
+por estado, origem e provedor, tempo médio, “sem imagem” e o botão para andar a
+fila. O texto público do site (home, onboarding e aviso do coletor) foi ajustado
+para dizer que imagens públicas dos resultados são analisadas sem serem
+guardadas e que rosto só roda com consentimento; **o texto segue provisório e
+precisa de revisão jurídica antes de publicar**.
+
+### D114 — Validação por imagem e faixas (card V3)
+
+O texto reúne; a imagem valida. `validacao_imagem` compara os hashes do V2 com
+todas as variações do V1 e exige concordância de pelo menos dois dos três tipos
+(pHash, dHash e wHash) dentro de `VALIDACAO_HASH_BITS`. A nota da imagem usa o
+pior tipo concordante — os três precisam estar perto — e guarda a referência e o
+tipo que mais pesou para a explicação. Sem concordância suficiente, a nota é
+limitada abaixo do limite de validação.
+
+Antes de pontuar, a **lista de rejeição por hash** é consultada: se a imagem
+bate com um resultado já confirmado como de outra pessoa com o mesmo nome, o
+candidato vai direto para `improvavel`. A nota final combina texto, imagem e
+rosto com pesos configuráveis, mas a faixa validada só existe com imagem (ou
+rosto + imagem/texto forte) confirmando: texto sozinho nunca valida, e rosto
+sozinho vai para a revisão (trava do card).
+
+Faixas: `validado`, `duvida`, `improvavel` e `sem_imagem`, com limites
+configuráveis. A decisão do dono foi a **opção B**: quando a imagem confirma, a
+criadora ainda confirma “É meu” antes de qualquer aviso. O **modo sombra**
+nasce ligado (`VALIDACAO_MODO_SOMBRA=1`): o sistema calcula e mostra as faixas,
+mas não age sozinho; fora dele, a única ação automática é pedir a confirmação da
+criadora. Nenhum aviso de remoção é enviado por este módulo.
+
+Cada `improvavel`/`validado` entra na **amostra de auditoria** por sorteio
+determinístico semanal (`VALIDACAO_AMOSTRA_PERCENTUAL`, padrão 5%), para o
+operador conferir os erros da máquina. “É outra pessoa com o mesmo nome” grava
+só os hashes em `rejeicao_hash` e arquiva os parecidos; “É meu” grava
+`hash_vazado_confirmado` para o monitor de reupload. A decisão da máquina, a
+decisão humana, o autor e as duas datas ficam em `avaliacao_candidato` para a
+calibração (distribuição, precisão, cobertura, matriz máquina x humano e
+simulação de limites na tela do operador). A criadora recebe só frases simples,
+com o mesmo texto para todas as faixas.
+
+### D115 — Reconhecimento facial (card V4)
+
+Modelo aberto rodando localmente (ArcFace via ONNX), como o dono escolheu:
+privado, sem enviar dado biométrico a terceiro. O modelo e os pacotes
+`onnxruntime`/`numpy` **não** entram no repositório; sem `ROSTO_MODELO_ONNX` e
+sem eles, o motor se declara indisponível e nenhuma nota é inventada. A licença
+dos pesos precisa ser conferida antes de produção: os ArcFace mais populares
+(InsightFace) são restritos a uso não comercial.
+
+Só com `consentimento.exige_consentimento(..., "biometria")` ativo. As imagens
+de referência do V1 alimentam `referencia_rosto`, que guarda **apenas** o
+embedding cifrado (Fernet, chave `ROSTO_CHAVE`), a dimensão, a qualidade, a
+pose, a origem e o `consentimento_id`; a foto não é guardada. A referência fica
+“pronta” com `ROSTO_MINIMO_REFERENCIAS` vetores (padrão 3) de qualidade acima
+do mínimo (nitidez e tamanho). Embeddings de candidato são calculados na mesma
+memória da coleta do V2, comparados por cosseno (top-1) e **descartados**: fica
+só `nota_rosto`, `n_rostos` e a data. O processamento roda dentro do job de
+imagem, que já é a fila de prioridade média, para não baixar a imagem de novo;
+há teto de tempo e relatório de duração.
+
+Proteção de menores: o V2 já interrompe sinais de conteúdo com menores e o V4
+tem o gancho de estimativa de idade (quando houver modelo); ao indicar possível
+menor, não compara, não guarda, marca `ignorada_por_seguranca` e mostra ao
+operador a orientação de denúncia. Revogar a biometria apaga as referências na
+hora, limpa as notas de rosto, cancela jobs e deixa comprovante em
+`consentimento_apagamento`; o botão “Apagar meus dados faciais” faz o mesmo a
+pedido. Todo acesso aos embeddings é auditado sem conteúdo.
+
+Limitações mostradas ao operador: luz, maquiagem, filtros, ângulo e pessoas
+parecidas causam erro; por isso a trava do V3 continua valendo. Isto não é
+aconselhamento jurídico: o tratamento de dado biométrico deve ser validado com
+advogado (LGPD).
+
+### D116 — Revisão com imagem (card V5)
+
+A criadora vê só `duvida` e `sem_imagem`, em lotes de 10, com progresso e
+“Pronto! Nós cuidamos do resto”. `validado` aparece na área informativa “O que
+já identificamos para você”, com **Contestar** (volta para a fila como dúvida);
+`improvavel` não aparece. Cada cartão mostra a miniatura borrada do V2 com
+“Toque para ver o endereço”, que abre o site original em nova aba e registra o
+toque em auditoria; nenhuma imagem original é servida por nós. “É outra pessoa
+com o mesmo nome” cria a rejeição por hash e arquiva os parecidos; “É meu”
+confirma a titularidade e alimenta os hashes de vazamento confirmado. O
+“Desfazer” dura 5 segundos e reverte status, rejeições e arquivamentos em
+cascata.
+
+O operador vê números (texto, imagem, rosto, final), faixa, concordância, tipo
+de hash, referência e número de rostos, além da explicação dada à criadora,
+reclassificação manual e a fila separada da amostra de auditoria (confirmar ou
+corrigir a máquina). Toda decisão humana entra na calibração e na visão
+“máquina x humano” por semana. Tudo filtra por `criadora_id`; o operador só
+alcança criadoras atribuídas. A tela usa as mesmas classes do design system,
+funciona em 375 px e no desktop, nos temas claro e escuro, com texto
+alternativo na miniatura e alvos de toque de 48 px.

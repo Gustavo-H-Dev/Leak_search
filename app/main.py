@@ -39,6 +39,7 @@ from app.core import (
     analise,
     cadeia as cadeia_core,
     candidatos as candidatos_core,
+    candidatos_imagem as candidatos_imagem_core,
     coletor,
     consentimento as consentimento_core,
     consultas_vazamento,
@@ -63,6 +64,9 @@ from app.core import (
     representacao as representacao_core,
     reupload as reupload_core,
     revisao as revisao_core,
+    revisao_imagem as revisao_imagem_core,
+    rosto as rosto_core,
+    validacao_imagem as validacao_imagem_core,
     seguranca,
     serpapi,
     sites_oficiais,
@@ -2636,6 +2640,345 @@ def desfazer_revisao(
         {"mensagem": f"{revertidos} item(ns) restaurado(s).", "revertidos": revertidos},
         f"/revisao?target_user_id={alvo['id']}&mensagem={quote('Revisão desfeita.')}",
     )
+
+
+# --- Revisão com imagem (cards V3, V4 e V5) ---------------------------------
+
+
+def _candidato_visivel(request: Request, candidato_id: int) -> dict:
+    """A criadora alcança só os dela; o operador, só as criadoras atribuídas."""
+    candidato = db.obter_candidato_por_id(int(candidato_id))
+    if not candidato:
+        raise HTTPException(status_code=404, detail="Resultado não encontrado.")
+    usuario = request.state.user
+    dono = int(candidato.get("user_id") or 0)
+    if usuario["role"] == "cliente":
+        if dono != int(usuario["id"]):
+            raise HTTPException(status_code=404, detail="Resultado não encontrado.")
+    else:
+        _criadora_do_operador(request, dono)
+    return dict(candidato)
+
+
+@app.get("/imagens-candidatos/{candidato_id}/miniatura")
+def miniatura_do_candidato(request: Request, candidato_id: int):
+    """Serve só a miniatura borrada de 64 px; o original nunca é servido."""
+    _candidato_visivel(request, candidato_id)
+    dados = db.obter_miniatura_candidato(int(candidato_id))
+    if not dados:
+        raise HTTPException(status_code=404, detail="Sem miniatura para este item.")
+    return Response(
+        content=dados,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
+@app.get("/revisao/imagem", response_class=HTMLResponse)
+def revisao_com_imagem(
+    request: Request, inicio: int = 0, mensagem: str = "", erro: str = ""
+):
+    """Fila da criadora: dúvida e sem imagem em lotes de 10."""
+    usuario = request.state.user
+    if usuario["role"] == "operador":
+        return RedirectResponse("/operador/imagens", status_code=303)
+    dados = revisao_imagem_core.fila_criadora(
+        usuario["id"], inicio=max(0, int(inicio))
+    )
+    return templates.TemplateResponse(
+        request,
+        "revisao_imagem.html",
+        {
+            "titulo": "Revisar com imagem",
+            **dados,
+            "validacao": validacao_imagem_core.resumo(usuario["id"]),
+            "rosto": rosto_core.resumo(usuario["id"]),
+            "mensagem": mensagem,
+            "erro": erro,
+        },
+    )
+
+
+def _resposta_revisao_imagem(request: Request, dados: dict, destino: str):
+    if "application/json" in request.headers.get("accept", ""):
+        return JSONResponse({"ok": True, **dados})
+    return RedirectResponse(destino, status_code=303)
+
+
+@app.post("/revisao/imagem/acao", dependencies=_csrf())
+def acao_de_revisao_imagem(
+    request: Request,
+    ids: list[int] = Form([]),
+    decisao: str = Form(...),
+    inicio: int = Form(0),
+):
+    """A criadora confirma "É meu", "É outra pessoa" ou "Não sei" (até 10)."""
+    usuario = request.state.user
+    if usuario["role"] == "operador":
+        raise HTTPException(status_code=403, detail="Use o console do operador.")
+    try:
+        resultado = revisao_imagem_core.decidir(
+            usuario["id"], ids, decisao, usuario["id"]
+        )
+    except ValueError as falha:
+        if "application/json" in request.headers.get("accept", ""):
+            return JSONResponse({"ok": False, "erro": str(falha)}, status_code=400)
+        return RedirectResponse(
+            f"/revisao/imagem?erro={quote(str(falha))}", status_code=303
+        )
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Item não encontrado.")
+    mensagem = "Revisão salva."
+    if resultado.get("arquivados"):
+        mensagem += f" {resultado['arquivados']} parecido(s) arquivado(s)."
+    return _resposta_revisao_imagem(
+        request,
+        {"mensagem": mensagem, **resultado},
+        f"/revisao/imagem?inicio={max(0, int(inicio))}&mensagem={quote(mensagem)}",
+    )
+
+
+@app.post("/revisao/imagem/desfazer", dependencies=_csrf())
+def desfazer_revisao_imagem(
+    request: Request,
+    anteriores: str = Form("{}"),
+    rejeicoes: str = Form("[]"),
+    faixas_anteriores: str = Form("{}"),
+):
+    usuario = request.state.user
+    if usuario["role"] == "operador":
+        raise HTTPException(status_code=403, detail="Use o console do operador.")
+    try:
+        mapa = json.loads(anteriores or "{}")
+        rejeicoes_ids = json.loads(rejeicoes or "[]")
+        faixas = json.loads(faixas_anteriores or "{}")
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Desfazer inválido.")
+    if not isinstance(mapa, dict) or not isinstance(faixas, dict):
+        raise HTTPException(status_code=400, detail="Desfazer inválido.")
+    resultado = revisao_imagem_core.desfazer(
+        usuario["id"], mapa, rejeicoes=rejeicoes_ids, faixas_anteriores=faixas
+    )
+    return _resposta_revisao_imagem(
+        request,
+        {"mensagem": "Revisão desfeita.", **resultado},
+        f"/revisao/imagem?mensagem={quote('Revisão desfeita.')}",
+    )
+
+
+@app.post("/revisao/imagem/{candidato_id}/contestar", dependencies=_csrf())
+def contestar_avaliacao(request: Request, candidato_id: int):
+    usuario = request.state.user
+    if usuario["role"] == "operador":
+        raise HTTPException(status_code=403, detail="Use o console do operador.")
+    try:
+        revisao_imagem_core.contestar(usuario["id"], candidato_id, usuario["id"])
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Item não encontrado.")
+    return RedirectResponse(
+        f"/revisao/imagem?mensagem={quote('Obrigado. O item voltou para a revisão.')}",
+        status_code=303,
+    )
+
+
+@app.get("/revisao/imagem/{candidato_id}/abrir")
+def abrir_site_do_resultado(request: Request, candidato_id: int):
+    """Registra o toque e só então manda para o site original (nunca embutido)."""
+    candidato = _candidato_visivel(request, candidato_id)
+    db.registrar_auditoria(
+        "resultado_original_aberto",
+        actor=request.state.user,
+        alvo_tipo="candidato",
+        alvo_id=int(candidato_id),
+        detalhe="Toque deliberado no site original, com aviso de conteúdo adulto.",
+        em_nome_de=int(candidato.get("user_id") or 0),
+        resultado="aberto",
+    )
+    destino = str(candidato.get("url") or "")
+    if not destino.startswith(("http://", "https://")):
+        raise HTTPException(status_code=404, detail="Endereço indisponível.")
+    return RedirectResponse(destino, status_code=303)
+
+
+@app.post("/conta/rosto/apagar", dependencies=_csrf())
+def apagar_dados_faciais(request: Request):
+    """Botão "Apagar meus dados faciais" (card V4)."""
+    usuario = request.state.user
+    if usuario["role"] == "operador":
+        raise HTTPException(status_code=403, detail="Use o console do operador.")
+    resultado = rosto_core.apagar_dados(
+        usuario["id"], ator=dict(usuario), em_nome_de=usuario["id"]
+    )
+    mensagem = (
+        f"Dados faciais apagados ({resultado['apagados']} referência(s)). "
+        "Nenhuma foto é guardada."
+    )
+    return RedirectResponse(
+        f"/autorizacao?mensagem={quote(mensagem)}", status_code=303
+    )
+
+
+@app.get("/operador/imagens", response_class=HTMLResponse)
+def operador_imagens(
+    request: Request,
+    criadora_id: int = 0,
+    filtro: str = "",
+    mensagem: str = "",
+    erro: str = "",
+):
+    """Console de revisão com imagem: notas, faixa e amostra de auditoria."""
+    usuario = request.state.user
+    if usuario["role"] not in {"operador", "admin"}:
+        raise HTTPException(status_code=403, detail="Acesso restrito ao operador.")
+    if usuario["role"] == "admin":
+        criadoras = [
+            dict(item)
+            for item in db.listar_usuarios()
+            if item["role"] in {"cliente", "admin"}
+        ]
+    else:
+        criadoras = db.criadoras_do_operador(usuario["id"])
+    if not criadora_id and criadoras:
+        criadora_id = int(criadoras[0]["id"])
+    if criadora_id:
+        _criadora_do_operador(request, criadora_id)
+    dados = (
+        revisao_imagem_core.fila_operador(criadora_id, filtro)
+        if criadora_id
+        else {}
+    )
+    return templates.TemplateResponse(
+        request,
+        "operador_imagens.html",
+        {
+            "titulo": "Revisão com imagem",
+            "criadoras": criadoras,
+            "criadora_id": criadora_id,
+            "mensagem": mensagem,
+            "erro": erro,
+            **dados,
+            "validacao": (
+                validacao_imagem_core.resumo(criadora_id) if criadora_id else None
+            ),
+            "calibracao": (
+                validacao_imagem_core.calibracao(criadora_id)
+                if criadora_id
+                else None
+            ),
+            "rosto": rosto_core.resumo(criadora_id) if criadora_id else None,
+            "ignorados": (
+                db.listar_ignorados_por_seguranca(criadora_id)
+                if criadora_id
+                else []
+            ),
+            "imagens": (
+                candidatos_imagem_core.resumo(criadora_id) if criadora_id else None
+            ),
+        },
+    )
+
+
+@app.post("/operador/imagens/processar", dependencies=_operador_csrf())
+def operador_processar_avaliacoes(
+    request: Request, criadora_id: int = Form(...)
+):
+    _criadora_do_operador(request, criadora_id)
+    resultado = validacao_imagem_core.avaliar_pendentes(criadora_id)
+    mensagem = f"{resultado['avaliados']} resultado(s) avaliado(s)."
+    return RedirectResponse(
+        f"/operador/imagens?criadora_id={criadora_id}&mensagem={quote(mensagem)}",
+        status_code=303,
+    )
+
+
+@app.post("/operador/imagens/{candidato_id}/faixa", dependencies=_operador_csrf())
+def operador_reclassificar_faixa(
+    request: Request,
+    candidato_id: int,
+    faixa: str = Form(...),
+    criadora_id: int = Form(...),
+):
+    _criadora_do_operador(request, criadora_id)
+    try:
+        revisao_imagem_core.reclassificar(
+            criadora_id, candidato_id, faixa, request.state.user["id"]
+        )
+    except (ValueError, LookupError) as falha:
+        return RedirectResponse(
+            f"/operador/imagens?criadora_id={criadora_id}&erro={quote(str(falha))}",
+            status_code=303,
+        )
+    return RedirectResponse(
+        f"/operador/imagens?criadora_id={criadora_id}"
+        f"&mensagem={quote('Faixa atualizada.')}",
+        status_code=303,
+    )
+
+
+@app.post("/operador/imagens/grupo/faixa", dependencies=_operador_csrf())
+def operador_reclassificar_grupo(
+    request: Request,
+    chave_grupo: str = Form(...),
+    faixa: str = Form(...),
+    criadora_id: int = Form(...),
+):
+    _criadora_do_operador(request, criadora_id)
+    try:
+        atualizados = revisao_imagem_core.reclassificar_grupo(
+            criadora_id, chave_grupo, faixa, request.state.user["id"]
+        )
+    except (ValueError, LookupError) as falha:
+        return RedirectResponse(
+            f"/operador/imagens?criadora_id={criadora_id}&erro={quote(str(falha))}",
+            status_code=303,
+        )
+    return RedirectResponse(
+        f"/operador/imagens?criadora_id={criadora_id}"
+        f"&mensagem={quote(f'{atualizados} item(ns) do grupo atualizado(s).')}",
+        status_code=303,
+    )
+
+
+@app.post("/operador/imagens/{candidato_id}/amostra", dependencies=_operador_csrf())
+def operador_conferir_amostra(
+    request: Request,
+    candidato_id: int,
+    correto: str = Form("1"),
+    criadora_id: int = Form(...),
+):
+    _criadora_do_operador(request, criadora_id)
+    try:
+        revisao_imagem_core.corrigir_amostra(
+            criadora_id, candidato_id, correto in {"1", "sim", "true"}, request.state.user["id"]
+        )
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Item não encontrado.")
+    return RedirectResponse(
+        f"/operador/imagens?criadora_id={criadora_id}"
+        f"&mensagem={quote('Amostra conferida.')}",
+        status_code=303,
+    )
+
+
+@app.post("/operador/imagens/{candidato_id}/abrir", dependencies=_operador_csrf())
+def operador_abrir_resultado(
+    request: Request, candidato_id: int, criadora_id: int = Form(...)
+):
+    _criadora_do_operador(request, criadora_id)
+    candidato = _candidato_visivel(request, candidato_id)
+    db.registrar_auditoria(
+        "resultado_original_aberto",
+        actor=request.state.user,
+        alvo_tipo="candidato",
+        alvo_id=int(candidato_id),
+        detalhe="Operador abriu o site original a partir da revisão com imagem.",
+        em_nome_de=criadora_id,
+        resultado="aberto",
+    )
+    destino = str(candidato.get("url") or "")
+    if not destino.startswith(("http://", "https://")):
+        raise HTTPException(status_code=404, detail="Endereço indisponível.")
+    return RedirectResponse(destino, status_code=303)
 
 
 @app.post("/revisao/{candidato_id}/remocao", dependencies=_csrf())
@@ -6324,6 +6667,33 @@ def operador_importar_referencias_do_perfil(
     )
 
 
+@app.post("/operador/imagens-candidatos/processar", dependencies=_operador_csrf())
+def operador_processar_imagens_candidatos(
+    request: Request, background_tasks: BackgroundTasks, criadora_id: int = Form(...)
+):
+    """Coloca a fila de imagens dos candidatos para andar (prioridade média)."""
+    _criadora_do_operador(request, criadora_id)
+    destino = f"/operador?criadora_id={criadora_id}"
+    resumo = candidatos_imagem_core.resumo(criadora_id)
+    if not resumo["consentimento"]["ok"]:
+        return RedirectResponse(
+            f"{destino}&erro={quote('Sem consentimento de imagem ativo para esta criadora.')}",
+            status_code=303,
+        )
+    if not resumo["coletor_ativo"]:
+        return RedirectResponse(
+            f"{destino}&erro={quote('Ligue o coletor antes de baixar imagens.')}",
+            status_code=303,
+        )
+    background_tasks.add_task(
+        candidatos_imagem_core.processar_pendentes, criadora_id
+    )
+    return RedirectResponse(
+        f"{destino}&mensagem={quote('Coletando as imagens dos candidatos. Os contadores atualizam em instantes.')}",
+        status_code=303,
+    )
+
+
 @app.post("/operador/referencias/{referencia_id}/desativar", dependencies=_operador_csrf())
 def operador_desativar_referencia(
     request: Request, referencia_id: int, criadora_id: int = Form(...)
@@ -6726,6 +7096,9 @@ def console_do_operador(
             ),
             "base_referencia": (
                 referencias_core.resumo(criadora_id) if criadora_id else None
+            ),
+            "imagens_candidatos": (
+                candidatos_imagem_core.resumo(criadora_id) if criadora_id else None
             ),
             "referencias_lista": (
                 db.listar_referencias_imagem(

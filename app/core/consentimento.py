@@ -424,8 +424,13 @@ def revogar(criadora_id: int, tipo: str, *, ator=None, motivo: str = "", em_nome
         return None
     canceladas = db.cancelar_jobs_imagem(criadora_id, chave)
     if chave == "imagem":
-        # A base de referência do V1 tem fila própria (vídeos e perfil).
+        # A base de referência do V1 e as imagens dos candidatos (V2) têm
+        # fila própria; revogar interrompe o que ainda não rodou.
         canceladas += db.cancelar_referencia_jobs(criadora_id)
+        canceladas += db.cancelar_candidato_imagem_jobs(criadora_id)
+    if chave == "biometria":
+        # Reconhecimento facial (V4): nada de embedding sobrevive à revogação.
+        canceladas += db.cancelar_rosto_jobs(criadora_id)
     db.atualizar_status_consentimento(registro["id"], "revogado")
     db.registrar_evento_consentimento(
         registro["id"],

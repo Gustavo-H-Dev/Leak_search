@@ -18,6 +18,14 @@
     </p>
   </header>
 
+  <a class="ds-card flex items-center justify-between gap-3 no-underline" href="/revisao/imagem">
+    <span>
+      <span class="ds-card__titulo block">Revisar com imagem</span>
+      <span class="ds-card__texto">Isto é você? A imagem ajuda a separar você de outra pessoa com o mesmo nome.</span>
+    </span>
+    <span class="ds-btn ds-btn--secundario ds-btn--pequeno">Abrir</span>
+  </a>
+
   {% if mensagem %}<p class="ds-alerta ds-alerta--sucesso" role="status">{{ mensagem }}</p>{% endif %}
 
   {% if pagina_url and pagina_ids %}

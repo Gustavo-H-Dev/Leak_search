@@ -370,6 +370,33 @@ def executar(
     resumo["novos"] = novos
     resumo["atualizados"] = atualizados
 
+    # V2: o texto reuniu; agora a imagem de cada candidato entra na fila. Só
+    # processa quando o coletor está ligado e a criadora consentiu.
+    try:
+        from app.core import candidatos_imagem
+
+        resumo["imagens_enfileiradas"] = candidatos_imagem.enfileirar_da_execucao(
+            criadora_id, execucao_id
+        )
+        resumo["imagens_processadas"] = candidatos_imagem.processar_pendentes(
+            criadora_id
+        )["processados"]
+    except Exception:
+        logger.exception("Falha ao enfileirar as imagens dos candidatos")
+        resumo["imagens_enfileiradas"] = 0
+        resumo["imagens_processadas"] = 0
+
+    # V3: texto reúne, imagem valida. Calcula a faixa de quem ainda não tem.
+    try:
+        from app.core import validacao_imagem
+
+        resumo["avaliacoes_imagem"] = validacao_imagem.avaliar_pendentes(
+            criadora_id
+        )["avaliados"]
+    except Exception:
+        logger.exception("Falha ao avaliar as imagens dos candidatos")
+        resumo["avaliacoes_imagem"] = 0
+
     # Fase 5D: gera a impressao de metadados e compara os candidatos novos com
     # os itens ja confirmados/removidos da mesma criadora. Nada e enviado.
     try:

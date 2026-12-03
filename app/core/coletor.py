@@ -28,6 +28,7 @@ também recusa IPs privados do lado dele.
 
 import hashlib
 import html as html_lib
+import io
 import ipaddress
 import logging
 import os
@@ -169,9 +170,34 @@ class ResultadoPagina:
     backend: str = ""
     duracao_ms: int = 0
     redirecionamentos: list[str] = field(default_factory=list)
+    previa_imagem: str = ""
 
     def as_dict(self) -> dict:
         return dict(self.__dict__)
+
+
+@dataclass
+class ResultadoImagem:
+    """Imagem pública baixada só na memória (card V2)."""
+
+    url: str
+    estado: str
+    dominio: str = ""
+    final_url: str = ""
+    status: int = 0
+    tipo: str = ""
+    bytes: int = 0
+    largura: int = 0
+    altura: int = 0
+    conteudo: bytes = b""
+    motivo: str = ""
+    motivo_codigo: str = ""
+    duracao_ms: int = 0
+
+    def as_dict(self) -> dict:
+        dados = dict(self.__dict__)
+        dados.pop("conteudo", None)
+        return dados
 
 
 # --- Configuração -----------------------------------------------------------
@@ -229,6 +255,26 @@ def _max_por_execucao() -> int:
     return _int_config("max_por_execucao", "COLETOR_MAX_POR_EXECUCAO", 50, 1, 1000)
 
 
+def _imagem_max_bytes() -> int:
+    return _int_config(
+        "imagem_max_bytes", "COLETOR_IMAGEM_MAX_BYTES", 1024 * 1024, 1024, 10 * 1024 * 1024
+    )
+
+
+def _imagem_max_pixels() -> int:
+    return _int_config(
+        "imagem_max_pixels",
+        "COLETOR_IMAGEM_MAX_PIXELES",
+        20_000_000,
+        10_000,
+        100_000_000,
+    )
+
+
+def _imagem_timeout() -> int:
+    return _int_config("imagem_timeout", "COLETOR_IMAGEM_TIMEOUT_SEGUNDOS", 8, 1, 30)
+
+
 def _falhas_disjuntor() -> int:
     return _int_config("falhas_disjuntor", "COLETOR_FALHAS_DISJUNTOR", 3, 1, 100)
 
@@ -266,6 +312,8 @@ def configuracao() -> dict:
         "intervalo": _intervalo(),
         "timeout": _timeout(),
         "max_bytes": _max_bytes(),
+        "imagem_max_bytes": _imagem_max_bytes(),
+        "imagem_max_pixels": _imagem_max_pixels(),
         "user_agent": USER_AGENT,
         "robots": True,
         "tinyfish_configurado": bool(os.getenv("TINYFISH_API_KEY", "").strip()),
@@ -476,6 +524,77 @@ def _http_bruto(url: str, *, timeout: int, max_bytes: int) -> dict:
                         raise ErroBackend(
                             "tamanho",
                             f"A página passa do limite de {max_bytes} bytes.",
+                        )
+                    pedacos.append(pedaco)
+                return {
+                    "status": status,
+                    "headers": cabecalhos,
+                    "corpo": b"".join(pedacos),
+                    "final_url": url,
+                }
+    except httpx.TimeoutException as erro:
+        raise ErroBackend("tempo", "O site demorou demais para responder.") from erro
+    except httpx.HTTPError as erro:
+        raise ErroBackend("falha_rede", "Não foi possível conectar ao site.") from erro
+
+
+def _cabecalhos_imagem() -> dict:
+    return {
+        "User-Agent": USER_AGENT,
+        "Accept": "image/jpeg,image/png,image/webp,image/*;q=0.8",
+        "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
+        "Cache-Control": "no-cache",
+    }
+
+
+def _tipo_imagem_bytes(conteudo: bytes) -> str:
+    """Tipo pelo conteúdo real; Content-Type e extensão não valem."""
+    if not conteudo:
+        return ""
+    if conteudo.startswith(b"\xff\xd8\xff"):
+        return "jpeg"
+    if conteudo.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if len(conteudo) >= 12 and conteudo.startswith(b"RIFF") and conteudo[8:12] == b"WEBP":
+        return "webp"
+    return ""
+
+
+def _dimensoes_imagem(conteudo: bytes) -> tuple[int, int]:
+    """Lê só o cabeçalho da imagem; pixels demais são recusados antes de abrir."""
+    from PIL import Image
+
+    with Image.open(io.BytesIO(conteudo)) as imagem:
+        return imagem.size
+
+
+def _imagem_bruta(url: str, *, timeout: int, max_bytes: int) -> dict:
+    """Uma requisição de imagem, sem redirecionar e com teto de bytes."""
+    try:
+        with httpx.Client(
+            follow_redirects=False,
+            timeout=timeout,
+            headers=_cabecalhos_imagem(),
+            transport=_TRANSPORTE,
+        ) as cliente:
+            with cliente.stream("GET", url) as resposta:
+                cabecalhos = {chave.lower(): valor for chave, valor in resposta.headers.items()}
+                status = resposta.status_code
+                if status in STATUS_REDIRECT or status >= 400:
+                    return {
+                        "status": status,
+                        "headers": cabecalhos,
+                        "corpo": b"",
+                        "final_url": url,
+                    }
+                pedacos = []
+                total = 0
+                for pedaco in resposta.iter_bytes():
+                    total += len(pedaco)
+                    if total > max_bytes:
+                        raise ErroBackend(
+                            "tamanho",
+                            f"A imagem passa do limite de {max_bytes} bytes.",
                         )
                     pedacos.append(pedaco)
                 return {
@@ -732,7 +851,28 @@ def _decodificar(corpo: bytes, content_type: str) -> str:
         return corpo.decode("utf-8", errors="replace")
 
 
+_PREVIA_IMAGEM_PADROES = (
+    r"""<meta[^>]+property=["']og:image(?::secure_url)?["'][^>]+content=["']([^"']+)["']""",
+    r"""<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image(?::secure_url)?["']""",
+    r"""<meta[^>]+name=["']twitter:image(?::src)?["'][^>]+content=["']([^"']+)["']""",
+    r"""<meta[^>]+content=["']([^"']+)["'][^>]+name=["']twitter:image(?::src)?["']""",
+    r"""<video[^>]+poster=["']([^"']+)["']""",
+)
+
+
+def _previa_imagem(bruto: str, base: str) -> str:
+    """Endereço da imagem de prévia (og:image, twitter:image ou poster)."""
+    for padrao in _PREVIA_IMAGEM_PADROES:
+        achado = re.search(padrao, bruto or "", re.I)
+        if achado:
+            valor = html_lib.unescape(achado.group(1)).strip()
+            if valor:
+                return urljoin(base, valor)
+    return ""
+
+
 def _titulo(bruto: str) -> str:
+    """Título da página, sem tags."""
     achado = re.search(r"(?is)<title[^>]*>(.*?)</title\s*>", bruto)
     if not achado:
         return ""
@@ -776,6 +916,11 @@ def _tem_termo(haystack: str, termos) -> bool:
         if termo and termo in haystack:
             return True
     return False
+
+
+def contem_sinal_menores(texto: str) -> bool:
+    """Sinal público de conteúdo envolvendo menores (mesmas regras do K0)."""
+    return _tem_termo((texto or "").lower(), _termos_menores())
 
 
 # --- Notificações -----------------------------------------------------------
@@ -1099,6 +1244,7 @@ def buscar_pagina(
         motivo_codigo="",
         backend=backend,
         redirecionamentos=redirecionamentos,
+        previa_imagem=_previa_imagem(html_bruto, final_url),
     )
     return _fechar(
         resultado, dominio=dominio, backend=backend, gatilho=gatilho, inicio=inicio
@@ -1162,6 +1308,323 @@ def verificar_dominio(dominio: str) -> dict:
         "motivo": resultado.motivo,
         "motivo_codigo": resultado.motivo_codigo,
     }
+
+
+# --- Imagens de candidatos (card V2) ---------------------------------------
+
+
+def _fechar_imagem(
+    resultado: ResultadoImagem, *, dominio: str, gatilho: str, inicio: float
+) -> ResultadoImagem:
+    """Audita a leitura da imagem; o log nunca recebe o conteúdo."""
+    resultado.duracao_ms = int((time.perf_counter() - inicio) * 1000)
+    try:
+        db.registrar_coleta(
+            url=resultado.url,
+            dominio=dominio,
+            backend="http",
+            status_http=resultado.status,
+            tamanho=resultado.bytes,
+            duracao_ms=resultado.duracao_ms,
+            motivo_bloqueio=resultado.motivo,
+            estado=resultado.estado,
+            gatilho=gatilho,
+            hash_conteudo="",
+            motivo_codigo=resultado.motivo_codigo,
+        )
+    except Exception:
+        logger.warning("Nao foi possivel registrar a leitura de imagem", exc_info=True)
+    return resultado
+
+
+def buscar_imagem(
+    url: str,
+    *,
+    gatilho: str = "imagem",
+    respeitar_intervalo: bool = True,
+) -> ResultadoImagem:
+    """Baixa uma imagem pública só na memória (card V2).
+
+    Reaproveita as proteções do K0: só http/https, DNS/IP público em cada
+    salto de redirecionamento, limite por domínio, disjuntor, teto por execução
+    e auditoria em ``coleta_log`` sem conteúdo. Aceita apenas JPEG, PNG e WebP,
+    verificados pelos magic bytes (Content-Type e extensão não contam), com
+    teto de bytes e de pixels. Nada é gravado em disco.
+    """
+    global _contador_execucao
+    inicio = time.perf_counter()
+    gatilho = (gatilho or "imagem").strip()[:40] or "imagem"
+    dominio = ""
+
+    def bloquear(
+        codigo: str,
+        motivo: str,
+        *,
+        estado: str = "bloqueada",
+        status: int = 0,
+        final: str = "",
+    ) -> ResultadoImagem:
+        resultado = ResultadoImagem(
+            url=url or "",
+            estado=estado,
+            dominio=dominio,
+            final_url=final,
+            status=status,
+            motivo=motivo,
+            motivo_codigo=codigo,
+        )
+        return _fechar_imagem(
+            resultado, dominio=dominio, gatilho=gatilho, inicio=inicio
+        )
+
+    if not str(url or "").strip():
+        return bloquear("url_invalida", "Endereço vazio.", estado="erro")
+    if not ativo():
+        return bloquear(
+            "desativado",
+            "O coletor está desligado. Nada foi acessado.",
+            estado="desativado",
+        )
+    try:
+        host = _validar_url(url)
+        url = _limpar_url(url)
+    except ErroUrl as erro:
+        return bloquear(erro.codigo, erro.mensagem)
+    except ValueError:
+        return bloquear("url_invalida", "Endereço com formato inválido.")
+
+    dominio = host.removeprefix("www.")
+    if _dominio_na_lista(dominio):
+        return bloquear(
+            "dominio_ignorado", "Este domínio está na lista de nunca acessar."
+        )
+    if _execucao_aberta:
+        with _trava:
+            _contador_execucao += 1
+            excedeu = _contador_execucao > _max_por_execucao()
+        if excedeu:
+            return bloquear(
+                "limite_execucao",
+                "O teto de leituras desta execução foi atingido.",
+            )
+    if respeitar_intervalo:
+        pode, motivo_ritmo, espera = _pode_agora(dominio)
+        if not pode:
+            if motivo_ritmo == "disjuntor":
+                texto = f"O domínio está em pausa por falhas seguidas. Tente em {espera}s."
+            elif motivo_ritmo == "site_recusou":
+                texto = f"O site recusou leituras recentes. Tente em {espera}s."
+            else:
+                texto = f"Aguarde {espera}s antes de ler este domínio de novo."
+            return bloquear(motivo_ritmo, texto)
+
+    timeout = _imagem_timeout()
+    max_bytes = _imagem_max_bytes()
+    redirecionamentos = 0
+    final = url
+    while True:
+        try:
+            bruto = _imagem_bruta(url, timeout=timeout, max_bytes=max_bytes)
+        except ErroUrl as erro:
+            return bloquear(erro.codigo, erro.mensagem)
+        except ErroBackend as erro:
+            if erro.codigo in {"tempo", "falha_rede", "tamanho"}:
+                _marcar_falha(dominio)
+            estado = "bloqueada" if erro.codigo == "limite_site" else "erro"
+            return bloquear(
+                erro.codigo, erro.mensagem, estado=estado, status=erro.status
+            )
+
+        status = int(bruto.get("status") or 0)
+        final = str(bruto.get("final_url") or url)
+        if status in STATUS_REDIRECT:
+            destino = (bruto.get("headers") or {}).get("location", "")
+            redirecionamentos += 1
+            if not destino or redirecionamentos > MAX_REDIRECTS:
+                return bloquear(
+                    "redirecionamento",
+                    "O endereço redireciona demais.",
+                    status=status,
+                    final=final,
+                )
+            proximo = urljoin(url, destino)
+            try:
+                _validar_url(proximo)
+            except ErroUrl as erro:
+                return bloquear(
+                    "redirecionamento_interno",
+                    "Redirecionamento para endereço não público.",
+                    status=status,
+                    final=final,
+                )
+            url = _limpar_url(proximo)
+            continue
+        if status in {403, 429}:
+            _marcar_falha(dominio)
+            _pausar(dominio, 60 if status == 429 else 120)
+            return bloquear(
+                "site_recusou",
+                "O site recusou a leitura. Não insistimos nem contornamos.",
+                status=status,
+                final=final,
+            )
+        if status >= 500:
+            _marcar_falha(dominio)
+            return bloquear(
+                "http_5xx",
+                f"O site respondeu com erro HTTP {status}.",
+                estado="erro",
+                status=status,
+                final=final,
+            )
+        if status >= 400:
+            return bloquear(
+                "http_404" if status in {404, 410} else "http_4xx",
+                f"A imagem respondeu HTTP {status}.",
+                estado="erro",
+                status=status,
+                final=final,
+            )
+        break
+
+    conteudo = bruto.get("corpo") or b""
+    tipo = _tipo_imagem_bytes(conteudo)
+    if not tipo:
+        return bloquear(
+            "tipo_conteudo",
+            "O conteúdo não é uma imagem JPEG, PNG ou WebP.",
+            estado="erro",
+            status=status,
+            final=final,
+        )
+    try:
+        largura, altura = _dimensoes_imagem(conteudo)
+    except Exception:
+        return bloquear(
+            "imagem_invalida",
+            "A imagem está corrompida ou não pôde ser lida.",
+            estado="erro",
+            status=status,
+            final=final,
+        )
+    if largura <= 0 or altura <= 0 or largura * altura > _imagem_max_pixels():
+        return bloquear(
+            "pixels",
+            "A imagem tem pixels demais para processar com segurança.",
+            estado="erro",
+            status=status,
+            final=final,
+        )
+
+    _marcar_sucesso(dominio)
+    resultado = ResultadoImagem(
+        url=url,
+        estado="ok",
+        dominio=dominio,
+        final_url=final,
+        status=status,
+        tipo=tipo,
+        bytes=len(conteudo),
+        largura=largura,
+        altura=altura,
+        conteudo=conteudo,
+    )
+    return _fechar_imagem(
+        resultado, dominio=dominio, gatilho=gatilho, inicio=inicio
+    )
+
+
+def buscar_video_parcial(
+    url: str, *, max_bytes: int, segundos: int = 8, gatilho: str = "candidato_video"
+) -> ResultadoImagem:
+    """Baixa só o começo de um vídeo de prévia (opção desligada por padrão).
+
+    Usa ``Range`` para pedir no máximo ``max_bytes``; nada é gravado aqui. Quem
+    chama escreve o trecho num temporário, extrai um quadro com o FFmpeg e apaga
+    o temporário no ``finally``. Se o servidor ignorar o Range, a resposta é
+    recusada em vez de baixar o vídeo inteiro.
+    """
+    inicio = time.perf_counter()
+    site = ""
+
+    def bloquear(codigo: str, motivo: str, *, estado: str = "bloqueada") -> ResultadoImagem:
+        resultado = ResultadoImagem(
+            url=url or "", estado=estado, dominio=site, motivo=motivo, motivo_codigo=codigo
+        )
+        return _fechar_imagem(resultado, dominio=site, gatilho=gatilho, inicio=inicio)
+
+    if not ativo():
+        return bloquear(
+            "desativado", "O coletor está desligado. Nada foi acessado.", estado="desativado"
+        )
+    try:
+        host = _validar_url(url)
+        url = _limpar_url(url)
+    except ErroUrl as erro:
+        return bloquear(erro.codigo, erro.mensagem)
+    except ValueError:
+        return bloquear("url_invalida", "Endereço com formato inválido.")
+    site = host.removeprefix("www.")
+    if _dominio_na_lista(site):
+        return bloquear("dominio_ignorado", "Este domínio está na lista de nunca acessar.")
+    pode, motivo_ritmo, espera = _pode_agora(site)
+    if not pode:
+        return bloquear(motivo_ritmo, f"Aguarde {espera}s antes de ler este domínio de novo.")
+
+    max_bytes = max(1024, min(int(max_bytes), _imagem_max_bytes() * 20))
+    try:
+        with httpx.Client(
+            follow_redirects=False,
+            timeout=max(5, int(segundos)),
+            headers={**_cabecalhos_imagem(), "Range": f"bytes=0-{max_bytes - 1}"},
+            transport=_TRANSPORTE,
+        ) as cliente:
+            with cliente.stream("GET", url) as resposta:
+                status = resposta.status_code
+                if status in STATUS_REDIRECT:
+                    return bloquear("redirecionamento", "O vídeo redireciona para outro endereço.")
+                if status in {403, 429}:
+                    _marcar_falha(site)
+                    _pausar(site, 60 if status == 429 else 120)
+                    return bloquear("site_recusou", "O site recusou a leitura.")
+                if status >= 400:
+                    return bloquear(
+                        "http_404" if status in {404, 410} else "http_4xx",
+                        f"O vídeo respondeu HTTP {status}.",
+                        estado="erro",
+                    )
+                pedacos = []
+                total = 0
+                for pedaco in resposta.iter_bytes():
+                    total += len(pedaco)
+                    if total > max_bytes:
+                        return bloquear("tamanho", "O trecho do vídeo passa do limite.", estado="erro")
+                    pedacos.append(pedaco)
+    except httpx.TimeoutException:
+        _marcar_falha(site)
+        return bloquear("tempo", "O vídeo demorou demais para responder.", estado="erro")
+    except httpx.HTTPError:
+        _marcar_falha(site)
+        return bloquear("falha_rede", "Não foi possível conectar ao site.", estado="erro")
+
+    conteudo = b"".join(pedacos)
+    if status == 200 and total >= max_bytes:
+        # Sem 206 o servidor mandou o arquivo todo: não guardamos nada.
+        return bloquear("sem_range", "O servidor não aceita baixar só um trecho.")
+    if not conteudo:
+        return bloquear("vazio", "O servidor não devolveu o trecho do vídeo.", estado="erro")
+    _marcar_sucesso(site)
+    resultado = ResultadoImagem(
+        url=url,
+        estado="ok",
+        dominio=site,
+        final_url=url,
+        status=status,
+        tipo="video",
+        bytes=len(conteudo),
+        conteudo=conteudo,
+    )
+    return _fechar_imagem(resultado, dominio=site, gatilho=gatilho, inicio=inicio)
 
 
 def ler_pagina(url: str) -> dict:

@@ -1,0 +1,90 @@
+{% set imagens = imagens_candidatos %}
+<section class="ds-card" aria-labelledby="imagens-candidatos">
+  <header class="ds-card__cabecalho">
+    <div>
+      <h2 class="ds-card__titulo" id="imagens-candidatos">Imagens dos candidatos</h2>
+      <p class="ds-card__texto">
+        Para cada resultado, o sistema pega a imagem pública, compara com a base
+        de referência e guarda só os hashes e uma miniatura borrada. A imagem
+        original nunca é guardada.
+      </p>
+    </div>
+  </header>
+
+  {% if not imagens.consentimento.ok %}
+  <p class="ds-alerta" role="note">
+    Sem consentimento de imagem ativo ({{ imagens.consentimento.mensagem }}).
+    Nenhuma imagem será processada até o consentimento ser registrado.
+  </p>
+  {% elif not imagens.coletor_ativo %}
+  <p class="ds-alerta" role="note">
+    O coletor está desligado. Ligue o coletor para baixar as imagens públicas.
+  </p>
+  {% endif %}
+
+  <p class="ds-dica">
+    {{ imagens.contagem.por_estado.get("ok", 0) }} com imagem ·
+    {{ imagens.contagem.por_estado.get("sem_imagem", 0) }} sem imagem ·
+    {{ imagens.contagem.por_estado.get("bloqueada", 0) }} bloqueada(s) ·
+    {{ imagens.contagem.por_estado.get("erro", 0) }} com erro ·
+    {{ imagens.contagem.por_estado.get("ignorada_por_seguranca", 0) }} ignorada(s) por segurança.
+  </p>
+
+  <div class="grid gap-4 sm:grid-cols-2">
+    <div>
+      <p class="ds-rotulo">De onde vieram</p>
+      {% if imagens.contagem.por_origem %}
+      <ul class="ds-lista">
+        {% for chave, total in imagens.contagem.por_origem.items() %}
+        <li class="ds-lista__item">{{ imagens.origens.get(chave, chave) }}: {{ total }}</li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="ds-dica">Nenhuma imagem coletada ainda.</p>
+      {% endif %}
+    </div>
+    <div>
+      <p class="ds-rotulo">Por provedor</p>
+      {% if imagens.contagem.por_provedor %}
+      <ul class="ds-lista">
+        {% for chave, total in imagens.contagem.por_provedor.items() %}
+        <li class="ds-lista__item">{{ chave or "sem provedor" }}: {{ total }}</li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="ds-dica">Nenhuma imagem coletada ainda.</p>
+      {% endif %}
+      <p class="ds-dica">
+        Tempo médio por imagem: {{ imagens.contagem.tempo_medio_ms }} ms ·
+        {{ imagens.sem_imagem_candidatos }} resultado(s) sem imagem na base.
+      </p>
+    </div>
+  </div>
+
+  <p class="ds-dica">
+    Fila: {{ imagens.jobs.get("pendente", 0) }} pendente(s) ·
+    {{ imagens.jobs.get("processando", 0) }} processando ·
+    {{ imagens.jobs.get("concluido", 0) }} concluído(s).
+    Limite de {{ imagens.configuracao.max_por_execucao }} por rodada.
+    {% if imagens.configuracao.amostra_video %}
+    A opção de quadro de vídeo está ligada (até {{ imagens.configuracao.video_max_segundos }}s e
+    {{ (imagens.configuracao.video_max_bytes / 1048576)|round(0, "floor")|int }} MB por trecho).
+    {% endif %}
+  </p>
+
+  <form method="post" action="/operador/imagens-candidatos/processar" class="ds-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="criadora_id" value="{{ criadora_id }}">
+    <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">
+      Coletar imagens pendentes
+    </button>
+  </form>
+
+  <p class="ds-dica">
+    Com as imagens coletadas, veja as faixas, reclassifique e confira a amostra
+    de auditoria em
+    <a class="font-semibold text-primaria-clara" href="/operador/imagens?criadora_id={{ criadora_id }}">
+      Revisão com imagem
+    </a>.
+  </p>
+</section>

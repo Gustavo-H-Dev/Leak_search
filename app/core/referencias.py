@@ -335,6 +335,7 @@ def adicionar_imagem(
     )
     if referencia_id is None:
         return {"ok": True, "duplicada": True, "id": None, "hashes": len(hashes["phash"])}
+    _guardar_rosto_da_referencia(criadora_id, imagem)
     db.registrar_auditoria(
         "referencia_imagem_adicionada",
         actor=ator,
@@ -344,6 +345,24 @@ def adicionar_imagem(
         em_nome_de=em_nome_de or criadora_id,
     )
     return {"ok": True, "duplicada": False, "id": referencia_id, "hashes": len(hashes["phash"])}
+
+
+# --- Rosto (card V4) --------------------------------------------------------
+
+
+def _guardar_rosto_da_referencia(criadora_id: int, imagem) -> None:
+    """Se a criadora consentiu com biometria, guarda só o vetor criptografado.
+
+    Falha aqui nunca quebra a base de hashes: o rosto é um reforço opcional.
+    """
+    try:
+        from app.core import rosto
+
+        if not consentimento.exige_consentimento(criadora_id, "biometria"):
+            return
+        rosto.adicionar_referencia(criadora_id, imagem)
+    except Exception:
+        logger.warning("Não foi possível guardar o rosto da referência", exc_info=True)
 
 
 # --- Vídeo ------------------------------------------------------------------
@@ -478,6 +497,7 @@ def _processar_video(
                 is not None
             ):
                 gravados += 1
+                _guardar_rosto_da_referencia(criadora_id, imagem)
         if not gravados:
             raise ErroMidia("Nenhum quadro novo deste vídeo entrou na base.")
         db.registrar_auditoria(

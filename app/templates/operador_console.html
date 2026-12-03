@@ -122,6 +122,10 @@
   {% include "partials/referencias_operador.html" %}
   {% endif %}
 
+  {% if criadora_id and imagens_candidatos %}
+  {% include "partials/candidatos_imagem_operador.html" %}
+  {% endif %}
+
   <section class="ds-card" aria-labelledby="fila">
     <header class="ds-card__cabecalho">
       <div>

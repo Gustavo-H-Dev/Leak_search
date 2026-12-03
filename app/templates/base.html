@@ -16,6 +16,7 @@
   <script src="/static/js/ui.js" defer></script>
   <script src="/static/js/wizard.js" defer></script>
   <script src="/static/js/revisao.js" defer></script>
+  <script src="/static/js/revisao_imagem.js" defer></script>
   <script src="/static/js/remocao.js" defer></script>
 </head>
 {% from "componentes/_toast.html" import area_toast %}
@@ -46,7 +47,8 @@
   itens_usuario[5]
 ] %}
 {% set itens_operador = [
-  {"nome": "Console do operador", "href": "/operador", "icone": "escudo", "ativo": caminho.startswith("/operador")},
+  {"nome": "Console do operador", "href": "/operador", "icone": "escudo", "ativo": caminho == "/operador"},
+  {"nome": "Revisão com imagem", "href": "/operador/imagens", "icone": "revisao", "ativo": caminho.startswith("/operador/imagens")},
   {"nome": "Links persistentes", "href": "/admin/links-persistentes", "icone": "historico", "ativo": caminho.startswith("/admin/links-persistentes")},
   {"nome": "Atribuições", "href": "/admin/atribuicoes", "icone": "usuarios", "ativo": caminho.startswith("/admin/atribuicoes")},
   {"nome": "Minha conta", "href": "/configuracoes/conta", "icone": "usuarios", "ativo": caminho.startswith("/configuracoes/conta")}

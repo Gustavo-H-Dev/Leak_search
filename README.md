@@ -89,6 +89,41 @@ e um vídeo curto e acompanhe “Suas imagens de referência”, os contadores d
 fotos/vídeos/quadros e “Apagar tudo”. Como operador atribuído, o mesmo aparece
 em `/operador?criadora_id=ID`, junto com o progresso dos envios.
 
+## Imagens dos candidatos (V2)
+
+Depois que o texto reúne os candidatos, o app pega a imagem pública de cada um
+e compara com a base de referência. A imagem passa só pela memória: é validada
+pelos magic bytes (JPEG, PNG e WebP), tem teto de tamanho (1 MB) e de pixels
+contra bomba de descompressão, e o original é descartado. Ficam guardados apenas
+os hashes, as dimensões, o estado e uma miniatura de 64 px **muito borrada e
+irreversível** (até 3 KB) para a revisão.
+
+- Fontes, nesta ordem: a miniatura que o provedor já devolveu, a prévia da
+  página (`og:image`, `twitter:image` ou `poster`) lida pelo coletor e, se o dono
+  ligar `CANDIDATO_VIDEO_AMOSTRA`, um quadro de um trecho do vídeo de prévia
+  (opção desligada por padrão; mostra custo de banda, tempo e processamento).
+- O acesso passa pelo coletor (K0): SSRF, limite por domínio, disjuntor, teto por
+  execução e auditoria em `coleta_log` sem conteúdo.
+- A fila (`candidato_imagem_job`) roda com prioridade média, só com o coletor
+  ligado e com consentimento de imagem ativo. Revogar o consentimento cancela a
+  fila e apaga hashes e miniaturas.
+- Sinal de conteúdo envolvendo menores interrompe aquele candidato: nada da
+  imagem é guardado, o estado vira `ignorada_por_seguranca` e o operador recebe a
+  orientação de denúncia. O texto público do site foi atualizado para dizer a
+  verdade e **precisa de revisão jurídica antes de publicar**.
+- Contadores no console do operador: imagens por origem e provedor, “sem
+  imagem”, bloqueadas, erros, ignoradas por segurança e tempo médio.
+- Variáveis: `CANDIDATO_IMAGEM_MAX_POR_EXECUCAO`,
+  `CANDIDATO_IMAGEM_MINIATURA_BYTES`, `CANDIDATO_VIDEO_AMOSTRA`,
+  `CANDIDATO_VIDEO_MAX_MB`, `CANDIDATO_VIDEO_MAX_SEGUNDOS`,
+  `COLETOR_IMAGEM_MAX_BYTES`, `COLETOR_IMAGEM_MAX_PIXELES` e
+  `COLETOR_IMAGEM_TIMEOUT_SEGUNDOS` (veja o `.env.example`).
+
+Para verificar no navegador: como operador atribuído, abra
+`/operador?criadora_id=ID`, confira **Imagens dos candidatos** e clique em
+**Coletar imagens pendentes**. Rode uma busca antes, com o coletor ligado, para
+haver candidatos na fila.
+
 ## Contas, login e e-mail
 
 Copie `.env.example` para `.env` na raiz do projeto e preencha as configurações
@@ -449,8 +484,9 @@ URL, título, trecho ou destinatário.
 Depois que um link é marcado como **removido**, a Fase 5D vigia se o mesmo
 conteúdo reaparece em outro link, álbum ou domínio. Tudo é feito com metadados
 que a busca já devolveu — título, trecho, URL, domínio, número de arquivos e
-tamanho extraídos por regex ("25 files", "25 arquivos", "2.63 GB"). O app
-**não baixa mídia e não compara imagem ou hash**. A única coisa que o app faz no
+tamanho extraídos por regex ("25 files", "25 arquivos", "2.63 GB"). Nesta
+fase, o monitor de reupload **não baixa mídia nem compara imagem ou hash** (a
+comparação de imagem dos resultados é o V2/V3). A única coisa que o app faz no
 site novo é uma checagem de resposta (HEAD) para confirmar que o link está no
 ar: link que sumiu não vira alerta.
 
@@ -555,12 +591,13 @@ registrado.
   PDF, o app exporta os metadados para `CONTRATOS_DIR/exportacoes`; a trilha
   continua.
 
-Fora da fase: cobrança, texto jurídico, envio automático, assinatura eletrônica
-integrada e comparação de imagem. O coletor (K0) lê apenas o texto público das
-páginas — títulos, contagens e datas —, não baixa fotos nem vídeos, não entra em
-áreas fechadas e não guarda o conteúdo; o acesso é ligado pelo operador e
-respeita o robots.txt. **Texto provisório: revisar com advogado antes de
-publicar.**
+Fora da fase: cobrança, texto jurídico, envio automático e assinatura eletrônica
+integrada. O coletor (K0) lê o texto público das páginas — títulos, contagens e
+datas — e, para o V2, baixa imagens públicas dos resultados só na memória, para
+comparar com a base de referência; não guarda fotos nem vídeos dos sites, não
+entra em áreas fechadas e não contorna login, paywall ou captcha; o acesso é
+ligado pelo operador e respeita o robots.txt. **Texto provisório: revisar com
+advogado antes de publicar.**
 
 ### Domínios suspeitos (revisão humana)
 
@@ -706,3 +743,41 @@ pip install -r requirements.txt pytest
 python -m pytest tests/test_pontuacao.py tests/test_valida.py tests/test_busca_web.py
 python -m pytest tests
 ```
+
+## Validação por imagem, rosto e revisão com imagem (V3 a V5)
+
+O texto da busca reúne; a imagem decide. O V3 compara os hashes dos candidatos
+com a base de referência, exige concordância de pelo menos dois tipos de hash e
+coloca cada resultado numa faixa: `validado`, `duvida`, `improvavel` ou
+`sem_imagem`. Texto sozinho nunca valida, e rosto sozinho nunca autoriza aviso:
+vai para a revisão humana. O **modo sombra** nasce ligado — as faixas são
+calculadas e mostradas, mas nada age sozinho. Quando a imagem confirma, a
+criadora ainda confirma “É meu” antes de qualquer aviso (opção B do card V3).
+
+- `avaliacao_candidato` guarda as notas, a faixa, a explicação, a referência que
+  mais pesou, a decisão da máquina e a decisão humana, com autor e datas.
+- `rejeicao_hash` guarda só hashes de resultados confirmados como de outra
+  pessoa com o mesmo nome; os parecidos são arquivados.
+- `hash_vazado_confirmado` guarda só hashes de vazamentos confirmados.
+- A amostra de auditoria sorteia 5% por semana para o operador conferir a
+  máquina, e a tela de calibração mostra distribuição, precisão, cobertura,
+  matriz máquina x humano e simulação de limites.
+
+Reconhecimento facial (V4): modelo aberto local (ArcFace ONNX), só com o
+consentimento de biometria ativo. Os embeddings da criadora ficam cifrados em
+`referencia_rosto` (`ROSTO_CHAVE`); os embeddings dos candidatos são calculados
+na memória, comparados e descartados — o banco guarda apenas a nota, o número de
+rostos e a data. Revogar apaga tudo e deixa comprovante; o botão “Apagar meus
+dados faciais” está na revisão com imagem. O modelo e `onnxruntime`/`numpy` não
+vêm no repositório: sem `ROSTO_MODELO_ONNX`, o motor se declara indisponível.
+Confira a licença comercial dos pesos antes de ligar em produção. Isto não é
+aconselhamento jurídico: dado biométrico deve ser validado com advogado (LGPD).
+
+Revisão com imagem (V5): em `/revisao/imagem` a criadora vê `duvida` e
+`sem_imagem` em lotes de 10, com miniatura borrada, “Toque para ver o endereço”
+(registrado), “É meu”, “É outra pessoa com o mesmo nome”, “Não sei” e desfazer
+por 5 segundos. `validado` aparece em “O que já identificamos para você”, com
+“Contestar”; `improvavel` não aparece. Em `/operador/imagens` o operador vê os
+números, reclassifica faixas, confere a amostra de auditoria e acompanha a
+calibração. Nada aqui mostra imagem original: só a miniatura de 64 px borrada do
+V2 e o link para o site original, sempre com toque registrado.

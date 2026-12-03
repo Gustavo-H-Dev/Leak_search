@@ -28,11 +28,12 @@
   <section class="ds-card" aria-labelledby="coletor-titulo">
     <h2 id="coletor-titulo" class="ds-card__titulo">Coletor seguro (K0)</h2>
     <p class="ds-card__texto">
-      Quando ligado, o coletor lê apenas o texto público das páginas: título,
-      contagens e datas. Ele respeita o robots.txt, não baixa fotos nem vídeos,
-      não executa JavaScript, não entra em áreas fechadas e não contorna login,
-      paywall ou captcha. Fóruns são lidos pelo TinyFish; as demais checagens
-      saem pelo servidor.
+      Quando ligado, o coletor lê o texto público das páginas (título, contagens
+      e datas) e baixa imagens públicas dos resultados só na memória, para
+      comparar com as referências da criadora. Ele respeita o robots.txt, não
+      guarda fotos nem vídeos dos sites, não executa JavaScript, não entra em
+      áreas fechadas e não contorna login, paywall ou captcha. Fóruns são lidos
+      pelo TinyFish; as demais checagens saem pelo servidor.
     </p>
     <p class="flex flex-wrap gap-2">
       <span class="ds-badge {% if coletor_config.ativo %}ds-badge--sucesso{% else %}ds-badge--alerta{% endif %}">

@@ -1,0 +1,332 @@
+{% extends "base.html" %}
+{% block titulo %}Revisão com imagem{% endblock %}
+{% block conteudo %}
+<div class="mx-auto grid w-full max-w-5xl gap-4 py-2">
+
+  <header>
+    <span class="ds-eyebrow">Console do operador</span>
+    <h1 class="mt-2 mb-1 text-[clamp(1.6rem,5vw,2.25rem)] font-bold leading-tight tracking-tight text-texto">
+      Revisão com imagem
+    </h1>
+    <p class="ds-card__texto">
+      Números, faixa e a referência que mais pesou. A miniatura é sempre a de
+      64 px borrada do V2; o site original só abre por toque deliberado, com
+      registro. O modo sombra mostra as faixas sem agir.
+    </p>
+  </header>
+
+  {% if mensagem %}<p class="ds-alerta ds-alerta--sucesso" role="status">{{ mensagem }}</p>{% endif %}
+  {% if erro %}<p class="ds-alerta ds-alerta--erro" role="alert">{{ erro }}</p>{% endif %}
+
+  <form class="ds-card ds-form" method="get" action="/operador/imagens">
+    <div class="ds-campo">
+      <label class="ds-rotulo" for="imagens-criadora">Criadora</label>
+      <select class="ds-input" id="imagens-criadora" name="criadora_id">
+        {% for criadora in criadoras %}
+        <option value="{{ criadora.id }}"{% if criadora.id == criadora_id %} selected{% endif %}>
+          {% if criadora.public_name %}{{ criadora.public_name }} — {% endif %}{{ criadora.username }}
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+    <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Selecionar</button>
+  </form>
+
+  {% if criadora_id %}
+  <section class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Resumo das faixas">
+    {% for chave, rotulo in faixas.items() %}
+    <div class="ds-card">
+      <p class="ds-eyebrow">{{ rotulo }}</p>
+      <p class="mt-1 text-3xl font-bold text-texto">{{ contagem.get(chave, 0) }}</p>
+    </div>
+    {% endfor %}
+  </section>
+
+  <div class="flex flex-wrap gap-2">
+    <a class="ds-btn ds-btn--pequeno {% if not filtro %}ds-btn--primario{% else %}ds-btn--fantasma{% endif %}"
+       href="/operador/imagens?criadora_id={{ criadora_id }}">Todas</a>
+    {% for chave, rotulo in faixas.items() %}
+    <a class="ds-btn ds-btn--pequeno {% if filtro == chave %}ds-btn--primario{% else %}ds-btn--fantasma{% endif %}"
+       href="/operador/imagens?criadora_id={{ criadora_id }}&filtro={{ chave }}">{{ rotulo }}</a>
+    {% endfor %}
+    <form method="post" action="/operador/imagens/processar">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="criadora_id" value="{{ criadora_id }}">
+      <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">
+        Calcular faixas pendentes
+      </button>
+    </form>
+  </div>
+
+  <p class="ds-card__texto">
+    Modo sombra: <strong>{{ "ligado" if configuracao.modo_sombra else "desligado" }}</strong>
+    · limites: validado a partir de {{ configuracao.limite_validado }},
+    improvável até {{ configuracao.limite_improvavel }} ·
+    concordância mínima de {{ configuracao.minimo_concordancia }} tipo(s) de hash
+    (até {{ configuracao.concordancia_bits }} bits) ·
+    amostra de auditoria: {{ configuracao.amostra_percentual }}% por semana.
+  </p>
+
+  <section class="grid gap-3" aria-labelledby="itens-imagem">
+    <h2 class="text-lg font-bold text-texto" id="itens-imagem">Resultados</h2>
+    {% for item in itens %}
+    <article class="ds-card min-w-0">
+      <header class="ds-card__cabecalho">
+        <div class="min-w-0">
+          <p class="ds-lista__texto m-0 break-words">
+            {{ item.dominio or "site" }} · {{ (item.avaliado_em|string)[:16].replace("T", " ") }}
+            {% if item.amostra_auditoria %}· <span class="ds-badge ds-badge--info">amostra de auditoria</span>{% endif %}
+          </p>
+          <h3 class="ds-card__titulo mt-1 break-words">{{ item.title|truncate(140) }}</h3>
+        </div>
+        <span class="shrink-0 rounded-lg border border-borda px-2 py-1 text-sm font-bold">
+          {{ item.faixa }}
+        </span>
+      </header>
+
+      <div class="mt-3 flex flex-wrap items-start gap-4">
+        <div class="grid w-28 shrink-0 gap-1 text-center">
+          {% if item.faixa != "sem_imagem" %}
+          <img class="h-24 w-full rounded-lg border border-borda object-cover"
+               src="/imagens-candidatos/{{ item.candidato_id }}/miniatura"
+               alt="Miniatura muito borrada do resultado" width="96" height="96"
+               loading="lazy" style="filter: blur(4px)">
+          {% else %}
+          <span class="grid h-24 place-items-center rounded-lg border border-borda bg-superficie-2 text-2xl" aria-hidden="true">?</span>
+          {% endif %}
+          <form method="post" target="_blank" rel="noopener noreferrer"
+                action="/operador/imagens/{{ item.candidato_id }}/abrir">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="criadora_id" value="{{ criadora_id }}">
+            <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno w-full">
+              Abrir o site
+            </button>
+          </form>
+          <p class="text-xs text-texto-suave">O toque fica registrado.</p>
+        </div>
+
+        <div class="min-w-0 flex-1">
+          <dl class="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+            <div><dt class="text-texto-suave">Texto</dt><dd class="font-bold">{{ item.nota_texto }}</dd></div>
+            <div><dt class="text-texto-suave">Imagem</dt><dd class="font-bold">{{ item.nota_imagem if item.nota_imagem is not none else "—" }}</dd></div>
+            <div><dt class="text-texto-suave">Rosto</dt><dd class="font-bold">{{ item.nota_rosto if item.nota_rosto is not none else "—" }}</dd></div>
+            <div><dt class="text-texto-suave">Final</dt><dd class="font-bold">{{ item.nota_final }}</dd></div>
+          </dl>
+          <p class="ds-card__texto mt-2">
+            Concordância: {{ item.concordancia }} tipo(s) de hash
+            {% if item.hash_tipo %}· mais pesou: {{ item.hash_tipo }}{% endif %}
+            {% if item.referencia_id %}· referência #{{ item.referencia_id }}{% endif %}
+            · rostos: {{ item.n_rostos }}
+          </p>
+          <ul class="mt-1 grid gap-1 text-sm text-texto-suave">
+            {% for motivo in item.motivos %}<li>· {{ motivo }}</li>{% endfor %}
+          </ul>
+          <p class="mt-2 text-xs text-texto-suave">
+            Explicação para a criadora: “{{ item.explicacao }}”
+            {% if item.decisao_humana %}· decisão humana: {{ decisoes.get(item.decisao_humana, item.decisao_humana) }}{% endif %}
+          </p>
+
+          {% if item.chave_grupo %}
+          <form class="mt-3 flex flex-wrap items-end gap-2" method="post"
+                action="/operador/imagens/grupo/faixa">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="criadora_id" value="{{ criadora_id }}">
+            <input type="hidden" name="chave_grupo" value="{{ item.chave_grupo }}">
+            <div class="ds-campo">
+              <label class="ds-rotulo" for="grupo-{{ item.candidato_id }}">
+                Aplicar ao grupo {{ item.chave_grupo }}
+              </label>
+              <select class="ds-input" id="grupo-{{ item.candidato_id }}" name="faixa">
+                {% for chave, rotulo in faixas.items() %}
+                <option value="{{ chave }}">{{ rotulo }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">
+              Aplicar a todos do grupo
+            </button>
+          </form>
+          {% endif %}
+
+          <form class="mt-3 flex flex-wrap items-end gap-2" method="post"
+                action="/operador/imagens/{{ item.candidato_id }}/faixa">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="criadora_id" value="{{ criadora_id }}">
+            <div class="ds-campo">
+              <label class="ds-rotulo" for="faixa-{{ item.candidato_id }}">Reclassificar</label>
+              <select class="ds-input" id="faixa-{{ item.candidato_id }}" name="faixa">
+                {% for chave, rotulo in faixas.items() %}
+                <option value="{{ chave }}"{% if item.faixa == chave %} selected{% endif %}>{{ rotulo }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Salvar faixa</button>
+          </form>
+        </div>
+      </div>
+    </article>
+    {% else %}
+    <p class="ds-card ds-card__texto">Nenhum resultado nesta faixa ainda.</p>
+    {% endfor %}
+  </section>
+
+  <section class="ds-card" aria-labelledby="amostra-titulo">
+    <h2 class="ds-card__titulo" id="amostra-titulo">Amostra de auditoria</h2>
+    <p class="ds-card__texto">
+      Itens sorteados ({{ configuracao.amostra_percentual }}% por semana) para
+      conferir os erros da máquina. Confirmar ou corrigir entra na calibração.
+    </p>
+    {% for item in amostra %}
+    <article class="mt-3 grid gap-2 border-t border-borda pt-3">
+      <p class="ds-lista__texto m-0">
+        {{ item.title|truncate(110) }} · máquina: <strong>{{ item.faixa }}</strong>
+        · nota final {{ item.nota_final }}
+        {% if item.decisao_humana %}· conferido: {{ decisoes.get(item.decisao_humana, item.decisao_humana) }}{% endif %}
+      </p>
+      {% if not item.decisao_humana %}
+      <form method="post" action="/operador/imagens/{{ item.candidato_id }}/amostra"
+            class="flex flex-wrap gap-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="criadora_id" value="{{ criadora_id }}">
+        <button type="submit" name="correto" value="1" class="ds-btn ds-btn--primario ds-btn--pequeno">
+          A máquina acertou
+        </button>
+        <button type="submit" name="correto" value="0" class="ds-btn ds-btn--secundario ds-btn--pequeno">
+          Corrigir: voltar para dúvida
+        </button>
+      </form>
+      {% endif %}
+    </article>
+    {% else %}
+    <p class="ds-card__texto">Nenhum item sorteado nesta semana.</p>
+    {% endfor %}
+  </section>
+
+  <section class="ds-card" aria-labelledby="calibracao-titulo">
+    <h2 class="ds-card__titulo" id="calibracao-titulo">Calibração</h2>
+    <div class="grid gap-3 sm:grid-cols-3">
+      <p class="ds-card__texto m-0">
+        Precisão: <strong>{{ calibracao.precisao if calibracao.precisao is not none else "—" }}{% if calibracao.precisao is not none %}%{% endif %}</strong>
+      </p>
+      <p class="ds-card__texto m-0">
+        Cobertura das decisões: <strong>{{ calibracao.cobertura if calibracao.cobertura is not none else "—" }}{% if calibracao.cobertura is not none %}%{% endif %}</strong>
+      </p>
+      <p class="ds-card__texto m-0">
+        Confirmados {{ calibracao.confirmados }} · outra pessoa {{ calibracao.rejeitados }} · incertos {{ calibracao.incertos }}
+      </p>
+    </div>
+
+    <h3 class="mt-3 text-sm font-bold text-texto">Distribuição das notas</h3>
+    <table class="ds-tabela mt-1 w-full text-sm">
+      <thead><tr><th>Nota final</th><th>Itens</th></tr></thead>
+      <tbody>
+        {% for faixa_nota, total in calibracao.distribuicao.items() %}
+        <tr><td>{{ faixa_nota }}</td><td>{{ total }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <h3 class="mt-3 text-sm font-bold text-texto">Matriz máquina x humano</h3>
+    <table class="ds-tabela mt-1 w-full text-sm">
+      <thead><tr><th>Faixa da máquina</th><th>Decisões humanas</th></tr></thead>
+      <tbody>
+        {% for faixa_maquina, colunas in calibracao.matriz.items() %}
+        <tr>
+          <td>{{ faixa_maquina }}</td>
+          <td>
+            {% for decisao, total in colunas.items() %}
+            {{ decisoes.get(decisao, decisao) }}: {{ total }}{% if not loop.last %} · {% endif %}
+            {% else %}—{% endfor %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <h3 class="mt-3 text-sm font-bold text-texto">Simulação do limite de validação</h3>
+    <table class="ds-tabela mt-1 w-full text-sm">
+      <thead><tr><th>Limite</th><th>Validados</th><th>Mudança</th></tr></thead>
+      <tbody>
+        {% for linha in calibracao.simulacao %}
+        <tr><td>{{ linha.limite }}</td><td>{{ linha.validados }}</td><td>{{ linha.mudanca }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <h3 class="mt-3 text-sm font-bold text-texto">Máquina x humano por semana</h3>
+    <table class="ds-tabela mt-1 w-full text-sm">
+      <thead><tr><th>Semana</th><th>Confirmados</th><th>Outra pessoa</th><th>Incerto</th></tr></thead>
+      <tbody>
+        {% for linha in calibracao.semanas %}
+        <tr><td>{{ linha.semana }}</td><td>{{ linha.confirmados }}</td><td>{{ linha.rejeitados }}</td><td>{{ linha.incertos }}</td></tr>
+        {% else %}
+        <tr><td colspan="4">Ainda sem decisões humanas.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <section class="ds-card" aria-labelledby="rosto-operador">
+    <h2 class="ds-card__titulo" id="rosto-operador">Reconhecimento facial</h2>
+    {% if rosto %}
+    <p class="ds-card__texto">
+      Consentimento: <strong>{% if rosto.consentimento.ok %}ativo{% else %}{{ rosto.consentimento.mensagem }}{% endif %}</strong>
+      · referências: {{ rosto.total }}/{{ rosto.minimo }}
+      · {{ "pronta" if rosto.pronta else "incompleta" }}
+      · motor: {{ "disponível" if rosto.motor else "indisponível" }}
+      · notas de rosto: {{ rosto.notas.total }}
+    </p>
+    <p class="text-sm text-texto-suave">
+      Limitações conhecidas: luz, maquiagem, filtros, ângulo e pessoas parecidas
+      causam erro. Por isso o rosto sozinho nunca autoriza aviso.
+      {% if not rosto.motor %}
+      Configure ROSTO_MODELO_ONNX e instale onnxruntime/numpy para ligar o motor
+      local. Nada é inventado sem modelo.
+      {% endif %}
+    </p>
+    <p class="text-xs text-texto-suave">
+      {{ rosto.orientacao_menor }}
+    </p>
+    {% endif %}
+  </section>
+
+  {% if ignorados %}
+  <section class="ds-card" aria-labelledby="seguranca-imagens">
+    <h2 class="ds-card__titulo" id="seguranca-imagens">Ignorados por segurança</h2>
+    <p class="ds-card__texto">
+      Estes resultados tiveram sinal de conteúdo envolvendo menores. Nada foi
+      guardado, nem comparado. {{ rosto.orientacao_menor }}
+    </p>
+    <ul class="ds-lista mt-2">
+      {% for item in ignorados %}
+      <li class="ds-lista__item">
+        <span>
+          <span class="ds-lista__titulo">{{ item.title|truncate(100) }}</span>
+          <span class="ds-lista__texto">{{ item.dominio }} · {{ item.motivo }}</span>
+        </span>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  <section class="ds-card" aria-labelledby="dados-imagens">
+    <h2 class="ds-card__titulo" id="dados-imagens">Dados guardados</h2>
+    {% if imagens %}
+    <p class="ds-card__texto">
+      Imagens dos candidatos: {{ imagens.contagem.total }} registro(s) ·
+      sem imagem: {{ imagens.sem_imagem_candidatos }} ·
+      miniatura máxima: {{ imagens.configuracao.miniatura_max_bytes }} bytes.
+    </p>
+    {% endif %}
+    <p class="text-xs text-texto-suave">
+      Nenhuma imagem original é guardada. Miniaturas são irreversíveis, e a
+      amostra de vídeo do V2 segue desligada.
+    </p>
+  </section>
+  {% else %}
+  <p class="ds-card ds-card__texto">Nenhuma criadora atribuída a você ainda.</p>
+  {% endif %}
+
+</div>
+{% endblock %}
