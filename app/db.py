@@ -1,8 +1,10 @@
+import atexit
 import json
 import logging
 import os
 import re
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -13,6 +15,15 @@ import psycopg
 CAMINHO_DB = Path("data/catalogo.db")
 INTEGRITY_ERRORS = (sqlite3.IntegrityError, psycopg.IntegrityError)
 logger = logging.getLogger(__name__)
+
+# Uma conexao aberta por pool e reaproveitada entre as consultas da aplicacao,
+# em vez de pagar handshake e autenticacao a cada `conexao()`.
+POOL_MIN_CONEXOES = 1
+POOL_MAX_CONEXOES = 8
+POOL_ESPERA_SEGUNDOS = 10.0
+
+_pool_postgresql: tuple[str, object] | None = None
+_trava_pool = threading.Lock()
 
 
 class _PostgresConnection:
@@ -46,6 +57,50 @@ def _valor_json(valor):
     return json.dumps(valor, ensure_ascii=False, default=str)
 
 
+def _obter_pool_postgresql(url_postgresql: str):
+    """Pool unico por processo; None quando psycopg-pool nao esta instalado."""
+    global _pool_postgresql
+    atual = _pool_postgresql
+    if atual is not None and atual[0] == url_postgresql:
+        return atual[1]
+    with _trava_pool:
+        atual = _pool_postgresql
+        if atual is not None and atual[0] == url_postgresql:
+            return atual[1]
+        if atual is not None:
+            # Outra DATABASE_URL (os testes trocam de schema): o pool antigo
+            # aponta para o banco errado e nao pode ser reaproveitado.
+            atual[1].close()
+            _pool_postgresql = None
+        try:
+            from psycopg.rows import dict_row
+            from psycopg_pool import ConnectionPool
+        except ImportError:
+            logger.warning(
+                "psycopg-pool indisponivel; abrindo uma conexao nova por consulta"
+            )
+            return None
+        pool = ConnectionPool(
+            url_postgresql,
+            min_size=POOL_MIN_CONEXOES,
+            max_size=POOL_MAX_CONEXOES,
+            timeout=POOL_ESPERA_SEGUNDOS,
+            kwargs={"row_factory": dict_row},
+            open=False,
+        )
+        # Abre em segundo plano: o banco fora do ar no boot nao impede a
+        # aplicacao de subir, e a primeira consulta ja espera a conexao.
+        pool.open(wait=False)
+        _pool_postgresql = (url_postgresql, pool)
+        atexit.register(pool.close)
+        logger.info(
+            "Pool PostgreSQL iniciado (min=%s, max=%s)",
+            POOL_MIN_CONEXOES,
+            POOL_MAX_CONEXOES,
+        )
+    return pool
+
+
 def _usar_sqlite_de_teste() -> bool:
     """SQLite existe apenas para a suite de testes, nunca para a aplicacao.
 
@@ -59,7 +114,12 @@ def _usar_sqlite_de_teste() -> bool:
 def conexao():
     url_postgresql = _url_postgresql()
     if url_postgresql:
-        import psycopg
+        pool = _obter_pool_postgresql(url_postgresql)
+        if pool is not None:
+            with pool.connection() as connection:
+                yield _PostgresConnection(connection)
+            return
+
         from psycopg.rows import dict_row
 
         with psycopg.connect(url_postgresql, row_factory=dict_row) as connection:

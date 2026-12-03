@@ -1513,3 +1513,19 @@ Agora o link só entra se o caminho tiver exatamente o formato do modelo da
 plataforma (`x.com/<@>`, `privacy.com.br/checkout/<@>`), o que deixa de fora
 post, mídia e busca. Resultados que apontam para o mesmo @ contam uma vez só,
 para a barra no fim ou o domínio alternativo não duplicarem o candidato.
+
+### D123 — Conexões PostgreSQL vêm de um pool
+
+Cada `conexao()` abria um `psycopg.connect` novo. Uma tela que consulta o banco
+muitas vezes (o onboarding, por exemplo) pagava handshake e autenticação em cada
+consulta e ainda deixava o PostgreSQL com uma conexão a mais por requisição
+simultânea. Agora a aplicação mantém um `psycopg_pool.ConnectionPool` por
+processo, com uma conexão já aberta e até oito simultâneas; quem precisa do
+banco espera a vez em vez de abrir outra conexão. `conexao()` continua com o
+mesmo contrato — `commit` no fim, `rollback` em erro —, então nenhuma consulta
+mudou.
+
+O pool só existe quando há `DATABASE_URL`; a suíte continua no SQLite. Se
+`psycopg-pool` não estiver instalado, cai de volta para a conexão avulsa e
+registra um aviso, para um deploy antigo não parar. A abertura é em segundo
+plano, então o banco indisponível no boot não impede o app de subir.

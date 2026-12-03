@@ -12,6 +12,7 @@ argon2-cffi
 email-validator
 itsdangerous
 psycopg[binary]
+psycopg-pool
 pyyaml
 rq
 redis
