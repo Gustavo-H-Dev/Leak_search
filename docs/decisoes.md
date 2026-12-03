@@ -1485,3 +1485,18 @@ tentativas por criadora por dia, para caber no plano da SerpApi. Ao confirmar,
 o perfil guarda a data, o tipo de confirmação (`com_previa` ou `sem_previa`) e
 um resumo do que foi mostrado; as variações do nome continuam vindo do passo 2,
 que já lê todas as arrobas monitoradas.
+
+### D121 — Passo 1 cadastra uma conta por vez
+
+O passo 1 juntava nome, uma linha de plataforma e @, o "Adicionar outro perfil"
+que empilhava linhas, o campo do site, a lista de páginas e três botões na mesma
+tela — parecia um lote para preencher de uma vez. Agora a tela mostra uma conta
+só: plataforma, @, "Salvar esta conta" e, depois do primeiro perfil, um
+"Continuar para o próximo passo" separado. O "Adicionar outro perfil" saiu do
+passo 1 (a página de configurações mantém as linhas extras, para quem já usa o
+monitoramento), o campo do site ficou recolhido em "É seu site ou loja?" e o
+nome só é pedido quando ainda não existe um.
+
+O envio continua no mesmo endpoint e o servidor ainda aceita várias linhas, para
+não quebrar a página de configurações e as rotas antigas; a diferença é que o
+passo 1 manda uma conta e a criadora vê a lista crescer linha a linha.

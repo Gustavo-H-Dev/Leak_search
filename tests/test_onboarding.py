@@ -381,6 +381,28 @@ def test_cadastro_pede_so_usuario_email_e_senha(criadora):
     assert "Mostrar senha" in pagina.text
 
 
+def test_passo_1_cadastra_uma_conta_por_vez(criadora):
+    pagina = criadora.cliente.get("/onboarding")
+    assert pagina.text.count("data-perfil-linha") == 1
+    assert "Adicionar outro perfil" not in pagina.text
+    assert "Salvar e continuar" not in pagina.text
+
+    token = _csrf(pagina.text)
+    salvo = criadora.cliente.post(
+        "/onboarding/perfis",
+        data={"csrf_token": token, "plataforma": "instagram", "arroba": "@marianax"},
+        follow_redirects=True,
+    )
+    assert "1 perfil(is) salvo(s)." in salvo.text
+    assert "@marianax" in salvo.text
+    # Salvar uma conta não avança de passo: ela fica livre para cadastrar a
+    # próxima e só segue quando pedir.
+    assert "Passo 1 de 4" in salvo.text
+    assert "/onboarding?passo=2" in salvo.text
+    assert salvo.text.count("data-perfil-linha") == 1
+    assert 'value="@marianax"' not in salvo.text
+
+
 def test_passo_1_salva_e_so_avanca_quando_pedido(criadora):
     token = _csrf(criadora.cliente.get("/onboarding").text)
     ficou = criadora.cliente.post(

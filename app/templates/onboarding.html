@@ -45,8 +45,8 @@
       <div>
         <h2 class="ds-card__titulo" id="perfil-titulo">Seu perfil</h2>
         <p class="ds-card__texto">
-          Escolha a plataforma, informe o seu @ e, se quiser, o site ou a loja
-          que é sua. É um cadastro só.
+          Uma conta por vez: escolha a plataforma, informe o seu @, confira se é
+          a sua conta e salve. Depois você adiciona a próxima.
         </p>
       </div>
     </header>
@@ -73,54 +73,63 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="voltar_para" value="{{ voltar }}">
 
+      {% if not current_user.public_name %}
       <div class="ds-campo">
         <label class="ds-rotulo" for="onboarding-nome">Como você é conhecida <span aria-hidden="true">*</span></label>
         <input class="ds-input" id="onboarding-nome" name="nome_publico" maxlength="80"
-               value="{{ current_user.public_name or '' }}" placeholder="O nome que aparece no seu perfil" required>
+               placeholder="O nome que aparece no seu perfil" required>
       </div>
+      {% endif %}
 
-      <div class="grid items-end gap-2 sm:grid-cols-[10rem_1fr]" data-perfil-linha>
-        <div class="ds-campo">
-          <label class="ds-rotulo" for="onboarding-plataforma">Plataforma</label>
-          <select class="ds-input" id="onboarding-plataforma" name="plataforma">
-            {% for chave, nome in plataformas.items() %}
-            <option value="{{ chave }}"{% if chave == "instagram" %} selected{% endif %}>{{ nome }}</option>
-            {% endfor %}
-          </select>
+      <fieldset class="m-0 min-w-0 border-0 p-0">
+        <legend class="ds-rotulo mb-2">Conta que vai para o monitoramento</legend>
+        <div class="grid items-end gap-2 sm:grid-cols-[10rem_1fr]" data-perfil-linha>
+          <div class="ds-campo">
+            <label class="ds-rotulo" for="onboarding-plataforma">Plataforma</label>
+            <select class="ds-input" id="onboarding-plataforma" name="plataforma">
+              {% for chave, nome in plataformas.items() %}
+              <option value="{{ chave }}"{% if chave == "instagram" %} selected{% endif %}>{{ nome }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="ds-campo">
+            <label class="ds-rotulo" for="onboarding-arroba">Seu @ ou o link do perfil <span aria-hidden="true">*</span></label>
+            <input class="ds-input" id="onboarding-arroba" name="arroba" maxlength="300"
+                   placeholder="@seuuser ou https://…" autocomplete="off" required>
+          </div>
+          <p class="ds-dica sm:col-span-2" data-perfil-status role="status" aria-live="polite">
+            Dá para colar o link do perfil: a gente descobre a plataforma e o @.
+          </p>
         </div>
-        <div class="ds-campo">
-          <label class="ds-rotulo" for="onboarding-arroba">Seu @ ou o link do perfil <span aria-hidden="true">*</span></label>
-          <input class="ds-input" id="onboarding-arroba" name="arroba" maxlength="300"
-                 placeholder="@seuuser ou https://…" autocomplete="off" required>
-        </div>
-        <p class="ds-dica sm:col-span-2" data-perfil-status role="status" aria-live="polite">
-          Dá para colar o link do perfil: a gente descobre a plataforma e o @.
-        </p>
-      </div>
+      </fieldset>
 
-      <details class="mt-2">
-        <summary class="cursor-pointer text-sm font-semibold text-primaria-clara">Adicionar outro perfil</summary>
-        <div class="mt-3 grid gap-3" data-perfis-linhas></div>
-        <button type="button" class="ds-btn ds-btn--secundario ds-btn--pequeno mt-2" data-adicionar-perfil>
-          Adicionar outro perfil
-        </button>
+      <details class="mt-1">
+        <summary class="cursor-pointer text-sm font-semibold text-primaria-clara">É seu site ou loja? (opcional)</summary>
+        <div class="ds-campo mt-2">
+          <label class="ds-rotulo" for="onboarding-pagina">Endereço do site ou loja</label>
+          <input class="ds-input" id="onboarding-pagina" name="pagina_url" maxlength="500" inputmode="url"
+                 placeholder="https://seu-site.com">
+          <p class="ds-dica">
+            Os links que já aparecem na bio do seu perfil entram sozinhos como
+            páginas suas. Use o campo só para uma página que falte.
+          </p>
+        </div>
       </details>
 
-      <div class="ds-campo mt-2">
-        <label class="ds-rotulo" for="onboarding-pagina">Seu site ou loja (opcional)</label>
-        <input class="ds-input" id="onboarding-pagina" name="pagina_url" maxlength="500" inputmode="url"
-               placeholder="https://seu-site.com">
-        <p class="ds-dica">
-          Os links que já aparecem na bio do seu perfil entram sozinhos como
-          páginas suas. Use o campo só para uma página que falte.
-        </p>
-      </div>
-
       <div class="flex flex-wrap items-center gap-2">
-        <button type="submit" name="avancar" value="nao" class="ds-btn ds-btn--secundario">Salvar</button>
-        <button type="submit" name="avancar" value="sim" class="ds-btn ds-btn--primario">Salvar e continuar</button>
+        <button type="submit" class="ds-btn ds-btn--primario">Salvar esta conta</button>
+        {% if estado.perfis %}
+        <a class="ds-btn ds-btn--secundario" href="/onboarding?passo=2">Continuar para o próximo passo</a>
+        {% endif %}
         <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/">Continuar depois</a>
       </div>
+      <p class="ds-dica">
+        {% if estado.perfis %}
+        Ao salvar, esta conta entra na lista acima e o formulário fica livre para a próxima.
+        {% else %}
+        Comece pela conta que você mais usa; as outras podem entrar depois, uma de cada vez.
+        {% endif %}
+      </p>
     </form>
 
     <div class="mt-6 border-t border-borda pt-4" aria-labelledby="paginas-titulo">
@@ -148,25 +157,6 @@
       </p>
       {% endif %}
     </div>
-
-    <template id="modelo-linha-perfil">
-      <div class="grid items-end gap-2 sm:grid-cols-[10rem_1fr_auto]" data-perfil-linha>
-        <div class="ds-campo">
-          <label class="ds-rotulo">Plataforma</label>
-          <select class="ds-input" name="plataforma">
-            {% for chave, nome in plataformas.items() if chave != "instagram" %}
-            <option value="{{ chave }}">{{ nome }}</option>
-            {% endfor %}
-          </select>
-        </div>
-        <div class="ds-campo">
-          <label class="ds-rotulo">Arroba ou link</label>
-          <input class="ds-input" name="arroba" maxlength="300" placeholder="@seuuser ou https://…" autocomplete="off">
-        </div>
-        <button type="button" class="ds-btn ds-btn--fantasma ds-btn--pequeno" data-remover-linha>Remover</button>
-        <p class="ds-dica sm:col-span-3" data-perfil-status role="status" aria-live="polite"></p>
-      </div>
-    </template>
 
     <div class="ds-modal" id="modal-confirmar-perfil" role="dialog" aria-modal="true" aria-labelledby="modal-confirmar-titulo" data-modal hidden>
       <div class="ds-modal__caixa">
