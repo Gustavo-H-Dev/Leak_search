@@ -836,3 +836,43 @@ def test_usuario_criado_pelo_admin_passa_pelo_onboarding_no_primeiro_acesso(cria
             )
             assert segundo.status_code == 303
             assert segundo.headers["location"] == "/"
+
+
+def test_link_colado_cadastra_a_plataforma_certa(criadora):
+    token = _csrf(criadora.cliente.get("/onboarding").text)
+    criadora.cliente.post(
+        "/onboarding/perfis",
+        data={
+            "csrf_token": token,
+            "plataforma": ["instagram"],
+            "arroba": ["https://www.tiktok.com/@marianax?lang=pt"],
+        },
+        follow_redirects=False,
+    )
+    perfis = {
+        (perfil["plataforma"], perfil["arroba"])
+        for perfil in db.listar_perfis_monitorados(criadora.id)
+    }
+    assert ("tiktok", "marianax") in perfis
+
+
+def test_confirmacao_do_perfil_grava_tipo_e_data(criadora):
+    token = _csrf(criadora.cliente.get("/onboarding").text)
+    criadora.cliente.post(
+        "/onboarding/perfis",
+        data={
+            "csrf_token": token,
+            "plataforma": ["x"],
+            "arroba": ["marianax"],
+            "confirmacao": ["x:marianax:sem_previa"],
+        },
+        follow_redirects=False,
+    )
+    perfil = next(
+        item
+        for item in db.listar_perfis_monitorados(criadora.id)
+        if item["plataforma"] == "x"
+    )
+    assert perfil["confirmado_como"] == "sem_previa"
+    assert perfil["confirmado_pela_criadora_em"]
+    assert perfil["proximo_lembrete_em"]

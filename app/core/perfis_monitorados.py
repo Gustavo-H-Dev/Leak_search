@@ -5,53 +5,16 @@ onboarding. A persistencia fica em `app.db` e a geracao das variantes continua
 em `app.core.variantes_nome` (nada foi reimplementado).
 """
 
-import re
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 from app import db
-from app.core import pontuacao, variantes_nome
+from app.core import plataformas_perfil, pontuacao, variantes_nome
 
 # Plataformas com perfil publico que a busca sabe reconhecer como oficial.
-PLATAFORMAS = {
-    "instagram": "Instagram",
-    "tiktok": "TikTok",
-    "x": "X (Twitter)",
-    "youtube": "YouTube",
-    "onlyfans": "OnlyFans",
-    "privacy": "Privacy",
-    "fatalfans": "Fatal Fans",
-    "fansly": "Fansly",
-    "telegram": "Telegram",
-    "linktree": "Linktree",
-    "threads": "Threads",
-    "facebook": "Facebook",
-    "twitch": "Twitch",
-    "kick": "Kick",
-    "snapchat": "Snapchat",
-    "bluesky": "Bluesky",
-}
-
-MODELOS_DE_URL = {
-    "instagram": "https://instagram.com/{}",
-    "tiktok": "https://tiktok.com/@{}",
-    "x": "https://x.com/{}",
-    "youtube": "https://youtube.com/@{}",
-    "onlyfans": "https://onlyfans.com/{}",
-    "privacy": "https://privacy.com.br/@{}",
-    "fatalfans": "https://fatalfans.com/{}",
-    "fansly": "https://fansly.com/{}",
-    "telegram": "https://t.me/{}",
-    "linktree": "https://linktr.ee/{}",
-    "threads": "https://threads.net/@{}",
-    "facebook": "https://facebook.com/{}",
-    "twitch": "https://twitch.tv/{}",
-    "kick": "https://kick.com/{}",
-    "snapchat": "https://snapchat.com/add/{}",
-    "bluesky": "https://bsky.app/profile/{}",
-}
-
-_ARROBA_VALIDA = re.compile(r"^[a-z0-9](?:[a-z0-9._-]{0,29})[a-z0-9]$")
+# O registro completo (URLs, domínios e estratégias) fica em
+# `plataformas_perfil`, para existir uma fonte só.
+PLATAFORMAS = plataformas_perfil.nomes()
 
 # Plataformas oferecidas no cadastro, na ordem em que a criadora as usa.
 # O dicionario completo acima continua valendo para contas ja cadastradas.
@@ -83,25 +46,19 @@ def normalizar_arroba(arroba: str) -> str:
 
 
 def validar_arroba(plataforma: str, arroba: str) -> str:
+    """Valida o @ com os caracteres que a própria plataforma aceita."""
     plataforma = (plataforma or "").strip().lower()
     if plataforma not in PLATAFORMAS:
         raise ValueError("Plataforma desconhecida.")
-    normalizado = normalizar_arroba(arroba)
-    if not normalizado:
-        raise ValueError("Informe a arroba do perfil.")
-    if not _ARROBA_VALIDA.match(normalizado):
-        raise ValueError(
-            "A arroba deve ter de 2 a 31 caracteres, usando letras, números, "
-            "ponto, hífen ou sublinhado."
-        )
-    return normalizado
+    return plataformas_perfil.validar_arroba(plataforma, arroba)
 
 
 def url_do_perfil(plataforma: str, arroba: str) -> str:
-    modelo = MODELOS_DE_URL.get((plataforma or "").lower())
-    if not modelo:
+    """URL pública do perfil; vazia para plataforma desconhecida."""
+    try:
+        return plataformas_perfil.url_do_perfil(plataforma, arroba)
+    except ValueError:
         return ""
-    return modelo.format(arroba)
 
 
 def normalizar_pagina(url: str) -> tuple[str, str]:

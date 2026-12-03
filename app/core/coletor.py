@@ -163,6 +163,7 @@ class ResultadoPagina:
     bytes: int = 0
     titulo: str = ""
     texto: str = ""
+    descricao: str = ""
     ids_posts: list[str] = field(default_factory=list)
     hash_conteudo: str = ""
     motivo: str = ""
@@ -871,6 +872,20 @@ def _previa_imagem(bruto: str, base: str) -> str:
     return ""
 
 
+def _descricao(bruto: str) -> str:
+    """Descrição da página (og:description ou meta description), sem tags."""
+    for padrao in (
+        r'<meta[^>]+(?:property|name)=["\']og:description["\'][^>]+content=["\']([^"\']*)',
+        r'<meta[^>]+(?:property|name)=["\']description["\'][^>]+content=["\']([^"\']*)',
+        r'<meta[^>]+content=["\']([^"\']*)["\'][^>]+(?:property|name)=["\']og:description["\']',
+    ):
+        achado = re.search(padrao, bruto or "", re.I)
+        if achado:
+            texto = re.sub(r"(?s)<[^>]+>", " ", html_lib.unescape(achado.group(1)))
+            return re.sub(r"\s+", " ", texto).strip()[:500]
+    return ""
+
+
 def _titulo(bruto: str) -> str:
     """Título da página, sem tags."""
     achado = re.search(r"(?is)<title[^>]*>(.*?)</title\s*>", bruto)
@@ -882,6 +897,7 @@ def _titulo(bruto: str) -> str:
 
 
 def _texto_visivel(bruto: str) -> str:
+    """Texto visivel da pagina, sem tags."""
     sem_scripts = re.sub(
         r"(?is)<(script|style|noscript|template|svg)[^>]*>.*?</\1\s*>", " ", bruto
     )
@@ -1238,6 +1254,7 @@ def buscar_pagina(
         bytes=len(corpo),
         titulo=titulo,
         texto=texto,
+        descricao=_descricao(html_bruto),
         ids_posts=ids,
         hash_conteudo=hash_conteudo,
         motivo="",

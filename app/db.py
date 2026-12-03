@@ -114,6 +114,7 @@ def iniciar_banco():
         _migrar_candidatos_imagem()
         _migrar_validacao_imagem()
         _migrar_rosto()
+        _migrar_perfil_resolucao()
         _criar_tabelas_fase_r()
         _migrar_fase_r()
         _semear_planos()
@@ -625,6 +626,7 @@ def iniciar_banco():
     _migrar_candidatos_imagem()
     _migrar_validacao_imagem()
     _migrar_rosto()
+    _migrar_perfil_resolucao()
 
     _criar_tabelas_fase_r()
     _migrar_fase_r()
@@ -3128,7 +3130,8 @@ def listar_perfis_monitorados(criadora_id, status=None):
     sql = (
         "SELECT id, criadora_id, plataforma, arroba, status, criado_em,"
         " conferido_em, conferido_por, conferido_como,"
-        " confirmado_pela_criadora_em, proximo_lembrete_em"
+        " confirmado_pela_criadora_em, proximo_lembrete_em,"
+        " confirmado_como, confirmacao_resumo"
         " FROM perfil_monitorado WHERE criadora_id = ?"
     )
     parametros = [criadora_id]
@@ -3146,7 +3149,8 @@ def obter_perfil_monitorado(perfil_id, criadora_id):
             """
             SELECT id, criadora_id, plataforma, arroba, status, conferido_em,
                    conferido_por, conferido_como,
-                   confirmado_pela_criadora_em, proximo_lembrete_em
+                   confirmado_pela_criadora_em, proximo_lembrete_em,
+                   confirmado_como, confirmacao_resumo
             FROM perfil_monitorado
             WHERE id = ? AND criadora_id = ?
             """,
@@ -5663,6 +5667,7 @@ ACAO_AUDITORIA = {
     "perfil_criado": "Perfil monitorado criado",
     "agendamento_alterado": "Agendamento de busca alterado",
     "perfil_removido": "Perfil monitorado removido",
+    "plataforma_perfil_ajustada": "Estratégias de plataforma de perfil alteradas",
     "usuario_excluido": "Usuário excluído pelo admin",
 }
 
@@ -5682,6 +5687,40 @@ def _migrar_plano_usuario():
                 conn.execute(
                     "ALTER TABLE users ADD COLUMN plano TEXT NOT NULL DEFAULT 'gratis'"
                 )
+
+
+def _migrar_perfil_resolucao():
+    """Registro das consultas de perfil (card P1).
+
+    Guarda só metadados da consulta (plataforma, estratégia, estado, duração e
+    motivo). Nome, bio ou imagem de terceiros não entram aqui.
+    """
+    pk = "BIGSERIAL PRIMARY KEY" if usando_postgresql() else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    criadora = "BIGINT" if usando_postgresql() else "INTEGER"
+    with conexao() as conn:
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS perfil_resolucao (
+                id {pk},
+                criadora_id {criadora},
+                plataforma TEXT NOT NULL DEFAULT '',
+                arroba TEXT NOT NULL DEFAULT '',
+                estrategia TEXT NOT NULL DEFAULT '',
+                estado TEXT NOT NULL DEFAULT '',
+                duracao_ms INTEGER NOT NULL DEFAULT 0,
+                motivo TEXT NOT NULL DEFAULT '',
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS perfil_resolucao_criadora"
+            " ON perfil_resolucao (criadora_id, criado_em)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS perfil_resolucao_plataforma"
+            " ON perfil_resolucao (plataforma, estrategia, estado)"
+        )
 
 
 def _criar_tabelas_fase_r():
@@ -5795,6 +5834,8 @@ def _migrar_fase_r():
             ("conferido_como", "TEXT NOT NULL DEFAULT ''"),
             ("confirmado_pela_criadora_em", "TEXT"),
             ("proximo_lembrete_em", "TEXT"),
+            ("confirmado_como", "TEXT NOT NULL DEFAULT ''"),
+            ("confirmacao_resumo", "TEXT NOT NULL DEFAULT ''"),
         ),
         "acao_remocao": (
             ("autorizacao_id", "INTEGER"),
@@ -8663,6 +8704,32 @@ def registrar_conferencia_perfil(perfil_id, criadora_id, conferido_por, como="ma
         return cur.rowcount > 0
 
 
+def confirmar_perfil_monitorado(perfil_id, criadora_id, como="com_previa", resumo=""):
+    """Confirmação da criadora em um perfil, com o tipo e o resumo da prévia."""
+    from app.core import representacao
+
+    agora = _agora_utc()
+    prazo = representacao.proximo_lembrete(dias_lembrete_perfis())
+    with conexao() as conn:
+        cur = conn.execute(
+            """
+            UPDATE perfil_monitorado
+            SET confirmado_pela_criadora_em = ?, proximo_lembrete_em = ?,
+                confirmado_como = ?, confirmacao_resumo = ?
+            WHERE id = ? AND criadora_id = ?
+            """,
+            (
+                agora,
+                prazo,
+                (como or "com_previa")[:20],
+                (resumo or "")[:2000],
+                perfil_id,
+                criadora_id,
+            ),
+        )
+        return cur.rowcount > 0
+
+
 def confirmar_perfis_criadora(criadora_id, dias=30, perfil_ids=None):
     """A criadora confirma os próprios perfis; reinicia o lembrete."""
     from app.core import representacao
@@ -8707,6 +8774,120 @@ def perfis_com_lembrete_vencido(agora=None):
             " ORDER BY criadora_id, id"
         ).fetchall()
     return representacao.perfis_para_confirmar([dict(linha) for linha in linhas], agora)
+
+
+# --- Consultas de perfil por plataforma (card P1) ---------------------------
+
+
+def registrar_resolucao_perfil(
+    criadora_id,
+    plataforma,
+    arroba,
+    estrategia,
+    estado,
+    duracao_ms=0,
+    motivo="",
+):
+    """Uma linha por tentativa de encontrar o perfil público."""
+    with conexao() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO perfil_resolucao
+                (criadora_id, plataforma, arroba, estrategia, estado,
+                 duracao_ms, motivo, criado_em)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            RETURNING id
+            """,
+            (
+                int(criadora_id or 0) or None,
+                (plataforma or "")[:40],
+                (arroba or "")[:60],
+                (estrategia or "")[:40],
+                (estado or "")[:30],
+                max(0, int(duracao_ms or 0)),
+                (motivo or "")[:200],
+                _agora_utc(),
+            ),
+        )
+        linha = cur.fetchone()
+        return linha["id"] if linha else None
+
+
+def listar_resolucoes_perfil(limite=100):
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                """
+                SELECT id, criadora_id, plataforma, arroba, estrategia, estado,
+                       duracao_ms, motivo, criado_em
+                FROM perfil_resolucao
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (max(1, min(500, int(limite or 100))),),
+            ).fetchall()
+        ]
+
+
+def contar_resolucoes_perfil_dia(criadora_id):
+    """Tentativas de hoje, para o limite por criadora."""
+    hoje = _agora_utc()[:10]
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT COUNT(*) AS total FROM perfil_resolucao"
+            " WHERE criadora_id = ? AND substr(criado_em, 1, 10) = ?",
+            (criadora_id, hoje),
+        ).fetchone()
+    return int(linha["total"] or 0) if linha else 0
+
+
+def resumo_resolucoes_perfil(dias=7):
+    """Taxa de sucesso por plataforma e estratégia, sem conteúdo do perfil."""
+    from datetime import datetime, timedelta, timezone
+
+    corte = (
+        datetime.now(timezone.utc) - timedelta(days=max(1, int(dias or 7)))
+    ).isoformat()
+    with conexao() as conn:
+        linhas = conn.execute(
+            """
+            SELECT plataforma, estrategia, estado, COUNT(*) AS total
+            FROM perfil_resolucao
+            WHERE criado_em >= ?
+            GROUP BY plataforma, estrategia, estado
+            """,
+            (corte,),
+        ).fetchall()
+    por_chave: dict[tuple[str, str], dict] = {}
+    for linha in linhas:
+        chave = (linha["plataforma"], linha["estrategia"])
+        item = por_chave.setdefault(
+            chave,
+            {
+                "plataforma": linha["plataforma"],
+                "estrategia": linha["estrategia"],
+                "total": 0,
+                "sucessos": 0,
+                "falhas": 0,
+                "bloqueados": 0,
+            },
+        )
+        total = int(linha["total"] or 0)
+        item["total"] += total
+        if linha["estado"] == "encontrado":
+            item["sucessos"] += total
+        elif linha["estado"] == "bloqueado":
+            item["bloqueados"] += total
+        else:
+            item["falhas"] += total
+    itens = list(por_chave.values())
+    for item in itens:
+        item["taxa"] = (
+            round(100 * item["sucessos"] / item["total"]) if item["total"] else 0
+        )
+    itens.sort(key=lambda item: (item["plataforma"], item["estrategia"]))
+    return itens
 
 
 # --- Trava, aprovacao e envio em nome da criadora ---------------------------

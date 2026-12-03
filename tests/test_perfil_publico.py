@@ -1,11 +1,11 @@
-"""Consulta do perfil publico usado no modal de confirmacao das plataformas."""
+"""Consulta do perfil público usada no modal de confirmação das plataformas."""
 
 from unittest.mock import patch
 
 import httpx
 import pytest
 
-from app.core import perfil_publico
+from app.core import coletor, perfil_publico, serpapi
 
 
 def _resposta(status=200, corpo_json=None, texto="", url="https://exemplo.com"):
@@ -18,17 +18,72 @@ def _resposta(status=200, corpo_json=None, texto="", url="https://exemplo.com"):
     )
 
 
-def test_plataforma_sem_consulta_mostra_plataforma_arroba_e_link():
+@pytest.fixture(autouse=True)
+def limpar_fotos_em_memoria():
+    perfil_publico._FOTOS.clear()
+    yield
+    perfil_publico._FOTOS.clear()
+
+
+@pytest.fixture()
+def banco(monkeypatch):
+    """Configuração e registro em memória, sem tocar no banco de verdade."""
+    dados: dict[str, str] = {}
+    registros: list[tuple] = []
+    monkeypatch.setattr(
+        perfil_publico.db,
+        "obter_configuracao",
+        lambda nome, padrao="": dados.get(nome, padrao),
+    )
+    monkeypatch.setattr(
+        perfil_publico.db,
+        "salvar_configuracao",
+        lambda nome, valor: dados.__setitem__(nome, valor),
+    )
+    monkeypatch.setattr(
+        perfil_publico.db,
+        "registrar_resolucao_perfil",
+        lambda *args, **kwargs: registros.append(args),
+    )
+    monkeypatch.setattr(
+        perfil_publico.db, "contar_resolucoes_perfil_dia", lambda criadora_id: 0
+    )
+    return dados, registros
+
+
+@pytest.fixture()
+def sem_chaves(monkeypatch):
+    monkeypatch.setenv("SERPAPI_API_KEY", "")
+    monkeypatch.setattr(coletor, "ativo", lambda: False)
+
+
+def test_link_colado_descobre_plataforma_e_arroba(banco):
+    perfil_publico.db.obter_configuracao  # o fixture garante o banco falso
+
+    with patch.object(
+        perfil_publico, "_ESTRATEGIAS", {"oembed": lambda *_: {"estado": "encontrado"}}
+    ), patch.object(perfil_publico.plataformas_perfil, "estrategias", lambda _: []):
+        perfil = perfil_publico.consultar(
+            "", url="https://www.tiktok.com/@marianax?lang=pt"
+        )
+
+    assert perfil["plataforma"] == "tiktok"
+    assert perfil["arroba"] == "marianax"
+
+
+def test_plataforma_sem_previa_devolve_estado_nao_encontrado(banco, sem_chaves):
     perfil = perfil_publico.consultar("facebook", "@Fulana")
 
     assert perfil["consulta"] is False
+    assert perfil["estado"] == "nao_encontrado"
     assert perfil["plataforma_nome"] == "Facebook"
     assert perfil["arroba"] == "fulana"
     assert perfil["link"] == "https://facebook.com/fulana"
-    assert "não oferece consulta pública" in perfil["aviso"]
+    assert "Não encontramos esse perfil no Facebook" in perfil["aviso"]
+    assert "estratégia" not in perfil["aviso"].lower()
 
 
-def test_tiktok_usa_o_oembed_publico():
+def test_tiktok_usa_o_oembed_publico(banco):
     corpo = {
         "author_name": "Mari Nax",
         "author_url": "https://www.tiktok.com/@marianax",
@@ -41,101 +96,184 @@ def test_tiktok_usa_o_oembed_publico():
 
     assert requisitar.call_args[0][0] == "https://www.tiktok.com/oembed"
     assert perfil["consulta"] is True
+    assert perfil["estado"] == "encontrado"
     assert perfil["fonte"] == "TikTok"
     assert perfil["nome"] == "Mari Nax"
-    assert perfil["foto"].endswith("foto.jpeg")
+    # A foto nunca vem direto do site de terceiros: o site serve pelo coletor.
+    assert perfil["foto"] == "/perfil-foto/tiktok/marianax"
     assert perfil["link"] == "https://www.tiktok.com/@marianax"
 
 
-def test_tiktok_sem_perfil_avisa_para_corrigir_o_arroba():
+def test_tiktok_sem_perfil_segue_a_cadeia_sem_quebrar(banco, sem_chaves):
     with patch.object(
         perfil_publico, "_requisitar", return_value=_resposta(status=404)
     ):
-        with pytest.raises(perfil_publico.PerfilNaoEncontrado, match="TikTok"):
-            perfil_publico.consultar("tiktok", "marianax")
+        perfil = perfil_publico.consultar("tiktok", "marianax")
+
+    assert perfil["consulta"] is False
+    assert perfil["estado"] == "nao_encontrado"
+    assert "Não encontramos esse perfil no TikTok" in perfil["aviso"]
 
 
-def test_bluesky_usa_a_api_publica():
+def test_coletor_le_a_pagina_publica_sem_html_bruto(banco, monkeypatch):
+    monkeypatch.setattr(coletor, "ativo", lambda: True)
+    pagina = {
+        "estado": "ok",
+        "titulo": "Mari (@marianax) / X",
+        "descricao": "bio da mari",
+        "previa_imagem": "https://pbs.twimg.com/foto.jpg",
+        "texto": "Mari @marianax",
+        "final_url": "https://x.com/marianax",
+        "motivo_codigo": "",
+    }
+    with patch.object(coletor, "ler_pagina", return_value=pagina):
+        perfil = perfil_publico.consultar("x", "marianax")
+
+    assert perfil["consulta"] is True
+    assert perfil["estado"] == "encontrado"
+    assert perfil["fonte"] == "Página pública"
+    assert perfil["nome"] == "Mari (@marianax) / X"
+    assert perfil["bio"] == "bio da mari"
+    assert perfil["foto"] == "/perfil-foto/x/marianax"
+
+
+def test_login_ou_captcha_vira_estado_bloqueado(banco, monkeypatch):
+    monkeypatch.setattr(coletor, "ativo", lambda: True)
+    pagina = {
+        "estado": "bloqueada",
+        "titulo": "",
+        "texto": "",
+        "descricao": "",
+        "previa_imagem": "",
+        "final_url": "https://x.com/login",
+        "motivo_codigo": "login",
+    }
+    with patch.object(coletor, "ler_pagina", return_value=pagina):
+        perfil = perfil_publico.consultar("x", "marianax")
+
+    assert perfil["estado"] == "bloqueado"
+    assert perfil["consulta"] is False
+    assert "login" in perfil["aviso"]
+
+
+def test_varios_candidatos_pede_escolha(banco, sem_chaves):
+    resposta = {
+        "organic_results": [
+            {
+                "title": "Mari (@marianax) / X",
+                "link": "https://x.com/marianax",
+                "snippet": "conta principal",
+            },
+            {
+                "title": "Mari antiga (@marianax2) / X",
+                "link": "https://x.com/marianax2",
+                "snippet": "conta antiga",
+            },
+        ]
+    }
+    with patch.object(serpapi, "pesquisar", return_value=resposta):
+        perfil = perfil_publico.consultar("x", "marianax")
+
+    assert perfil["estado"] == "varios_candidatos"
+    assert perfil["consulta"] is False
+    assert len(perfil["candidatos"]) == 2
+    assert "mais de uma conta" in perfil["aviso"]
+
+
+def test_cache_evita_consultar_de_novo(banco):
     corpo = {
-        "handle": "marianax.bsky.social",
-        "displayName": "Mari",
-        "description": "bio",
-        "avatar": "https://cdn.bsky.app/avatar.jpg",
-        "followersCount": 1900,
+        "author_name": "Mari Nax",
+        "author_url": "https://www.tiktok.com/@marianax",
+        "thumbnail_url": "https://p16-sign.tiktokcdn.com/foto.jpeg",
     }
     with patch.object(
         perfil_publico, "_requisitar", return_value=_resposta(corpo_json=corpo)
     ):
-        perfil = perfil_publico.consultar("bluesky", "marianax")
+        perfil_publico.consultar("tiktok", "marianax")
+
+    with patch.object(
+        perfil_publico, "_requisitar", side_effect=AssertionError("não devia consultar")
+    ):
+        perfil = perfil_publico.consultar("tiktok", "marianax")
 
     assert perfil["consulta"] is True
-    assert perfil["nome"] == "Mari"
-    assert perfil["bio"] == "bio"
-    assert perfil["seguidores"] == "1.900"
-    assert perfil["link"] == "https://bsky.app/profile/marianax.bsky.social"
+    assert perfil["foto"] == "/perfil-foto/tiktok/marianax"
 
 
-def test_open_graph_le_a_pagina_publica_do_x():
-    corpo = (
-        '<meta property="og:title" content="Mari (@marianax) / X">'
-        '<meta property="og:description" content="bio da mari">'
-        '<meta property="og:image" content="https://pbs.twimg.com/foto.jpg">'
+def test_limite_de_tentativas_do_dia(banco, monkeypatch):
+    monkeypatch.setattr(
+        perfil_publico.db, "contar_resolucoes_perfil_dia", lambda criadora_id: 20
     )
-    with patch.object(
-        perfil_publico,
-        "_requisitar",
-        return_value=_resposta(texto=corpo, url="https://x.com/marianax"),
-    ):
-        perfil = perfil_publico.consultar("x", "marianax")
-
-    assert perfil["consulta"] is True
-    assert perfil["fonte"] == "X (Twitter)"
-    assert perfil["nome"] == "Mari (@marianax) / X"
-    assert perfil["bio"] == "bio da mari"
-    assert perfil["foto"] == "https://pbs.twimg.com/foto.jpg"
+    with pytest.raises(perfil_publico.LimiteDeTentativas):
+        perfil_publico.consultar("tiktok", "marianax", criadora_id=7)
 
 
-def test_pagina_sem_o_perfil_cai_na_confirmacao_manual():
-    corpo = "<html><title>Facebook</title></html>"
-    with patch.object(
-        perfil_publico,
-        "_requisitar",
-        return_value=_resposta(texto=corpo, url="https://www.facebook.com/login/"),
-    ):
-        perfil = perfil_publico.consultar("x", "marianax")
-
-    assert perfil["consulta"] is False
-    assert "não devolveu os dados públicos" in perfil["aviso"]
-    assert perfil["link"] == "https://x.com/marianax"
-
-
-def test_falha_de_rede_tambem_permite_confirmar_na_mao():
-    with patch.object(
-        perfil_publico,
-        "_requisitar",
-        side_effect=perfil_publico.ConsultaIndisponivel(
-            "Não foi possível consultar o perfil agora."
-        ),
-    ):
-        perfil = perfil_publico.consultar("youtube", "marianax")
-
-    assert perfil["consulta"] is False
-    assert "Confira o @ e o link" in perfil["aviso"]
-
-
-def test_instagram_sem_chave_nao_quebra_o_cadastro(monkeypatch):
-    from app.core import serpapi
-
+def test_instagram_sem_chave_nao_quebra_o_cadastro(banco, sem_chaves):
     def sem_chave(*args, **kwargs):
         raise serpapi.SerpApiNaoConfigurada("Configure a SERPAPI_API_KEY.")
 
-    with patch("app.core.perfil_publico.serpapi.pesquisar", side_effect=sem_chave):
+    with patch.object(serpapi, "pesquisar", side_effect=sem_chave):
         perfil = perfil_publico.consultar("instagram", "marianax")
 
     assert perfil["consulta"] is False
     assert perfil["aviso"]
+    assert "SERPAPI" not in perfil["aviso"]
 
 
-def test_plataforma_desconhecida_falha_com_mensagem():
+def test_registro_guarda_estrategia_e_estado(banco):
+    dados, registros = banco
+    corpo = {
+        "author_name": "Mari Nax",
+        "author_url": "https://www.tiktok.com/@marianax",
+        "thumbnail_url": "",
+    }
+    with patch.object(
+        perfil_publico, "_requisitar", return_value=_resposta(corpo_json=corpo)
+    ):
+        perfil_publico.consultar("tiktok", "marianax", criadora_id=3)
+
+    assert registros
+    assert registros[0][1:5] == ("tiktok", "marianax", "oembed", "encontrado")
+
+
+def test_avatar_e_servido_pelo_coletor_em_memoria(banco, monkeypatch):
+    monkeypatch.setattr(coletor, "ativo", lambda: True)
+    perfil_publico._FOTOS.clear()
+    monkeypatch.setattr(
+        perfil_publico, "_cache_obter", lambda *_: {"foto_remota": "https://cdn/f.jpg"}
+    )
+    resultado = coletor.ResultadoImagem(
+        url="https://cdn/f.jpg", estado="ok", tipo="image/png", conteudo=b"png"
+    )
+    with patch.object(coletor, "buscar_imagem", return_value=resultado) as buscar:
+        assert perfil_publico.foto_publica("tiktok", "marianax") == (b"png", "image/png")
+        assert perfil_publico.foto_publica("tiktok", "marianax") == (b"png", "image/png")
+
+    assert buscar.call_count == 1
+
+
+def test_avatar_sem_cache_nao_consulta_nada(banco, monkeypatch):
+    monkeypatch.setattr(perfil_publico, "_cache_obter", lambda *_: None)
+    with patch.object(coletor, "buscar_imagem") as buscar:
+        assert perfil_publico.foto_publica("tiktok", "marianax") == (b"", "")
+    buscar.assert_not_called()
+
+
+def test_modal_usa_textcontent_para_dados_de_terceiros():
+    from pathlib import Path
+
+    fonte = Path("app/static/js/perfis_confirmacao.js").read_text(encoding="utf-8")
+    assert "textContent" in fonte
+    # Nome, bio ou link de terceiros nunca entram como HTML.
+    assert "innerHTML = dados" not in fonte
+    assert "innerHTML = perfil" not in fonte
+
+
+def test_plataforma_desconhecida_falha_com_mensagem(banco):
     with pytest.raises(ValueError, match="Plataforma desconhecida"):
         perfil_publico.consultar("orkut", "marianax")
+
+
+def test_link_perigoso_e_recusado(banco):
+    with pytest.raises(ValueError, match="@ ou o link"):
+        perfil_publico.consultar("", url="javascript:alert(1)")

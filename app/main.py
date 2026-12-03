@@ -56,6 +56,7 @@ from app.core import (
     pdf_simples,
     perfil_publico,
     perfis_monitorados as perfis_core,
+    plataformas_perfil,
     pontuacao,
     produto,
     provedores_busca,
@@ -1601,6 +1602,7 @@ def salvar_perfis_monitorados(
     request: Request,
     plataforma: list[str] = Form([]),
     arroba: list[str] = Form([]),
+    confirmacao: list[str] = Form([]),
     nome_publico: str = Form(""),
     pagina_url: str = Form(""),
     voltar_para: str = Form(""),
@@ -1610,10 +1612,19 @@ def salvar_perfis_monitorados(
     destino = _destino_do_formulario(voltar_para)
     adicionados = 0
     instagram_salvo = ""
+    confirmacoes: dict[tuple[str, str], str] = {}
+    for item in confirmacao:
+        partes = (item or "").split(":", 2)
+        if len(partes) == 3 and partes[0] and partes[1]:
+            confirmacoes[(partes[0], partes[1])] = partes[2] or "com_previa"
     for indice, valor in enumerate(arroba):
         if not (valor or "").strip():
             continue
         escolhida = plataforma[indice] if indice < len(plataforma) else "instagram"
+        # Ela pode colar o link do perfil: a plataforma e o @ vêm do link.
+        detectado = plataformas_perfil.detectar(valor)
+        if detectado:
+            escolhida, valor = detectado["plataforma"], detectado["arroba"]
         try:
             if perfis_core.salvar_perfil(criadora_id, escolhida, valor):
                 adicionados += 1
@@ -1629,6 +1640,28 @@ def salvar_perfis_monitorados(
                 )
         except ValueError as falha:
             return _redirecionar_com(destino, 1, "erro", str(falha))
+    # Confirmação da prévia ("Essa é a sua conta?"): guarda o tipo e o resumo.
+    for (plataforma_confirmada, arroba_confirmada), como in confirmacoes.items():
+        perfil = next(
+            (
+                item
+                for item in db.listar_perfis_monitorados(criadora_id)
+                if (item["plataforma"], item["arroba"])
+                == (plataforma_confirmada, arroba_confirmada)
+            ),
+            None,
+        )
+        if not perfil:
+            continue
+        resumo = perfil_publico.resumo_confirmacao(
+            plataforma_confirmada, arroba_confirmada
+        )
+        db.confirmar_perfil_monitorado(
+            perfil["id"],
+            criadora_id,
+            como,
+            json.dumps(resumo, ensure_ascii=False),
+        )
     nome = " ".join((nome_publico or "").split())
     if len(nome) > 80:
         return _redirecionar_com(
@@ -1674,8 +1707,9 @@ def salvar_perfis_monitorados(
 @app.post("/onboarding/perfis/verificar")
 async def verificar_perfil_monitorado(
     request: Request,
-    plataforma: str = Form(...),
-    arroba: str = Form(...),
+    plataforma: str = Form(""),
+    arroba: str = Form(""),
+    url: str = Form(""),
     csrf_token: str = Form(""),
 ):
     """Dados publicos do perfil para a criadora confirmar a conta antes de salvar."""
@@ -1685,12 +1719,33 @@ async def verificar_perfil_monitorado(
             {"ok": False, "erro": "Token CSRF inválido."}, status_code=403
         )
     try:
-        perfil = await run_in_threadpool(perfil_publico.consultar, plataforma, arroba)
+        perfil = await run_in_threadpool(
+            perfil_publico.consultar,
+            plataforma,
+            arroba,
+            url=url,
+            criadora_id=request.state.user["id"],
+        )
+    except perfil_publico.LimiteDeTentativas as erro:
+        return JSONResponse({"ok": False, "erro": str(erro)}, status_code=429)
     except ValueError as erro:
         return JSONResponse({"ok": False, "erro": str(erro)}, status_code=400)
     except perfil_publico.PerfilNaoEncontrado as erro:
         return JSONResponse({"ok": False, "erro": str(erro)}, status_code=404)
     return JSONResponse({"ok": True, "perfil": perfil})
+
+
+@app.get("/perfil-foto/{plataforma}/{arroba}")
+def foto_do_perfil_publico(plataforma: str, arroba: str):
+    """Serve o avatar do perfil pelo próprio site, sem hotlink do site de origem."""
+    conteudo, tipo = perfil_publico.foto_publica(plataforma, arroba)
+    if not conteudo:
+        return Response(status_code=404)
+    return Response(
+        conteudo,
+        media_type=tipo,
+        headers={"Cache-Control": "private, max-age=1800"},
+    )
 
 
 def _espelhar_instagram_no_perfil_de_busca(criadora_id: int, arroba: str) -> None:
@@ -5745,6 +5800,89 @@ def admin_painel(request: Request, mensagem: str = ""):
             "acoes": db.ACAO_AUDITORIA,
             "retencao_dias": db.dias_retencao_auditoria(),
         },
+    )
+
+
+@app.get(
+    "/admin/perfis", response_class=HTMLResponse, dependencies=[Depends(exigir_admin)]
+)
+def admin_perfis(
+    request: Request, mensagem: str = "", erro: str = "", dias: int = 7
+):
+    """Consultas de perfil por plataforma e estratégia, no console do operador."""
+    dias = 7 if dias not in {1, 7, 30} else dias
+    try:
+        cota = serpapi.obter_status_conta()
+        cota_erro = ""
+    except serpapi.ErroSerpApi as falha:
+        cota = {}
+        cota_erro = str(falha)
+    return templates.TemplateResponse(
+        request,
+        "admin_perfis.html",
+        {
+            "titulo": "Perfis e plataformas",
+            "mensagem": mensagem,
+            "erro": erro,
+            "dias": dias,
+            "plataformas": plataformas_perfil.registro(),
+            "estrategias_catalogo": plataformas_perfil.ESTRATEGIAS,
+            "resolucoes": db.listar_resolucoes_perfil(100),
+            "resumo": db.resumo_resolucoes_perfil(dias),
+            "cota": cota,
+            "cota_erro": cota_erro,
+        },
+    )
+
+
+@app.post("/admin/perfis/plataformas/{plataforma}", dependencies=_admin_csrf())
+def admin_salvar_plataforma_perfil(
+    request: Request,
+    plataforma: str,
+    estrategias_ordem: str = Form(""),
+    ativo: str = Form(""),
+    modelo: str = Form(""),
+):
+    """Liga, desliga, reordena estratégias e troca o modelo de URL."""
+    escolhidas = [item.strip() for item in (estrategias_ordem or "").split(",") if item.strip()]
+    try:
+        plataformas_perfil.salvar_ajustes(
+            plataforma,
+            estrategias_escolhidas=escolhidas,
+            ativo=(ativo or "").strip().lower() in {"1", "on", "sim", "true"},
+            modelo=modelo,
+        )
+    except ValueError as falha:
+        return RedirectResponse(
+            f"/admin/perfis?erro={quote(str(falha))}", status_code=303
+        )
+    db.registrar_auditoria(
+        "plataforma_perfil_ajustada",
+        actor=request.state.user,
+        alvo_tipo="plataforma",
+        alvo_id=plataforma,
+        detalhe=", ".join(escolhidas)[:200],
+        ip=seguranca.ip_do_cliente(request),
+    )
+    return RedirectResponse(
+        "/admin/perfis?mensagem=" + quote("Plataforma atualizada."), status_code=303
+    )
+
+
+@app.post("/admin/perfis/reexecutar", dependencies=_admin_csrf())
+def admin_reexecutar_perfil(
+    request: Request, plataforma: str = Form(""), arroba: str = Form("")
+):
+    """Refaz a consulta de um perfil, ignorando o cache, para o operador."""
+    try:
+        perfil = perfil_publico.consultar(plataforma, arroba, forcar=True)
+    except ValueError as falha:
+        return RedirectResponse(
+            f"/admin/perfis?erro={quote(str(falha))}", status_code=303
+        )
+    mensagem = f"Consulta refeita: {perfil.get('estado', 'erro')}."
+    return RedirectResponse(
+        "/admin/perfis?mensagem=" + quote(mensagem), status_code=303
     )
 
 

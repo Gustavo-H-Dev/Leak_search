@@ -1454,3 +1454,34 @@ entram sozinhos como páginas oficiais desde `registrar_perfil_instagram`; por
 isso o endereço passou a ser um campo opcional do mesmo formulário de perfil,
 salvo no mesmo envio. A lista de páginas fica só como informação, e as rotas
 `/onboarding/paginas` e `/onboarding/paginas/continuar` deixaram de existir.
+
+### D120 — Perfis de X, TikTok, Privacy e Fatal Fans conferidos como no Instagram
+
+O cadastro já mostrava um cartão com os dados públicos do perfil e perguntava
+"Essa é a sua conta?", mas só o Instagram, o TikTok, o Bluesky e as páginas com
+Open Graph tinham fonte, e cada plataforma era um `if` no código. Agora há um
+registro só de plataformas (`app/core/plataformas_perfil.py`) com domínios,
+expressão do @, URL do perfil e a ordem das estratégias. O operador liga,
+desliga, reordena e corrige o modelo de URL sem mexer no código (console em
+`/admin/perfis`); o registro padrão cobre as cinco plataformas pedidas e as
+demais contas já cadastradas seguem funcionando. Os modelos seguem os
+endereços reais: o perfil da Fatal Fans fica em `fatalfans.com/<arroba>` e o da
+Privacy em `privacy.com.br/checkout/<arroba>` — nas duas a assinatura fica na
+própria página do perfil, então não existe URL de checkout separada.
+
+A consulta virou uma cadeia por plataforma: oEmbed (TikTok), API pública
+(Bluesky), SerpApi do perfil (Instagram), leitura da página pública pelo
+coletor (K0) e, por último, busca no Google pela SerpApi. A criadora também
+pode colar o link do perfil: a plataforma e o @ são extraídos do link, e só
+esquemas http/https passam. O resultado sempre tem um estado — encontrado,
+vários candidatos, não encontrado, bloqueado ou erro — e a tela da criadora só
+mostra o que importa; o motivo técnico fica no registro do operador, junto com
+a duração e a taxa de sucesso por estratégia.
+
+O avatar nunca é incorporado direto do site de origem: o site serve a imagem em
+`/perfil-foto/...` a partir do coletor, em memória, com cache curto. A consulta
+bem-sucedida fica em cache por plataforma e @ (24 h por padrão) e há limite de
+tentativas por criadora por dia, para caber no plano da SerpApi. Ao confirmar,
+o perfil guarda a data, o tipo de confirmação (`com_previa` ou `sem_previa`) e
+um resumo do que foi mostrado; as variações do nome continuam vindo do passo 2,
+que já lê todas as arrobas monitoradas.

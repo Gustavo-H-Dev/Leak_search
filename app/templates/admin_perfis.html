@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{% block titulo %}Perfis e plataformas{% endblock %}
+{% block conteudo %}
+<div class="mx-auto grid w-full max-w-5xl gap-5 py-2">
+
+  <header>
+    <span class="ds-eyebrow">Operação</span>
+    <h1 class="mt-2 mb-1 text-[clamp(1.6rem,5vw,2.25rem)] font-bold leading-tight tracking-tight text-texto">
+      Perfis e plataformas
+    </h1>
+    <p class="ds-card__texto">
+      Como cada plataforma é consultada quando a criadora confirma um perfil.
+      A tela mostra só metadados: plataforma, estratégia, estado e duração.
+    </p>
+  </header>
+
+  {% if erro %}<p class="ds-alerta ds-alerta--erro" role="alert">{{ erro }}</p>{% endif %}
+  {% if mensagem %}<p class="ds-alerta ds-alerta--sucesso" role="status">{{ mensagem }}</p>{% endif %}
+
+  <nav class="flex flex-wrap gap-2" aria-label="Período">
+    {% for opcao in [1, 7, 30] %}
+    <a class="ds-btn ds-btn--pequeno {{ 'ds-btn--primario' if dias == opcao else 'ds-btn--secundario' }}"
+       href="/admin/perfis?dias={{ opcao }}">{{ opcao }} dia{{ "" if opcao == 1 else "s" }}</a>
+    {% endfor %}
+    <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/admin">Voltar ao admin</a>
+  </nav>
+
+  <section class="ds-card" aria-labelledby="cota-serpapi">
+    <h2 class="ds-card__titulo" id="cota-serpapi">Cota da SerpApi</h2>
+    {% if cota %}
+    <ul class="ds-lista">
+      <li class="ds-lista__item">
+        <div><p class="ds-lista__titulo">Plano</p></div>
+        <span class="ds-badge">{{ cota.get("plan_name", "—") }}</span>
+      </li>
+      <li class="ds-lista__item">
+        <div><p class="ds-lista__titulo">Buscas restantes</p></div>
+        <span class="ds-badge">{{ cota.get("total_searches_left", "—") }}</span>
+      </li>
+      <li class="ds-lista__item">
+        <div><p class="ds-lista__titulo">Uso neste mês</p></div>
+        <span class="ds-badge">{{ cota.get("this_month_usage", "—") }}</span>
+      </li>
+    </ul>
+    {% elif cota_erro %}
+    <p class="ds-card__texto">{{ cota_erro }}</p>
+    {% else %}
+    <p class="ds-card__texto">Não foi possível consultar a conta agora.</p>
+    {% endif %}
+  </section>
+
+  <section class="ds-card" aria-labelledby="taxa-sucesso">
+    <h2 class="ds-card__titulo" id="taxa-sucesso">Sucesso por plataforma e estratégia</h2>
+    {% if resumo %}
+    <div class="overflow-x-auto">
+      <table class="w-full border-collapse text-sm">
+        <thead>
+          <tr class="text-left text-texto-suave">
+            <th class="p-2">Plataforma</th>
+            <th class="p-2">Estratégia</th>
+            <th class="p-2">Consultas</th>
+            <th class="p-2">Encontrados</th>
+            <th class="p-2">Bloqueados</th>
+            <th class="p-2">Taxa</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in resumo %}
+          <tr class="border-t border-borda">
+            <td class="p-2">{{ plataformas.get(item.plataforma, {}).get("nome", item.plataforma) }}</td>
+            <td class="p-2">{{ estrategias_catalogo.get(item.estrategia, item.estrategia) }}</td>
+            <td class="p-2">{{ item.total }}</td>
+            <td class="p-2">{{ item.sucessos }}</td>
+            <td class="p-2">{{ item.bloqueados }}</td>
+            <td class="p-2">{{ item.taxa }}%</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="ds-card__texto">Nenhuma consulta no período.</p>
+    {% endif %}
+  </section>
+
+  <section aria-labelledby="registro" class="grid gap-4">
+    <h2 class="ds-card__titulo" id="registro">Registro de plataformas</h2>
+    {% for chave, dados in plataformas.items() %}
+    <form method="post" action="/admin/perfis/plataformas/{{ chave }}" class="ds-card ds-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <header class="ds-card__cabecalho">
+        <div>
+          <p class="ds-card__titulo">{{ dados.nome }}</p>
+          <p class="ds-card__texto">Domínios: {{ dados.dominios|join(", ") }}</p>
+        </div>
+        <label class="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="ativo" value="1" {% if dados.ativo %}checked{% endif %}>
+          Ativa
+        </label>
+      </header>
+
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="estrategias-{{ chave }}">Ordem das estratégias</label>
+        <input class="ds-input" id="estrategias-{{ chave }}" name="estrategias_ordem"
+               value="{{ dados.estrategias|join(', ') }}">
+        <p class="ds-dica">
+          Separe por vírgula. Disponíveis:
+          {% for id, nome in estrategias_catalogo.items() %}{{ id }} ({{ nome }}){% if not loop.last %}; {% endif %}{% endfor %}.
+        </p>
+      </div>
+
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="modelo-{{ chave }}">URL do perfil</label>
+        <input class="ds-input" id="modelo-{{ chave }}" name="modelo" value="{{ dados.modelo }}">
+        <p class="ds-dica">Use {} no lugar do @.</p>
+      </div>
+      <div>
+        <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Salvar plataforma</button>
+      </div>
+    </form>
+    {% endfor %}
+  </section>
+
+  <section class="ds-card" aria-labelledby="ultimas-consultas">
+    <h2 class="ds-card__titulo" id="ultimas-consultas">Últimas consultas</h2>
+    {% if resolucoes %}
+    <div class="overflow-x-auto">
+      <table class="w-full border-collapse text-sm">
+        <thead>
+          <tr class="text-left text-texto-suave">
+            <th class="p-2">Quando</th>
+            <th class="p-2">Plataforma</th>
+            <th class="p-2">Estratégia</th>
+            <th class="p-2">Estado</th>
+            <th class="p-2">Duração</th>
+            <th class="p-2">Motivo</th>
+            <th class="p-2"></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in resolucoes %}
+          <tr class="border-t border-borda">
+            <td class="p-2 whitespace-nowrap">{{ (item.criado_em|string)[:19]|replace("T", " ") }}</td>
+            <td class="p-2">{{ plataformas.get(item.plataforma, {}).get("nome", item.plataforma) }}</td>
+            <td class="p-2">{{ estrategias_catalogo.get(item.estrategia, item.estrategia) }}</td>
+            <td class="p-2">{{ item.estado }}</td>
+            <td class="p-2">{{ item.duracao_ms }} ms</td>
+            <td class="p-2 break-words">{{ item.motivo }}</td>
+            <td class="p-2">
+              <form method="post" action="/admin/perfis/reexecutar">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="plataforma" value="{{ item.plataforma }}">
+                <input type="hidden" name="arroba" value="{{ item.arroba }}">
+                <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">Executar de novo</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="ds-card__texto">Nenhuma consulta registrada ainda.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

@@ -1,26 +1,34 @@
-"""Dados publicos de um perfil, para a criadora confirmar que a conta e dela.
+"""Dados públicos de um perfil, para a criadora confirmar que a conta é dela.
 
-Cada plataforma tem uma fonte diferente:
+A consulta segue a ordem configurada por plataforma em
+`app.core.plataformas_perfil`:
 
-- Instagram: SerpApi (a mesma consulta ja usada pelo app).
-- TikTok: oEmbed publico do TikTok (sem chave).
-- Bluesky: API publica do AT Protocol (sem chave).
-- X, YouTube, Snapchat, Telegram, Linktree, Twitch e Kick: Open Graph da
-  pagina publica do perfil.
+- serpapi_instagram: a mesma consulta já usada para o Instagram;
+- oembed: oEmbed público do TikTok;
+- api_bluesky: API pública do Bluesky;
+- coletor: leitura da página pública do perfil pelo coletor seguro (K0),
+  sem contornar login, paywall ou captcha;
+- serpapi_site: busca do perfil no Google e leitura de título, trecho e link.
 
-Facebook, OnlyFans, Privacy, Fansly e Threads nao devolvem dados confiaveis
-sem login/chave: a consulta devolve `consulta=False` e a tela mostra
-plataforma, @ e link para a confirmacao manual. Falha de rede ou limite
-tambem cai na confirmacao manual, para nao travar o cadastro.
+O resultado é um estado: encontrado | varios_candidatos | nao_encontrado |
+bloqueado | erro. A criadora só vê o que importa; o motivo técnico fica no
+registro para o operador. O avatar é sempre servido pelo próprio site, nunca
+incorporado direto do site de terceiros.
 """
 
 import html
-import re
+import json
+import logging
+import time
+from datetime import datetime, timedelta, timezone
 from urllib.parse import unquote, urlsplit
 
 import httpx
 
-from app.core import perfis_monitorados, serpapi
+from app import db
+from app.core import coletor, plataformas_perfil, serpapi
+
+logger = logging.getLogger(__name__)
 
 TIMEOUT = 12
 USER_AGENT = (
@@ -28,7 +36,35 @@ USER_AGENT = (
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 
-# Titulos que a plataforma devolve quando nao entregou o perfil (login, marca).
+CHAVE_CACHE = "perfil_publico_cache"
+CACHE_HORAS_PADRAO = 24
+TENTATIVAS_DIA_PADRAO = 20
+
+TEXTOS = {
+    "nao_encontrado": "Não encontramos esse perfil no {plataforma}. Confira a grafia do @.",
+    "bloqueado": (
+        "{plataforma} pediu verificação ou login, então não conseguimos mostrar "
+        "o perfil. Confira o link antes de confirmar."
+    ),
+    "erro": (
+        "Não conseguimos mostrar o perfil agora. Confira o @ e o link antes "
+        "de confirmar."
+    ),
+    "varios": (
+        "Encontramos mais de uma conta parecida. Escolha a que é sua "
+        "ou confira o @."
+    ),
+    "manual": (
+        "{plataforma} não oferece consulta pública automática. "
+        "Confira o @ e o link antes de confirmar."
+    ),
+    "limite": (
+        "Você já consultou vários perfis hoje. Tente de novo mais tarde "
+        "ou confirme o perfil conferindo o link."
+    ),
+}
+
+# Títulos que a plataforma devolve quando não entregou o perfil (login, marca).
 _TITULOS_GENERICOS = {
     "",
     "facebook",
@@ -40,44 +76,25 @@ _TITULOS_GENERICOS = {
     "threads",
     "x",
     "twitch",
+    "tiktok",
+    "instagram",
 }
-
-# Plataformas cuja pagina publica do perfil traz Open Graph util.
-_OPEN_GRAPH = {
-    "x": "X",
-    "youtube": "YouTube",
-    "snapchat": "Snapchat",
-    "telegram": "Telegram",
-    "linktree": "Linktree",
-    "twitch": "Twitch",
-    "kick": "Kick",
-}
-
-
-# Links de outras contas que costumam aparecer na bio do perfil.
-_LINKS_NA_BIO = {
-    "instagram": re.compile(r"instagram\.com/([A-Za-z0-9._]+)", re.IGNORECASE),
-    "tiktok": re.compile(r"tiktok\.com/@?([A-Za-z0-9._]+)", re.IGNORECASE),
-    "x": re.compile(r"(?:twitter|x)\.com/([A-Za-z0-9_]+)", re.IGNORECASE),
-    "privacy": re.compile(r"privacy\.com\.br/@?([A-Za-z0-9._-]+)", re.IGNORECASE),
-    "fatalfans": re.compile(r"fatalfans\.com/(?:u/)?([A-Za-z0-9._-]+)", re.IGNORECASE),
-    "onlyfans": re.compile(r"onlyfans\.com/([A-Za-z0-9._-]+)", re.IGNORECASE),
-    "fansly": re.compile(r"fansly\.com/([A-Za-z0-9._-]+)", re.IGNORECASE),
-    "linktree": re.compile(r"linktr\.ee/([A-Za-z0-9._-]+)", re.IGNORECASE),
-}
-_ARROBA_SOLTA = re.compile(r"@([A-Za-z0-9._]{2,30})")
-_URL_NA_BIO = re.compile(
-    r"https?://\S+|(?:www\.)?[a-z0-9-]+\.[a-z]{2,6}/\S*", re.IGNORECASE
-)
-_CAMINHOS_GENERICOS = {"p", "reel", "reels", "stories", "explore", "share", "i", "u"}
 
 
 class PerfilNaoEncontrado(Exception):
-    """A plataforma respondeu que o @ nao existe."""
+    """A plataforma respondeu que o @ não existe."""
 
 
 class ConsultaIndisponivel(Exception):
-    """Nao deu para consultar agora (rede, limite, chave ausente)."""
+    """Não deu para consultar agora (rede, limite, chave ausente)."""
+
+
+class Bloqueado(Exception):
+    """A plataforma pediu login, paywall ou verificação anti-robô."""
+
+
+class LimiteDeTentativas(Exception):
+    """A criadora passou do número de consultas de perfil do dia."""
 
 
 def _limpo(valor) -> str:
@@ -92,7 +109,7 @@ def _numero(valor) -> str:
 
 
 def _requisitar(url: str, parametros: dict | None = None) -> httpx.Response:
-    """GET publico com prazo curto. Separado para os testes poderem simular."""
+    """GET público com prazo curto. Separado para os testes poderem simular."""
     try:
         return httpx.get(
             url,
@@ -110,185 +127,298 @@ def _requisitar(url: str, parametros: dict | None = None) -> httpx.Response:
         ) from erro
 
 
-def _meta(texto: str, propriedade: str) -> str:
-    """Conteudo de uma meta tag (property/name), com ou sem aspas."""
-    for padrao in (
-        rf'<meta[^>]*?(?:property|name)=["\']?{re.escape(propriedade)}["\']?'
-        rf'[^>]*?content=["\']?([^"\'>]+)',
-        rf'<meta[^>]*?content=["\']?([^"\'>]+)["\']?[^>]*?'
-        rf'(?:property|name)=["\']?{re.escape(propriedade)}["\']?',
-    ):
-        achado = re.search(padrao, texto, re.IGNORECASE)
-        if achado:
-            return _limpo(achado.group(1))
-    return ""
+def _cache_horas() -> int:
+    try:
+        valor = int(db.obter_configuracao("perfil_publico_cache_horas", CACHE_HORAS_PADRAO))
+    except Exception:
+        valor = CACHE_HORAS_PADRAO
+    return max(0, min(24 * 30, valor))
 
 
-def _instagram(arroba: str, link: str) -> tuple[dict, str]:
+def _tentativas_por_dia() -> int:
+    try:
+        valor = int(
+            db.obter_configuracao("perfil_publico_tentativas_dia", TENTATIVAS_DIA_PADRAO)
+        )
+    except Exception:
+        valor = TENTATIVAS_DIA_PADRAO
+    return max(1, min(200, valor))
+
+
+def _chave_cache(plataforma: str, arroba: str) -> str:
+    return f"{CHAVE_CACHE}:{plataforma}:{arroba}"
+
+
+def _cache_obter(plataforma: str, arroba: str) -> dict | None:
+    horas = _cache_horas()
+    if not horas:
+        return None
+    try:
+        bruto = db.obter_configuracao(_chave_cache(plataforma, arroba), "")
+    except Exception:
+        return None
+    if not bruto:
+        return None
+    try:
+        dados = json.loads(bruto)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(dados, dict):
+        return None
+    try:
+        quando = datetime.fromisoformat(str(dados.get("em") or ""))
+    except ValueError:
+        return None
+    if quando.tzinfo is None:
+        quando = quando.replace(tzinfo=timezone.utc)
+    if datetime.now(timezone.utc) - quando > timedelta(hours=horas):
+        return None
+    perfil = dados.get("perfil")
+    return perfil if isinstance(perfil, dict) else None
+
+
+def _cache_salvar(plataforma: str, arroba: str, perfil: dict) -> None:
+    if _cache_horas() <= 0:
+        return
+    try:
+        db.salvar_configuracao(
+            _chave_cache(plataforma, arroba),
+            json.dumps(
+                {
+                    "em": datetime.now(timezone.utc).isoformat(),
+                    "perfil": perfil,
+                },
+                ensure_ascii=False,
+            ),
+        )
+    except Exception:
+        logger.warning("Não foi possível guardar o perfil em cache", exc_info=True)
+
+
+def foto_do_perfil(plataforma: str, arroba: str) -> str:
+    """Endereço do próprio site que serve o avatar pelo coletor."""
+    return f"/perfil-foto/{plataforma}/{arroba}"
+
+
+def foto_remota(plataforma: str, arroba: str) -> str:
+    """URL pública do avatar do perfil já consultado (vazio se não houver)."""
+    dados = _cache_obter(plataforma, arroba)
+    if not dados:
+        return ""
+    return str(dados.get("foto_remota") or "")
+
+
+_FOTOS: dict[tuple[str, str], tuple[float, bytes, str]] = {}
+FOTO_CACHE_SEGUNDOS = 1800
+
+
+def foto_publica(plataforma: str, arroba: str) -> tuple[bytes, str]:
+    """Bytes do avatar, baixados pelo coletor e guardados só na memória.
+
+    Devolve (conteúdo, tipo). Vazio quando não há avatar conhecido ou o
+    coletor não consegue ler. Nada é gravado em disco.
+    """
+    chave = ((plataforma or "").strip().lower(), (arroba or "").strip().lower())
+    agora = time.time()
+    guardado = _FOTOS.get(chave)
+    if guardado and agora - guardado[0] < FOTO_CACHE_SEGUNDOS:
+        return guardado[1], guardado[2]
+    remota = foto_remota(*chave)
+    if not remota or not coletor.ativo():
+        return b"", ""
+    resultado = coletor.buscar_imagem(remota, gatilho="perfil_avatar")
+    if resultado.estado != "ok" or not resultado.conteudo:
+        return b"", ""
+    tipo = resultado.tipo or "image/jpeg"
+    _FOTOS[chave] = (agora, resultado.conteudo, tipo)
+    return resultado.conteudo, tipo
+
+
+def resumo_confirmacao(plataforma: str, arroba: str) -> dict:
+    """Resumo dos campos mostrados na confirmação (só o que veio da prévia)."""
+    dados = _cache_obter(plataforma, arroba) or {}
+    return {
+        "nome": _limpo(dados.get("nome"))[:200],
+        "bio": _limpo(dados.get("bio"))[:400],
+        "link": str(dados.get("link") or "")[:500],
+        "fonte": str(dados.get("fonte") or "")[:80],
+        "confirmado_em": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+# --- Estratégias ------------------------------------------------------------
+
+
+def _instagram(plataforma: str, arroba: str, link: str) -> dict:
     try:
         dados = serpapi.pesquisar("instagram_profile", profile_id=arroba)
     except serpapi.SemResultados as erro:
-        raise PerfilNaoEncontrado(
-            f"O Instagram não encontrou o perfil @{arroba}. Confira a grafia do arroba."
-        ) from erro
+        raise PerfilNaoEncontrado(str(erro)) from erro
     except serpapi.ErroSerpApi as erro:
-        raise ConsultaIndisponivel(
-            "O Instagram não pôde ser consultado agora."
-        ) from erro
+        raise ConsultaIndisponivel(str(erro)) from erro
     perfil, _ = serpapi.normalizar_perfil_instagram(dados)
     if not perfil.get("username"):
-        raise PerfilNaoEncontrado(
-            f"O Instagram não encontrou o perfil @{arroba}. Confira a grafia do arroba."
-        )
-    return (
-        {
-            "nome": _limpo(perfil.get("nome")),
-            "bio": _limpo(perfil.get("biografia")),
-            "foto": str(perfil.get("foto_perfil") or ""),
-            "seguidores": _numero(perfil.get("seguidores")),
-            "seguindo": _numero(perfil.get("seguindo")),
-            "verificado": bool(perfil.get("verificado")),
-            "link": str(perfil.get("link") or link),
-        },
-        "SerpApi",
-    )
+        raise PerfilNaoEncontrado(str(dados.get("error") or "perfil vazio"))
+    return {
+        "nome": _limpo(perfil.get("nome")),
+        "bio": _limpo(perfil.get("biografia")),
+        "foto_remota": str(perfil.get("foto_perfil") or ""),
+        "seguidores": _numero(perfil.get("seguidores")),
+        "seguindo": _numero(perfil.get("seguindo")),
+        "verificado": bool(perfil.get("verificado")),
+        "link": str(perfil.get("link") or link),
+        "estado": "encontrado",
+        "fonte": "SerpApi",
+    }
 
 
-def _tiktok(arroba: str, link: str) -> tuple[dict, str]:
+def _tiktok(plataforma: str, arroba: str, link: str) -> dict:
     resposta = _requisitar("https://www.tiktok.com/oembed", {"url": link})
     if resposta.status_code in (400, 404):
-        raise PerfilNaoEncontrado(
-            f"O TikTok não encontrou o perfil @{arroba}. Confira a grafia do arroba."
-        )
+        raise PerfilNaoEncontrado(f"HTTP {resposta.status_code}")
     if resposta.status_code != 200:
-        raise ConsultaIndisponivel("O TikTok não pôde ser consultado agora.")
+        raise ConsultaIndisponivel(f"HTTP {resposta.status_code}")
     try:
         dados = resposta.json()
     except ValueError as erro:
-        raise ConsultaIndisponivel("O TikTok respondeu em um formato inesperado.") from erro
-    return (
-        {
-            "nome": _limpo(dados.get("author_name")),
-            "foto": str(dados.get("thumbnail_url") or ""),
-            "link": str(dados.get("author_url") or link),
-        },
-        "TikTok",
-    )
+        raise ConsultaIndisponivel("resposta em formato inesperado") from erro
+    return {
+        "nome": _limpo(dados.get("author_name")),
+        "foto_remota": str(dados.get("thumbnail_url") or ""),
+        "link": str(dados.get("author_url") or link),
+        "estado": "encontrado",
+        "fonte": "TikTok",
+    }
 
 
-def _bluesky(arroba: str, link: str) -> tuple[dict, str]:
+def _bluesky(plataforma: str, arroba: str, link: str) -> dict:
     resposta = _requisitar(
         "https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile",
         {"actor": arroba},
     )
     if resposta.status_code in (400, 404):
-        raise PerfilNaoEncontrado(
-            f"O Bluesky não encontrou o perfil @{arroba}. Confira a grafia do arroba."
-        )
+        raise PerfilNaoEncontrado(f"HTTP {resposta.status_code}")
     if resposta.status_code != 200:
-        raise ConsultaIndisponivel("O Bluesky não pôde ser consultado agora.")
+        raise ConsultaIndisponivel(f"HTTP {resposta.status_code}")
     try:
         dados = resposta.json()
     except ValueError as erro:
-        raise ConsultaIndisponivel("O Bluesky respondeu em um formato inesperado.") from erro
+        raise ConsultaIndisponivel("resposta em formato inesperado") from erro
     handle = _limpo(dados.get("handle"))
-    return (
-        {
-            "nome": _limpo(dados.get("displayName")),
-            "bio": _limpo(dados.get("description")),
-            "foto": str(dados.get("avatar") or ""),
-            "seguidores": _numero(dados.get("followersCount")),
-            "link": f"https://bsky.app/profile/{handle}" if handle else link,
-        },
-        "Bluesky",
-    )
+    return {
+        "nome": _limpo(dados.get("displayName")),
+        "bio": _limpo(dados.get("description")),
+        "foto_remota": str(dados.get("avatar") or ""),
+        "seguidores": _numero(dados.get("followersCount")),
+        "link": f"https://bsky.app/profile/{handle}" if handle else link,
+        "estado": "encontrado",
+        "fonte": "Bluesky",
+    }
 
 
-def _open_graph(nome: str, arroba: str, link: str) -> tuple[dict, str]:
-    resposta = _requisitar(link)
-    if resposta.status_code in (404, 410):
-        raise PerfilNaoEncontrado(
-            f"{nome} não encontrou o perfil @{arroba}. Confira a grafia do arroba."
-        )
-    if resposta.status_code != 200:
-        raise ConsultaIndisponivel(f"{nome} não pôde ser consultado agora.")
-
-    titulo = _meta(resposta.text, "og:title")
-    titulo_normalizado = titulo.strip(" .|-").lower()
-    final = str(getattr(resposta, "url", "") or link)
-    caminho = unquote(urlsplit(final).path).lower()
-    if (
-        not titulo
-        or titulo_normalizado in _TITULOS_GENERICOS
-        or titulo_normalizado == nome.lower()
-        or arroba.lower() not in caminho
-    ):
-        # Login, marca ou pagina sem o perfil: confirma sem dados automaticos.
-        raise ConsultaIndisponivel(
-            f"{nome} não devolveu os dados públicos do @{arroba}."
-        )
-
-    return (
-        {
+def _coletor(plataforma: str, arroba: str, link: str) -> dict:
+    """Lê a página pública pelo coletor: só título, descrição e prévia."""
+    if not coletor.ativo():
+        raise ConsultaIndisponivel("coletor desligado")
+    pagina = coletor.ler_pagina(link)
+    estado = pagina.get("estado") or ""
+    if estado == "ok":
+        titulo = _limpo(pagina.get("titulo"))
+        titulo_normalizado = titulo.strip(" .|-").lower()
+        if (
+            not titulo
+            or titulo_normalizado in _TITULOS_GENERICOS
+            or arroba.lower() not in f"{titulo} {pagina.get('texto', '')}".lower()
+        ):
+            raise ConsultaIndisponivel("a página não devolveu o perfil")
+        return {
             "nome": titulo,
-            "bio": _meta(resposta.text, "og:description"),
-            "foto": _meta(resposta.text, "og:image"),
-            "link": final or link,
-        },
-        nome,
-    )
+            "bio": _limpo(pagina.get("descricao")),
+            "foto_remota": str(pagina.get("previa_imagem") or ""),
+            "link": str(pagina.get("final_url") or link),
+            "estado": "encontrado",
+            "fonte": "Página pública",
+        }
+    motivo = str(pagina.get("motivo_codigo") or "")
+    if estado == "bloqueado_seguranca" or motivo in {
+        "login",
+        "captcha",
+        "paywall",
+        "robots",
+        "bloqueado",
+    }:
+        raise Bloqueado(motivo or estado)
+    if estado == "bloqueada":
+        raise Bloqueado(motivo or estado)
+    raise ConsultaIndisponivel(motivo or estado or "falha na leitura")
 
 
-def _sugestoes_da_bio(bio: str, plataforma: str, arroba: str) -> list[dict]:
-    """Outras contas citadas na bio, para a criadora dizer sim ou não.
-
-    Só entram plataformas que o cadastro conhece. A própria conta consultada
-    fica de fora.
-    """
-    texto = _limpo(bio)
-    if not texto:
-        return []
-    ja_tem = {(plataforma, arroba)}
-    sugestoes: list[dict] = []
-
-    def adicionar(chave: str, candidato: str) -> None:
-        if chave not in perfis_monitorados.PLATAFORMAS:
-            return
-        try:
-            limpo = perfis_monitorados.validar_arroba(chave, candidato)
-        except ValueError:
-            return
-        if limpo in _CAMINHOS_GENERICOS or (chave, limpo) in ja_tem:
-            return
-        ja_tem.add((chave, limpo))
-        sugestoes.append(
-            {
-                "plataforma": chave,
-                "plataforma_nome": perfis_monitorados.PLATAFORMAS[chave],
-                "arroba": limpo,
-                "link": perfis_monitorados.url_do_perfil(chave, limpo),
-            }
+def _serpapi_site(plataforma: str, arroba: str, link: str) -> dict:
+    """Busca o perfil no Google e usa título, trecho, link e miniatura."""
+    dados_plataforma = plataformas_perfil.obter(plataforma)
+    dominio = dados_plataforma["dominios"][0]
+    try:
+        resposta = serpapi.pesquisar(
+            "google", q=f"site:{dominio} {arroba}", num="5", hl="pt-br"
         )
+    except serpapi.SemResultados as erro:
+        raise PerfilNaoEncontrado(str(erro)) from erro
+    except serpapi.ErroSerpApi as erro:
+        raise ConsultaIndisponivel(str(erro)) from erro
 
-    for chave, padrao in _LINKS_NA_BIO.items():
-        for achado in padrao.findall(texto):
-            adicionar(chave, achado)
+    candidatos = []
+    for item in serpapi.normalizar_resultados(resposta, "google"):
+        partes = urlsplit(item.get("link") or "")
+        if not partes.netloc.endswith(dominio):
+            continue
+        caminho = unquote(partes.path).lower()
+        if arroba.lower() not in caminho.replace("@", ""):
+            continue
+        candidatos.append(item)
 
-    # @ sem link explícito: a praxe é ser o Instagram da pessoa.
-    for achado in _ARROBA_SOLTA.findall(_URL_NA_BIO.sub(" ", texto)):
-        adicionar("instagram", achado)
-    return sugestoes[:6]
+    if not candidatos:
+        raise PerfilNaoEncontrado("nenhum resultado do perfil")
+    if len(candidatos) > 1:
+        itens = []
+        for item in candidatos[:5]:
+            item_link = item.get("link") or link
+            detectado = plataformas_perfil.detectar(item_link)
+            itens.append(
+                {
+                    "nome": _limpo(item.get("titulo")),
+                    "bio": _limpo(item.get("resumo")),
+                    "link": item_link,
+                    "arroba": (detectado or {}).get("arroba", arroba),
+                }
+            )
+        return {
+            "estado": "varios_candidatos",
+            "fonte": "Google (SerpApi)",
+            "candidatos": itens,
+        }
+    item = candidatos[0]
+    return {
+        "nome": _limpo(item.get("titulo")),
+        "bio": _limpo(item.get("resumo")),
+        "link": item.get("link") or link,
+        "estado": "encontrado",
+        "fonte": "Google (SerpApi)",
+    }
 
 
-def consultar(plataforma: str, arroba: str) -> dict:
-    """Perfil publico para a tela confirmar, ou os dados digitados em `manual`."""
-    plataforma = (plataforma or "").strip().lower()
-    arroba = perfis_monitorados.validar_arroba(plataforma, arroba)
-    nome = perfis_monitorados.PLATAFORMAS[plataforma]
-    link = perfis_monitorados.url_do_perfil(plataforma, arroba)
-    perfil = {
+_ESTRATEGIAS = {
+    "serpapi_instagram": _instagram,
+    "oembed": _tiktok,
+    "api_bluesky": _bluesky,
+    "coletor": _coletor,
+    "serpapi_site": _serpapi_site,
+}
+
+
+def _base(plataforma: str, arroba: str, link: str) -> dict:
+    return {
         "plataforma": plataforma,
-        "plataforma_nome": nome,
+        "plataforma_nome": plataformas_perfil.PADRAO[plataforma]["nome"],
         "arroba": arroba,
         "link": link,
         "nome": "",
@@ -299,35 +429,178 @@ def consultar(plataforma: str, arroba: str) -> dict:
         "verificado": False,
         "consulta": False,
         "fonte": "",
+        "estado": "erro",
         "aviso": "",
-        "sugestoes": [],
+        "candidatos": [],
     }
 
+
+def _registrar(
+    criadora_id: int,
+    plataforma: str,
+    arroba: str,
+    estrategia: str,
+    estado: str,
+    duracao_ms: int,
+    motivo: str = "",
+) -> None:
     try:
-        if plataforma == "instagram":
-            dados, fonte = _instagram(arroba, link)
-        elif plataforma == "tiktok":
-            dados, fonte = _tiktok(arroba, link)
-        elif plataforma == "bluesky":
-            dados, fonte = _bluesky(arroba, link)
-        elif plataforma in _OPEN_GRAPH:
-            dados, fonte = _open_graph(nome, arroba, link)
-        else:
-            perfil["aviso"] = (
-                f"{nome} não oferece consulta pública automática. "
-                "Confira o @ e o link antes de confirmar."
-            )
+        db.registrar_resolucao_perfil(
+            criadora_id,
+            plataforma,
+            arroba,
+            estrategia,
+            estado,
+            duracao_ms=duracao_ms,
+            motivo=motivo,
+        )
+    except Exception:
+        logger.warning("Não foi possível registrar a consulta do perfil", exc_info=True)
+
+
+def consultar(
+    plataforma: str,
+    arroba: str = "",
+    *,
+    url: str = "",
+    criadora_id: int = 0,
+    forcar: bool = False,
+) -> dict:
+    """Perfil público para a criadora confirmar, com o estado da consulta."""
+    if (url or "").strip():
+        detectado = plataformas_perfil.detectar(url)
+        if not detectado:
+            raise ValueError("Informe o seu @ ou o link do seu perfil.")
+        plataforma, arroba = detectado["plataforma"], detectado["arroba"]
+
+    plataforma = (plataforma or "").strip().lower()
+    if plataforma not in plataformas_perfil.PADRAO:
+        raise ValueError("Plataforma desconhecida.")
+    arroba = plataformas_perfil.validar_arroba(plataforma, arroba)
+
+    nome_plataforma = plataformas_perfil.PADRAO[plataforma]["nome"]
+    link = plataformas_perfil.url_do_perfil(plataforma, arroba)
+    perfil = _base(plataforma, arroba, link)
+    perfil["plataforma_nome"] = nome_plataforma
+
+    if not forcar:
+        em_cache = _cache_obter(plataforma, arroba)
+        if em_cache:
+            perfil.update(em_cache)
+            perfil["estado"] = "encontrado"
+            perfil["consulta"] = True
+            perfil["foto"] = foto_do_perfil(plataforma, arroba)
             return perfil
-    except ConsultaIndisponivel as erro:
-        perfil["aviso"] = f"{erro} Confira o @ e o link antes de confirmar."
+
+    if criadora_id:
+        limite = _tentativas_por_dia()
+        try:
+            tentativas = db.contar_resolucoes_perfil_dia(criadora_id)
+        except Exception:
+            tentativas = 0
+        if tentativas >= limite:
+            _registrar(
+                criadora_id, plataforma, arroba, "limite", "erro", 0, "limite diário"
+            )
+            raise LimiteDeTentativas(TEXTOS["limite"])
+
+    estrategias = plataformas_perfil.estrategias(plataforma)
+    if not estrategias:
+        perfil["estado"] = "erro"
+        perfil["aviso"] = TEXTOS["manual"].format(plataforma=nome_plataforma)
         return perfil
 
-    for chave, valor in dados.items():
-        if valor not in ("", None, False):
-            perfil[chave] = valor
-    perfil["consulta"] = True
-    perfil["fonte"] = fonte
-    if not perfil["link"]:
-        perfil["link"] = link
-    perfil["sugestoes"] = _sugestoes_da_bio(perfil.get("bio") or "", plataforma, arroba)
+    bloqueado = False
+    motivos = []
+    for estrategia in estrategias:
+        funcao = _ESTRATEGIAS.get(estrategia)
+        if not funcao:
+            continue
+        inicio = time.perf_counter()
+        try:
+            dados = funcao(plataforma, arroba, link)
+        except PerfilNaoEncontrado as erro:
+            duracao = int((time.perf_counter() - inicio) * 1000)
+            motivos.append(f"{estrategia}: {erro}")
+            _registrar(
+                criadora_id, plataforma, arroba, estrategia, "nao_encontrado",
+                duracao, str(erro),
+            )
+            continue
+        except Bloqueado as erro:
+            duracao = int((time.perf_counter() - inicio) * 1000)
+            bloqueado = True
+            motivos.append(f"{estrategia}: {erro}")
+            _registrar(
+                criadora_id, plataforma, arroba, estrategia, "bloqueado",
+                duracao, str(erro),
+            )
+            continue
+        except ConsultaIndisponivel as erro:
+            duracao = int((time.perf_counter() - inicio) * 1000)
+            motivos.append(f"{estrategia}: {erro}")
+            _registrar(
+                criadora_id, plataforma, arroba, estrategia, "erro", duracao, str(erro)
+            )
+            continue
+        except Exception as erro:  # nunca derruba o cadastro
+            duracao = int((time.perf_counter() - inicio) * 1000)
+            motivos.append(f"{estrategia}: falha inesperada")
+            logger.exception("Falha inesperada ao consultar %s @%s", plataforma, arroba)
+            _registrar(
+                criadora_id, plataforma, arroba, estrategia, "erro", duracao, str(erro)
+            )
+            continue
+
+        duracao = int((time.perf_counter() - inicio) * 1000)
+        estado = dados.get("estado") or "encontrado"
+        _registrar(criadora_id, plataforma, arroba, estrategia, estado, duracao)
+        if estado == "varios_candidatos":
+            perfil["estado"] = "varios_candidatos"
+            perfil["consulta"] = False
+            perfil["fonte"] = str(dados.get("fonte") or "")
+            perfil["candidatos"] = dados.get("candidatos") or []
+            perfil["aviso"] = TEXTOS["varios"]
+            return perfil
+
+        for chave, valor in dados.items():
+            if chave in {"estado", "fonte", "foto_remota"}:
+                continue
+            if valor not in ("", None, False, []):
+                perfil[chave] = valor
+        perfil["estado"] = "encontrado"
+        perfil["consulta"] = True
+        perfil["fonte"] = str(dados.get("fonte") or "")
+        perfil["fonte"] = perfil["fonte"] or estrategia
+        perfil["link"] = perfil["link"] or link
+        _cache_salvar(
+            plataforma,
+            arroba,
+            {
+                "nome": perfil["nome"],
+                "bio": perfil["bio"],
+                "seguidores": perfil["seguidores"],
+                "seguindo": perfil["seguindo"],
+                "verificado": perfil["verificado"],
+                "link": perfil["link"],
+                "fonte": perfil["fonte"],
+                "foto_remota": str(dados.get("foto_remota") or ""),
+            },
+        )
+        perfil["foto"] = foto_do_perfil(plataforma, arroba)
+        return perfil
+
+    if bloqueado:
+        perfil["estado"] = "bloqueado"
+        perfil["aviso"] = TEXTOS["bloqueado"].format(plataforma=nome_plataforma)
+    else:
+        perfil["estado"] = "nao_encontrado"
+        perfil["aviso"] = TEXTOS["nao_encontrado"].format(plataforma=nome_plataforma)
+    if motivos:
+        logger.info(
+            "Consulta de perfil sem prévia (%s @%s): %s",
+            plataforma,
+            arroba,
+            "; ".join(motivos)[:400],
+        )
     return perfil

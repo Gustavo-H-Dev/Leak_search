@@ -7,6 +7,8 @@
 
   var modal = null;
   var pendente = null;
+  var candidatoEscolhido = null;
+  var linhaAtual = null;
 
   function el(seletor) {
     return modal ? modal.querySelector(seletor) : null;
@@ -56,18 +58,33 @@
     return !!chave(linha) && linha.getAttribute("data-confirmado") === chave(linha);
   }
 
-  function marcar(linha, confirmado) {
+  function marcar(linha, confirmado, como) {
     if (confirmado) {
+      var c = campos(linha);
+      var partes = chave(linha).split(":");
       linha.setAttribute("data-confirmado", chave(linha));
       status(linha, "Conta confirmada.", "sucesso");
+      var oculto = linha.querySelector("input[data-confirmacao]");
+      if (!oculto) {
+        oculto = document.createElement("input");
+        oculto.type = "hidden";
+        oculto.name = "confirmacao";
+        oculto.setAttribute("data-confirmacao", "1");
+        linha.appendChild(oculto);
+      }
+      oculto.value = partes[0] + ":" + partes[1] + ":" + (como || "com_previa");
+      if (c.plataforma) c.plataforma.value = partes[0];
+      if (c.arroba) c.arroba.value = partes[1];
     } else {
       linha.removeAttribute("data-confirmado");
       status(linha, "", "");
+      var anterior = linha.querySelector("input[data-confirmacao]");
+      if (anterior) anterior.remove();
     }
   }
 
-  function renderSugestoes(lista) {
-    var caixa = el("[data-confirmar-sugestoes]");
+  function renderCandidatos(lista) {
+    var caixa = el("[data-confirmar-candidatos]");
     if (!caixa) return;
     caixa.innerHTML = "";
     if (!lista || !lista.length) {
@@ -77,53 +94,27 @@
     caixa.hidden = false;
     var titulo = document.createElement("p");
     titulo.className = "ds-rotulo m-0";
-    titulo.textContent = "Também encontramos estas contas na bio. Monitorar?";
+    titulo.textContent = "Qual destas contas é a sua?";
     caixa.appendChild(titulo);
-    lista.forEach(function (item) {
+    lista.forEach(function (item, indice) {
       var rotulo = document.createElement("label");
-      rotulo.className = "flex items-center gap-2 text-sm";
-      var caixaMarcar = document.createElement("input");
-      caixaMarcar.type = "checkbox";
-      caixaMarcar.value = item.plataforma + ":" + item.arroba;
-      caixaMarcar.setAttribute("data-sugestao", "1");
-      rotulo.appendChild(caixaMarcar);
+      rotulo.className = "flex items-start gap-2 text-sm";
+      var radio = document.createElement("input");
+      radio.type = "radio";
+      radio.name = "candidato-perfil";
+      radio.value = JSON.stringify(item);
+      radio.checked = indice === 0;
+      rotulo.appendChild(radio);
       var nome = document.createElement("span");
-      nome.textContent = item.plataforma_nome + " · @" + item.arroba;
+      nome.textContent = (item.nome || "@" + item.arroba) + " · @" + item.arroba;
       rotulo.appendChild(nome);
       caixa.appendChild(rotulo);
     });
   }
 
-  function adicionarSugestoes(linha) {
-    var caixa = el("[data-confirmar-sugestoes]");
-    var form = linha ? linha.closest("form") : null;
-    if (!caixa || !form) return;
-    Array.prototype.forEach.call(
-      caixa.querySelectorAll("input[type=checkbox]:checked"),
-      function (marcado) {
-        var chave = marcado.value;
-        if (
-          form.querySelector(
-            "input[data-sugestao-adicionada='" + chave + "']"
-          )
-        )
-          return;
-        var partes = chave.split(":");
-        ["plataforma", "arroba"].forEach(function (nome, indice) {
-          var campo = document.createElement("input");
-          campo.type = "hidden";
-          campo.name = nome;
-          campo.value = partes[indice];
-          campo.setAttribute("data-sugestao-adicionada", chave);
-          form.appendChild(campo);
-        });
-      }
-    );
-    caixa.hidden = true;
-  }
-
   function preencher(dados) {
-    renderSugestoes(dados.sugestoes);
+    candidatoEscolhido = null;
+    renderCandidatos(dados.candidatos);
     texto("[data-confirmar-plataforma]", dados.plataforma_nome);
     texto("[data-confirmar-nome]", dados.nome);
     texto("[data-confirmar-arroba]", "@" + dados.arroba);
@@ -174,8 +165,14 @@
     var form = linha.closest("form");
     var token = form && form.querySelector("input[name='csrf_token']");
     var corpo = new FormData();
-    corpo.append("plataforma", c.plataforma.value);
-    corpo.append("arroba", c.arroba.value);
+    var digitado = (c.arroba.value || "").trim();
+    // Link colado: o servidor descobre a plataforma e o @.
+    if (digitado.indexOf("://") !== -1 || digitado.indexOf("/") !== -1) {
+      corpo.append("url", digitado);
+    } else {
+      corpo.append("plataforma", c.plataforma.value);
+      corpo.append("arroba", digitado);
+    }
     corpo.append("csrf_token", token ? token.value : "");
     status(linha, "Consultando o perfil…", "");
 
@@ -212,10 +209,17 @@
         return false;
       }
       status(linha, "", "");
-      return abrir(resultado.json.perfil, gatilho).then(function (confirmado) {
+      var perfil = resultado.json.perfil || {};
+      var c = campos(linha);
+      if (perfil.arroba && c.arroba) c.arroba.value = perfil.arroba;
+      if (perfil.plataforma && c.plataforma) c.plataforma.value = perfil.plataforma;
+      linhaAtual = linha;
+      return abrir(perfil, gatilho).then(function (confirmado) {
         if (confirmado) {
-          adicionarSugestoes(linha);
-          marcar(linha, true);
+          if (candidatoEscolhido) {
+            c.arroba.value = candidatoEscolhido.arroba;
+          }
+          marcar(linha, true, perfil.consulta ? "com_previa" : "sem_previa");
         } else {
           marcar(linha, false);
           var alvo = campos(linha).arroba;
@@ -270,7 +274,31 @@
     if (!modal) return;
     if (evento.target.closest("[data-confirmar-sim]")) {
       evento.preventDefault();
+      var marcado = modal.querySelector("input[name='candidato-perfil']:checked");
+      candidatoEscolhido = null;
+      if (marcado) {
+        try {
+          candidatoEscolhido = JSON.parse(marcado.value);
+        } catch (erro) {
+          candidatoEscolhido = null;
+        }
+      }
       responder(true);
+      return;
+    }
+    if (evento.target.closest("[data-confirmar-nao-encontrei]")) {
+      evento.preventDefault();
+      var linha = linhaAtual;
+      responder(false);
+      if (linha) {
+        status(
+          linha,
+          "Confira o @ ou cole o link do perfil para acertar o endereço.",
+          "erro"
+        );
+        var campo = campos(linha).arroba;
+        if (campo) campo.focus();
+      }
       return;
     }
     if (evento.target.closest("[data-confirmar-nao]")) {
@@ -281,6 +309,8 @@
 
   function esquecer(linha) {
     linha.removeAttribute("data-confirmado");
+    var oculto = linha.querySelector("input[data-confirmacao]");
+    if (oculto) oculto.remove();
     status(linha, "", "");
   }
 

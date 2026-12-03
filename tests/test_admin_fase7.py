@@ -79,6 +79,7 @@ def test_telas_admin_nao_abrem_para_cliente_nem_visitante(ambiente, monkeypatch)
         "/admin/planos",
         "/admin/modelos",
         "/admin/auditoria",
+        "/admin/perfis",
         "/limites",
         "/dominios",
         "/contatos-abuso",
@@ -385,3 +386,41 @@ def test_cabecalhos_de_seguranca_e_sessao():
     cookie = resposta.headers.get("set-cookie", "").lower()
     assert "httponly" in cookie
     assert "samesite=lax" in cookie
+
+
+def test_admin_perfis_edita_as_estrategias_da_plataforma(ambiente, monkeypatch):
+    monkeypatch.delenv("SERPAPI_API_KEY", raising=False)
+    from app.core import plataformas_perfil
+
+    admin = TestClient(app)
+    _entrar(admin, "admin_fase7")
+    pagina = admin.get("/admin/perfis")
+    assert pagina.status_code == 200
+    assert "Registro de plataformas" in pagina.text
+
+    token = _csrf(pagina.text)
+    resposta = admin.post(
+        "/admin/perfis/plataformas/x",
+        data={
+            "csrf_token": token,
+            "estrategias_ordem": "serpapi_site, coletor",
+            "ativo": "1",
+            "modelo": "https://x.com/{}",
+        },
+        follow_redirects=False,
+    )
+    assert resposta.status_code == 303
+    assert plataformas_perfil.estrategias("x") == ["serpapi_site", "coletor"]
+
+
+def test_admin_perfis_mostra_o_registro_sem_conteudo_do_perfil(ambiente):
+    db.registrar_resolucao_perfil(
+        ambiente["cliente"], "tiktok", "marianax", "oembed", "encontrado", 15
+    )
+    admin = TestClient(app)
+    _entrar(admin, "admin_fase7")
+    pagina = admin.get("/admin/perfis")
+
+    assert "oEmbed público da plataforma" in pagina.text
+    assert "encontrado" in pagina.text
+    assert "15 ms" in pagina.text

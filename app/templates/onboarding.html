@@ -89,11 +89,13 @@
           </select>
         </div>
         <div class="ds-campo">
-          <label class="ds-rotulo" for="onboarding-arroba">Seu @ <span aria-hidden="true">*</span></label>
-          <input class="ds-input" id="onboarding-arroba" name="arroba" maxlength="31"
-                 placeholder="@seuuser" autocomplete="off" required>
+          <label class="ds-rotulo" for="onboarding-arroba">Seu @ ou o link do perfil <span aria-hidden="true">*</span></label>
+          <input class="ds-input" id="onboarding-arroba" name="arroba" maxlength="300"
+                 placeholder="@seuuser ou https://…" autocomplete="off" required>
         </div>
-        <p class="ds-dica sm:col-span-2" data-perfil-status role="status" aria-live="polite"></p>
+        <p class="ds-dica sm:col-span-2" data-perfil-status role="status" aria-live="polite">
+          Dá para colar o link do perfil: a gente descobre a plataforma e o @.
+        </p>
       </div>
 
       <details class="mt-2">
@@ -158,8 +160,8 @@
           </select>
         </div>
         <div class="ds-campo">
-          <label class="ds-rotulo">Arroba</label>
-          <input class="ds-input" name="arroba" maxlength="31" placeholder="@seuuser" autocomplete="off">
+          <label class="ds-rotulo">Arroba ou link</label>
+          <input class="ds-input" name="arroba" maxlength="300" placeholder="@seuuser ou https://…" autocomplete="off">
         </div>
         <button type="button" class="ds-btn ds-btn--fantasma ds-btn--pequeno" data-remover-linha>Remover</button>
         <p class="ds-dica sm:col-span-3" data-perfil-status role="status" aria-live="polite"></p>
@@ -180,9 +182,10 @@
           <p class="ds-perfil-confirmacao__bio" data-confirmar-bio hidden></p>
         </div>
         <p class="ds-alerta mt-3" data-confirmar-aviso hidden></p>
-        <div class="mt-3 grid gap-1" data-confirmar-sugestoes hidden></div>
+        <div class="mt-3 grid gap-1" data-confirmar-candidatos hidden></div>
         <p class="ds-card__texto">Confira a foto, o @ e o link antes de salvar.</p>
         <div class="ds-modal__acoes">
+          <button type="button" class="ds-btn ds-btn--fantasma ds-btn--pequeno" data-confirmar-nao-encontrei>Não encontrei</button>
           <button type="button" class="ds-btn ds-btn--secundario" data-confirmar-nao>Não, corrigir</button>
           <button type="button" class="ds-btn ds-btn--primario" data-confirmar-sim>Sim, é minha conta</button>
         </div>
