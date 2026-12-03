@@ -195,8 +195,16 @@ def _cache_salvar(plataforma: str, arroba: str, perfil: dict) -> None:
         logger.warning("Não foi possível guardar o perfil em cache", exc_info=True)
 
 
-def foto_do_perfil(plataforma: str, arroba: str) -> str:
-    """Endereço do próprio site que serve o avatar pelo coletor."""
+def foto_do_perfil(plataforma: str, arroba: str, remota: str = "") -> str:
+    """Endereço do próprio site que serve o avatar pelo coletor.
+
+    Vazio quando não há avatar conhecido ou o coletor está desligado: melhor
+    não mostrar foto nenhuma do que uma imagem quebrada no modal.
+    """
+    if not coletor.ativo():
+        return ""
+    if not (remota or foto_remota(plataforma, arroba)):
+        return ""
     return f"/perfil-foto/{plataforma}/{arroba}"
 
 
@@ -587,7 +595,9 @@ def consultar(
                 "foto_remota": str(dados.get("foto_remota") or ""),
             },
         )
-        perfil["foto"] = foto_do_perfil(plataforma, arroba)
+        perfil["foto"] = foto_do_perfil(
+            plataforma, arroba, remota=str(dados.get("foto_remota") or "")
+        )
         return perfil
 
     if bloqueado:

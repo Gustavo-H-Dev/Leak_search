@@ -134,11 +134,11 @@
     var foto = el("[data-confirmar-foto]");
     if (foto) {
       if (dados.foto) {
-        foto.src = dados.foto;
         foto.hidden = false;
+        foto.src = dados.foto;
       } else {
-        foto.removeAttribute("src");
         foto.hidden = true;
+        foto.removeAttribute("src");
       }
     }
   }
@@ -329,6 +329,16 @@
   document.addEventListener("DOMContentLoaded", function () {
     modal = document.getElementById("modal-confirmar-perfil");
     if (!modal) return;
+    // Avatar que o site não conseguiu servir some, em vez de virar imagem
+    // quebrada: a foto é pública e vem sempre do coletor, nunca do site de
+    // origem.
+    var foto = el("[data-confirmar-foto]");
+    if (foto) {
+      foto.addEventListener("error", function () {
+        foto.hidden = true;
+        foto.removeAttribute("src");
+      });
+    }
     // Fechar pelo Esc ou pelo fundo tambem conta como "não".
     modal.addEventListener("ds:modal-fechado", function () {
       if (!pendente) return;

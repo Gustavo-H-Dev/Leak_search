@@ -83,7 +83,8 @@ def test_plataforma_sem_previa_devolve_estado_nao_encontrado(banco, sem_chaves):
     assert "estratégia" not in perfil["aviso"].lower()
 
 
-def test_tiktok_usa_o_oembed_publico(banco):
+def test_tiktok_usa_o_oembed_publico(banco, monkeypatch):
+    monkeypatch.setattr(coletor, "ativo", lambda: True)
     corpo = {
         "author_name": "Mari Nax",
         "author_url": "https://www.tiktok.com/@marianax",
@@ -102,6 +103,22 @@ def test_tiktok_usa_o_oembed_publico(banco):
     # A foto nunca vem direto do site de terceiros: o site serve pelo coletor.
     assert perfil["foto"] == "/perfil-foto/tiktok/marianax"
     assert perfil["link"] == "https://www.tiktok.com/@marianax"
+
+
+def test_sem_coletor_nao_pede_avatar_quebrado(banco, sem_chaves):
+    corpo = {
+        "author_name": "Mari Nax",
+        "author_url": "https://www.tiktok.com/@marianax",
+        "thumbnail_url": "https://p16-sign.tiktokcdn.com/foto.jpeg",
+    }
+    with patch.object(
+        perfil_publico, "_requisitar", return_value=_resposta(corpo_json=corpo)
+    ):
+        perfil = perfil_publico.consultar("tiktok", "marianax")
+
+    # Sem coletor o site não consegue buscar o avatar: nada de foto quebrada.
+    assert perfil["consulta"] is True
+    assert perfil["foto"] == ""
 
 
 def test_tiktok_sem_perfil_segue_a_cadeia_sem_quebrar(banco, sem_chaves):
@@ -180,7 +197,8 @@ def test_varios_candidatos_pede_escolha(banco, sem_chaves):
     assert "mais de uma conta" in perfil["aviso"]
 
 
-def test_cache_evita_consultar_de_novo(banco):
+def test_cache_evita_consultar_de_novo(banco, monkeypatch):
+    monkeypatch.setattr(coletor, "ativo", lambda: True)
     corpo = {
         "author_name": "Mari Nax",
         "author_url": "https://www.tiktok.com/@marianax",
@@ -264,6 +282,8 @@ def test_modal_usa_textcontent_para_dados_de_terceiros():
 
     fonte = Path("app/static/js/perfis_confirmacao.js").read_text(encoding="utf-8")
     assert "textContent" in fonte
+    # Avatar que falha ao carregar some, em vez de deixar a imagem quebrada.
+    assert 'foto.addEventListener("error"' in fonte
     # Nome, bio ou link de terceiros nunca entram como HTML.
     assert "innerHTML = dados" not in fonte
     assert "innerHTML = perfil" not in fonte
