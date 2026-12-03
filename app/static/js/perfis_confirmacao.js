@@ -555,8 +555,13 @@
       botao.textContent = "Usar esta conta";
       botao.setAttribute("data-usar-descoberto", "1");
       botao.setAttribute("data-plataforma", item.plataforma);
+      botao.setAttribute("data-plataforma-nome", item.plataforma_nome || "");
       botao.setAttribute("data-arroba", item.arroba);
       botao.setAttribute("data-nome", item.nome || "");
+      // A foto e o link ja vieram na busca; o modal mostra os dois sem
+      // consultar o perfil de novo.
+      botao.setAttribute("data-foto", item.foto || "");
+      botao.setAttribute("data-link", item.link || "");
       bloco.appendChild(botao);
       caixa.appendChild(bloco);
     });
@@ -569,22 +574,39 @@
     var linha = form.querySelector("[data-perfil-linha]");
     if (!linha) return;
     var c = campos(linha);
-    if (c.plataforma) c.plataforma.value = botao.getAttribute("data-plataforma");
-    if (c.arroba) c.arroba.value = botao.getAttribute("data-arroba");
+    var plataforma = botao.getAttribute("data-plataforma") || "";
+    var arroba = botao.getAttribute("data-arroba") || "";
+    if (c.plataforma) c.plataforma.value = plataforma;
+    if (c.arroba) c.arroba.value = arroba;
     marcar(linha, false);
-    status(
-      linha,
-      "Conta encontrada. Confira os dados e salve.",
-      "sucesso"
-    );
-    var caixa = form.querySelector("[data-descobrir-resultados]");
-    if (caixa) {
-      caixa.innerHTML = "";
-      caixa.hidden = true;
-    }
-    var aviso = form.querySelector("[data-descobrir-status]");
-    if (aviso) aviso.textContent = "";
-    if (c.arroba) c.arroba.focus();
+    linhaAtual = linha;
+
+    // A conta veio da busca: o modal so mostra a foto, o @ e o link para ela
+    // confirmar. A lista de encontradas continua na tela, e confirmar aqui ja
+    // basta para salvar — o envio nao repete a consulta do perfil.
+    abrir(
+      {
+        plataforma: plataforma,
+        plataforma_nome: botao.getAttribute("data-plataforma-nome") || "",
+        arroba: arroba,
+        nome: botao.getAttribute("data-nome") || "",
+        link: botao.getAttribute("data-link") || "",
+        foto: botao.getAttribute("data-foto") || "",
+        estado: "encontrado",
+        consulta: true,
+      },
+      botao
+    ).then(function (confirmado) {
+      if (!confirmado) return;
+      marcar(linha, true, "com_previa");
+      var caixa = form.querySelector("[data-descobrir-resultados]");
+      var aviso = form.querySelector("[data-descobrir-status]");
+      if (caixa) caixa.hidden = !caixa.children.length;
+      if (aviso) {
+        aviso.textContent =
+          "Conta confirmada. A lista continua aqui: escolha outra ou troque o @ para procurar de novo.";
+      }
+    });
   }
 
   function esquecer(linha) {
