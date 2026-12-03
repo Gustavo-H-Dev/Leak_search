@@ -197,6 +197,42 @@ def test_varios_candidatos_pede_escolha(banco, sem_chaves):
     assert "mais de uma conta" in perfil["aviso"]
 
 
+def test_posts_da_conta_nao_viram_candidatos(banco, sem_chaves):
+    """A busca do X traz posts da própria conta; só a página do perfil serve."""
+    resposta = {
+        "organic_results": [
+            {
+                "title": "Morph1ne ࣪𖤐 (@morph1neee_) / X",
+                "link": "https://x.com/morph1neee_",
+                "snippet": "perfil",
+            },
+            {
+                "title": "Morph1ne ࣪𖤐 (@morph1neee_) / X",
+                "link": "https://x.com/morph1neee_/",
+                "snippet": "mesmo perfil, com barra no fim",
+            },
+            {
+                "title": 'Morph1ne ࣪𖤐 on X: "RT @morph1neee_: Da tapa ou …"',
+                "link": "https://x.com/morph1neee_/status/1800000000000000001",
+                "snippet": "post",
+            },
+            {
+                "title": 'Morph1ne ࣪𖤐 on X: "Wataa"',
+                "link": "https://x.com/morph1neee_/status/1800000000000000002",
+                "snippet": "post",
+            },
+        ]
+    }
+    with patch.object(serpapi, "pesquisar", return_value=resposta):
+        perfil = perfil_publico.consultar("x", "morph1neee_")
+
+    assert perfil["estado"] == "encontrado"
+    assert perfil["consulta"] is True
+    assert perfil["link"] == "https://x.com/morph1neee_"
+    assert perfil["nome"] == "Morph1ne ࣪𖤐 (@morph1neee_) / X"
+    assert perfil["candidatos"] == []
+
+
 def test_cache_evita_consultar_de_novo(banco, monkeypatch):
     monkeypatch.setattr(coletor, "ativo", lambda: True)
     corpo = {

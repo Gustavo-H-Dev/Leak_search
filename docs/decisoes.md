@@ -1500,3 +1500,16 @@ nome só é pedido quando ainda não existe um.
 O envio continua no mesmo endpoint e o servidor ainda aceita várias linhas, para
 não quebrar a página de configurações e as rotas antigas; a diferença é que o
 passo 1 manda uma conta e a criadora vê a lista crescer linha a linha.
+
+### D122 — A confirmação do perfil só aceita link de perfil
+
+A consulta de reserva pelo Google (`serpapi_site`) aceitava qualquer link do
+domínio que tivesse o @ em algum trecho do caminho. No X, a busca devolve muito
+mais posts do que a própria página (`x.com/fulana/status/123`), então cada post
+virava um "candidato" e o modal "Essa é a sua conta?" listava posts com título
+de tweet em vez da conta.
+
+Agora o link só entra se o caminho tiver exatamente o formato do modelo da
+plataforma (`x.com/<@>`, `privacy.com.br/checkout/<@>`), o que deixa de fora
+post, mídia e busca. Resultados que apontam para o mesmo @ contam uma vez só,
+para a barra no fim ou o domínio alternativo não duplicarem o candidato.

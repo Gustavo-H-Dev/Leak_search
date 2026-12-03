@@ -361,6 +361,32 @@ def _coletor(plataforma: str, arroba: str, link: str) -> dict:
     raise ConsultaIndisponivel(motivo or estado or "falha na leitura")
 
 
+def _arroba_da_pagina(plataforma: str, link: str) -> str:
+    """@ do link só quando ele é a página do perfil.
+
+    Post, mídia e busca têm caminho mais fundo que o modelo do perfil
+    (`x.com/fulana/status/123`) e não mostram a conta, só o conteúdo dela.
+    """
+    modelo = str(plataformas_perfil.obter(plataforma).get("modelo") or "")
+    caminho_modelo = [
+        trecho
+        for trecho in urlsplit(modelo.replace("{}", "arroba")).path.split("/")
+        if trecho
+    ]
+    prefixo = [trecho.lower() for trecho in caminho_modelo[:-1]]
+    caminho = [
+        trecho for trecho in unquote(urlsplit(link or "").path).split("/") if trecho
+    ]
+    if len(caminho) != len(prefixo) + 1:
+        return ""
+    if [trecho.lower() for trecho in caminho[: len(prefixo)]] != prefixo:
+        return ""
+    try:
+        return plataformas_perfil.validar_arroba(plataforma, caminho[-1])
+    except ValueError:
+        return ""
+
+
 def _serpapi_site(plataforma: str, arroba: str, link: str) -> dict:
     """Busca o perfil no Google e usa título, trecho, link e miniatura."""
     dados_plataforma = plataformas_perfil.obter(plataforma)
@@ -375,13 +401,17 @@ def _serpapi_site(plataforma: str, arroba: str, link: str) -> dict:
         raise ConsultaIndisponivel(str(erro)) from erro
 
     candidatos = []
+    vistos = set()
     for item in serpapi.normalizar_resultados(resposta, "google"):
         partes = urlsplit(item.get("link") or "")
         if not partes.netloc.endswith(dominio):
             continue
-        caminho = unquote(partes.path).lower()
-        if arroba.lower() not in caminho.replace("@", ""):
+        # Só a página do perfil conta: os posts da conta aparecem muito na
+        # busca e viravam "mais de uma conta parecida" na confirmação.
+        dono = _arroba_da_pagina(plataforma, item.get("link") or "")
+        if not dono or arroba.lower() not in dono or dono in vistos:
             continue
+        vistos.add(dono)
         candidatos.append(item)
 
     if not candidatos:
@@ -390,13 +420,12 @@ def _serpapi_site(plataforma: str, arroba: str, link: str) -> dict:
         itens = []
         for item in candidatos[:5]:
             item_link = item.get("link") or link
-            detectado = plataformas_perfil.detectar(item_link)
             itens.append(
                 {
                     "nome": _limpo(item.get("titulo")),
                     "bio": _limpo(item.get("resumo")),
                     "link": item_link,
-                    "arroba": (detectado or {}).get("arroba", arroba),
+                    "arroba": _arroba_da_pagina(plataforma, item_link) or arroba,
                 }
             )
         return {
