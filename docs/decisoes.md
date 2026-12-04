@@ -1560,3 +1560,17 @@ então passa a vir do nome que aparece no perfil confirmado — e, sem nome
 público no perfil, do próprio @. Quem já tem nome (admin, conta antiga) fica
 com o seu. O passo 1 segue exigindo perfil e nome, mas ela não digita mais o
 nome.
+
+### D126 — A busca na web é a criadora e o botão
+
+A página de busca pedia o provedor (SerpAPI ou TinyFish), o período, os termos,
+os sites e o limite de consultas — uma configuração a mais para o admin manter
+e que a criadora não faz no cadastro. Agora a página tem um formulário só: o
+seletor de criadora e o botão "Buscar".
+
+O provedor é o que o servidor já usa no onboarding e no agendador
+(`agendamento.provedor_padrao()`), o período é "qualquer data", e termos, sites
+e limite continuam vindo dos padrões de `consultas_vazamento`. A configuração
+saiu da tela, junto com a rota que a salvava: um lugar só define o que a busca
+usa. O aceite do passo 4 do onboarding, que autoriza o monitoramento, segue
+sendo a autorização — a página não pede um segundo consentimento a cada busca.

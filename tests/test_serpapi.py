@@ -432,7 +432,6 @@ class SerpApiRotaTest(unittest.IsolatedAsyncioTestCase):
         pesquisar.assert_not_called()
         self.assertNotIn("Atualizar saldo", corpo)
         self.assertNotIn("Uso da conta SerpApi", corpo)
-        self.assertIn('value="google"', corpo)
         for endpoint in ("google_images", "google_lens", "related_content"):
             self.assertNotIn(endpoint, corpo)
         for texto in ("CAMADA DE PROVEDORES", "Privacidade e consumo de créditos",

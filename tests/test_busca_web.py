@@ -11,7 +11,7 @@ from PIL import Image
 from starlette.requests import Request
 
 from app.core import busca_web
-from app.main import app, buscar_google_na_web
+from app.main import app, buscar_google_na_web, pagina_busca_na_web
 
 
 class BuscarNaWebTest(unittest.TestCase):
@@ -126,6 +126,31 @@ class BuscarNaWebRotaTest(unittest.IsolatedAsyncioTestCase):
                 "state": {"user": {"id": 1, "username": "admin", "role": "admin"}},
             }
         )
+
+    async def test_pagina_de_busca_tem_so_o_seletor_de_criadora_e_o_botao(self):
+        """A tela não pergunta provedor, período, termos nem sites."""
+        with (
+            patch("app.main.db.listar_conteudos", return_value=[]),
+            patch("app.main.db.listar_perfis_monitorados", return_value=[]),
+            patch("app.main.db.listar_arrobas_descobertos", return_value=[]),
+            patch("app.main.db.listar_paginas_oficiais", return_value=[]),
+        ):
+            request = self.criar_request()
+            request.state.user["role"] = "admin"
+            corpo = pagina_busca_na_web(request).body.decode()
+
+        self.assertIn('action="/buscar-vazamentos"', corpo)
+        self.assertIn('name="target_user_id"', corpo)
+        self.assertIn(">Buscar</button>", corpo)
+        for antigo in (
+            "Provedor",
+            "Termos (um por linha",
+            "Sites (um domínio por linha",
+            "Período (opcional)",
+            "Autorizo o envio",
+            "busca-vazamentos/config",
+        ):
+            self.assertNotIn(antigo, corpo)
 
     async def test_bloqueia_busca_sem_consentimento(self):
         with (

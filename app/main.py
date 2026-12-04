@@ -4251,14 +4251,12 @@ def _contexto_busca_web(request: Request, target_user_id: int = 0, **valores):
         "erro": "",
         "mensagem": "",
         "api_ativa": "",
-        "provedor_selecionado": "serpapi",
         "resultados": [],
         "query": "",
         "api_key_configurada": busca_provedores.configurado("serpapi"),
         "tinyfish_configurada": busca_provedores.configurado("tinyfish"),
         "comparacao_imagem_ativa": comparacao_imagem_ativa(),
         "nota_minima": pontuacao.limiar_revisao(),
-        "busca_maxima_consultas": _limite_consultas_busca(),
         "arrobas_descobertos": db.listar_arrobas_descobertos(target_user_id),
         "pesquisa_realizada": False,
         "nomes_apis": {**SERPAPI_ENGINE_NAMES, **INSTAGRAM_ENGINE_NAMES},
@@ -4268,13 +4266,10 @@ def _contexto_busca_web(request: Request, target_user_id: int = 0, **valores):
         "conteudos": db.listar_conteudos(target_user_id),
         "resumo_busca": None,
         "conteudo_selecionado": None,
-        "provedores_imagem": provedores_busca.listar_provedores("imagem"),
-        "provedor_imagem_selecionado": "google_vision",
         "username": "",
         "keyword": "",
         "perfil": {},
         "posts": [],
-        "provedores": provedores_busca.listar_provedores("texto"),
         "target_user": alvo,
         "target_user_id": target_user_id,
         "target_users": (
@@ -4289,21 +4284,8 @@ def _contexto_busca_web(request: Request, target_user_id: int = 0, **valores):
         "sites_vazados": db.listar_sites_vazados(target_user_id),
         "paginas_oficiais": db.listar_paginas_oficiais(target_user_id),
         "perfis_monitorados": db.listar_perfis_monitorados(target_user_id),
-        "vazamento_termos": _config_vazamentos()[0],
-        "vazamento_sites": _config_vazamentos()[1],
-        "vazamento_periodos": consultas_vazamento.PERIODOS,
         "vazamento_status": _formatar_status_vazamento(
             _status_vazamento(target_user_id)
-        ),
-        "vazamento_consultas": (
-            consultas_vazamento.gerar_consultas_priorizadas(
-                _arrobas_para_busca(alvo),
-                *_config_vazamentos(),
-                _limite_consultas_busca(),
-                nome=alvo["public_name"] or "",
-            )
-            if alvo["public_name"] and alvo["public_handle"]
-            else []
         ),
         "query_perfil": (
             _termos_busca(alvo)
@@ -4577,33 +4559,6 @@ async def buscar_serpapi(
     )
 
 
-@app.post(
-    "/busca-vazamentos/config",
-    response_class=HTMLResponse,
-    dependencies=_admin_csrf(),
-)
-def salvar_config_vazamentos(
-    request: Request,
-    termos: str = Form(""),
-    sites: str = Form(""),
-    limite: int = Form(0),
-    target_user_id: int = Form(0),
-):
-    db.salvar_configuracao(
-        "vazamento_termos", "\n".join(consultas_vazamento.limpar_termos(termos))
-    )
-    db.salvar_configuracao(
-        "vazamento_sites", "\n".join(consultas_vazamento.limpar_sites(sites))
-    )
-    if limite:
-        db.salvar_configuracao(
-            "busca_maxima_consultas", str(max(1, min(int(limite), 60)))
-        )
-    return _contexto_serpapi(
-        request, target_user_id, mensagem="Termos, sites e limite salvos."
-    )
-
-
 TEMPO_MAXIMO_BUSCA_VAZAMENTO = 900
 
 
@@ -4653,41 +4608,25 @@ def _progresso_do_status(user_id, base):
 async def buscar_vazamentos(
     request: Request,
     tarefas: BackgroundTasks,
-    consentimento: str = Form(""),
     target_user_id: int = Form(0),
-    api: str = Form("google"),
-    periodo: str = Form(""),
-    provedor: str = Form("serpapi"),
 ):
-    """A busca da página web e a do onboarding usam o mesmo caminho."""
-    if provedor not in busca_provedores.PROVEDORES_TEXTO:
-        provedor = "serpapi"
+    """A única busca do site: onboarding, página web e agendador no mesmo caminho.
+
+    O provedor, o período, os termos e os sites não vêm da tela: são os mesmos
+    que o onboarding usa, escolhidos pelo servidor.
+    """
     alvo = _usuario_alvo_busca(request, target_user_id)
     target_user_id = alvo["id"]
-    contexto = {"api_ativa": api, "provedor_selecionado": provedor}
 
     def erro(mensagem):
-        return _contexto_serpapi(request, target_user_id, erro=mensagem, **contexto)
+        return _contexto_serpapi(request, target_user_id, erro=mensagem)
 
-    if consentimento != "on":
-        return erro(
-            "Confirme o envio das consultas ao "
-            f"{busca_provedores.PROVEDORES_NOMES[provedor]}."
-        )
     if not (alvo["public_name"] and alvo["public_handle"]):
         return erro("Complete o nome público e a arroba no perfil de busca.")
-    ok, mensagem = _iniciar_busca_de_vazamentos(
-        alvo, tarefas, provedor=provedor, api=api, periodo=periodo
-    )
+    ok, mensagem = _iniciar_busca_de_vazamentos(alvo, tarefas)
     if not ok:
         return erro(mensagem)
-    return _contexto_serpapi(
-        request,
-        target_user_id,
-        mensagem=mensagem,
-        api_ativa=api,
-        provedor_selecionado=provedor,
-    )
+    return _contexto_serpapi(request, target_user_id, mensagem=mensagem)
 
 
 @app.get("/busca-vazamentos/status")

@@ -403,9 +403,6 @@ class AutenticacaoTest(unittest.TestCase):
                         "api": "google", "consentimento": "on",
                     })
                     self.assertEqual(resposta.status_code, 403)
-                self.assertEqual(cliente.post("/busca-vazamentos/config", data={
-                    "csrf_token": token, "termos": "alterado", "sites": "exemplo.com",
-                }).status_code, 403)
                 with (
                     patch.dict(os.environ, {"SERPAPI_API_KEY": "teste"}),
                     patch("app.main._executar_busca_provedor") as executar,

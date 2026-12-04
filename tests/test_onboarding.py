@@ -719,13 +719,7 @@ def test_busca_na_web_e_busca_inicial_disparam_o_mesmo_trabalho(criadora):
     ):
         resposta = criadora.cliente.post(
             "/buscar-vazamentos",
-            data={
-                "csrf_token": token,
-                "consentimento": "on",
-                "api": "google",
-                "periodo": "",
-                "provedor": "serpapi",
-            },
+            data={"csrf_token": token},
             follow_redirects=False,
         )
         da_web = executar.call_args
