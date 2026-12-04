@@ -1,8 +1,18 @@
-"""Interface unica dos provedores de busca por texto."""
+"""Interface unica dos provedores de busca por texto.
 
-from dataclasses import dataclass, field
+Um provedor de cada vez é o modo antigo (Automático ou escolhido). No modo
+paralelo (card 07), a mesma consulta roda em todos os provedores configurados
+ao mesmo tempo e os resultados são unidos por URL normalizada.
+"""
+
+import logging
+import os
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass, field, replace
 
 from app.core import pontuacao, serpapi, tinyfish
+
+logger = logging.getLogger(__name__)
 
 PROVEDORES_TEXTO = {"serpapi", "tinyfish"}
 PROVEDORES_NOMES = {
@@ -19,6 +29,7 @@ class Candidato:
     trecho: str
     miniatura_url: str = ""
     provedor: str = ""
+    provedores: tuple[str, ...] = ()
     resposta_bruta: dict = field(default_factory=dict)
 
 
@@ -33,6 +44,7 @@ def _candidato(provedor, url, titulo, trecho, miniatura, bruto):
         trecho=(trecho or "")[:4000],
         miniatura_url=miniatura or "",
         provedor=provedor,
+        provedores=(provedor,),
         resposta_bruta=bruto,
     )
 
@@ -111,6 +123,83 @@ def buscar(provedor: str, query: str, **opcoes) -> list[Candidato]:
             query, engine=opcoes.get("engine", "google"), parametros=opcoes.get("parametros")
         )
     raise ValueError(f"Provedor de busca desconhecido: {provedor}")
+
+
+def _timeout_consulta() -> float:
+    try:
+        return max(5.0, float(os.getenv("BUSCA_PROVEDOR_TIMEOUT", "25")))
+    except (TypeError, ValueError):
+        return 25.0
+
+
+def _limite_paralelo() -> int:
+    try:
+        return max(1, int(os.getenv("BUSCA_PROVEDOR_CONCORRENCIA", "4")))
+    except (TypeError, ValueError):
+        return 4
+
+
+def buscar_paralelo(
+    query: str,
+    provedores,
+    *,
+    engine: str = "google",
+    parametros: dict | None = None,
+) -> tuple[list[Candidato], list[str]]:
+    """Roda a mesma consulta em vários provedores e junta o resultado.
+
+    Devolve (candidatos, erros). A falha de um provedor não interrompe os
+    outros: o erro fica registrado e a busca segue com o que veio.
+    """
+    nomes = [nome for nome in dict.fromkeys(provedores or ()) if nome]
+    if not nomes:
+        return [], []
+    if len(nomes) == 1:
+        try:
+            return buscar(
+                nomes[0], query, engine=engine, parametros=parametros
+            ), []
+        except (serpapi.ErroSerpApi, tinyfish.ErroTinyFish) as erro:
+            return [], [f"{nomes[0]}: {erro}"]
+        except Exception as erro:  # rede, JSON inesperado, tempo esgotado
+            logger.exception("Provedor %s falhou na consulta", nomes[0])
+            return [], [f"{nomes[0]}: {erro}"]
+
+    unicos: dict[str, Candidato] = {}
+    erros: list[str] = []
+    limite = min(_limite_paralelo(), len(nomes))
+    with ThreadPoolExecutor(max_workers=limite) as pool:
+        futuros = {
+            pool.submit(
+                buscar, nome, query, engine=engine, parametros=parametros
+            ): nome
+            for nome in nomes
+        }
+        for futuro in as_completed(futuros, timeout=_timeout_consulta() * 2):
+            nome = futuros[futuro]
+            try:
+                resultados = futuro.result()
+            except (serpapi.ErroSerpApi, tinyfish.ErroTinyFish) as erro:
+                erros.append(f"{nome}: {erro}")
+                continue
+            except Exception as erro:
+                logger.exception("Provedor %s falhou na consulta", nome)
+                erros.append(f"{nome}: {erro}")
+                continue
+            for candidato in resultados:
+                existente = unicos.get(candidato.url)
+                if existente is None:
+                    unicos[candidato.url] = candidato
+                else:
+                    unicos[candidato.url] = replace(
+                        existente,
+                        provedores=tuple(
+                            dict.fromkeys(
+                                (*existente.provedores, *candidato.provedores)
+                            )
+                        ),
+                    )
+    return list(unicos.values()), erros
 
 
 def configurado(provedor: str) -> bool:

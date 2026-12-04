@@ -65,7 +65,9 @@ def test_foco_entra_nas_consultas():
     from app.core import consultas_vazamento as cv
 
     sem_foco = cv.gerar_consultas_priorizadas(["morph1ne"], ["vazado"], [], 10)
-    assert not any(plano["modelo"] == "F" for plano in sem_foco)
+    assert not any(
+        plano["parametros"].get("origem_site") == "focos" for plano in sem_foco
+    )
     planos = cv.gerar_consultas_priorizadas(
         ["morph1ne"],
         ["vazado"],
@@ -74,9 +76,14 @@ def test_foco_entra_nas_consultas():
         focos=[{"dominio": "socialmediagirls.com", "prioridade": 9}],
     )
     posicoes = [plano["modelo"] for plano in planos]
-    assert "F" in posicoes
-    assert posicoes.index("F") < posicoes.index("M2")
-    foco = next(plano for plano in planos if plano["modelo"] == "F")
+    # O antigo bloco de foco virou a primeira origem do bloco de site.
+    assert "M4" in posicoes
+    assert posicoes.index("M4") < posicoes.index("M2")
+    foco = next(
+        plano
+        for plano in planos
+        if plano["parametros"].get("origem_site") == "focos"
+    )
     assert foco["consulta"] == "morph1ne site:socialmediagirls.com"
 
 

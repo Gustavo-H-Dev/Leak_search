@@ -78,6 +78,10 @@ PALAVRAS_SUSPEITAS = (
     "porn",
 )
 
+# Ajuste fino dos termos da criadora (card 04). Valores fixos nesta fase.
+PENALIDADE_EXCLUSAO = 15
+BONUS_CONTEXTO = 8
+
 _ROTAS_BUSCA = {
     "search",
     "busca",
@@ -320,6 +324,8 @@ def avaliar(
     origem_imagem: bool = False,
     tipo_fonte: str = "",
     uso_misto: bool = False,
+    termos_exclusao=(),
+    termos_contexto=(),
     limiar_revisao: int | None = None,
     limiar_vazamento: int | None = None,
 ) -> dict:
@@ -460,6 +466,31 @@ def avaliar(
     if encontradas:
         nota += min(30, 10 * len(encontradas))
         motivos.append("termos suspeitos: " + ", ".join(encontradas[:4]))
+
+    # Termos de exclusão e de contexto da criadora (card 04). A penalização é
+    # fixa e simples: ajustar o número aqui muda toda a pontuação.
+    exclusoes = [
+        " ".join(str(item).split()).lower()
+        for item in termos_exclusao or ()
+        if str(item).strip()
+    ]
+    achadas_exclusao = [termo for termo in exclusoes if _nome_em_texto(texto, termo)]
+    if achadas_exclusao:
+        nota -= min(PENALIDADE_EXCLUSAO * 2, PENALIDADE_EXCLUSAO * len(achadas_exclusao))
+        motivos.append(
+            "termo de exclusão no resultado: " + ", ".join(achadas_exclusao[:3])
+        )
+    contexto = [
+        " ".join(str(item).split()).lower()
+        for item in termos_contexto or ()
+        if str(item).strip()
+    ]
+    achados_contexto = [termo for termo in contexto if _nome_em_texto(texto, termo)]
+    if achados_contexto:
+        nota += min(BONUS_CONTEXTO * 2, BONUS_CONTEXTO * len(achados_contexto))
+        motivos.append(
+            "termo de contexto no resultado: " + ", ".join(achados_contexto[:3])
+        )
 
     nota = max(0, min(100, nota))
     # O parâmetro tem o mesmo nome da função de ambiente: quando ele vem

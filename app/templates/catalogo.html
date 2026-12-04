@@ -12,6 +12,11 @@
     <article class="user-row">
       <strong>{{ usuario.public_name or usuario.username }}</strong>
       <span>{% if usuario.public_handle %}@{{ usuario.public_handle }}{% else %}—{% endif %}</span>
+      <span class="ds-dica">
+        Perfil: {{ perfis_nome.get(usuario.perfil_nome or "nao_definido", "Não definido") }}
+        · Estratégia: {{ usuario.estrategia_nome or "—" }}
+        · {% if usuario.varredura_inicial_em %}Varredura inicial feita{% if usuario.varredura_inicial_execucao_id %} (execução {{ usuario.varredura_inicial_execucao_id }}){% endif %}{% else %}Varredura inicial pendente{% endif %}
+      </span>
       <a class="button button-secondary" href="/usuarios/{{ usuario.id }}/editar">Editar</a>
       <form method="post" action="/usuarios/{{ usuario.id }}/excluir" onsubmit="return confirm('Excluir esta conta e todos os seus dados e fotos? Esta ação não pode ser desfeita.');">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

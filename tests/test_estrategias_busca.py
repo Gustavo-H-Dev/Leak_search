@@ -71,15 +71,26 @@ def ambiente(tmp_path):
 
 def test_estrategia_padrao_reproduz_a_busca_de_hoje(ambiente):
     estrategias = db.listar_estrategias_busca()
-    assert len(estrategias) == 1
-    padrao = estrategias[0]
-    assert padrao["padrao"] == 1
+    padrao = next(item for item in estrategias if item["padrao"])
     assert padrao["nome"] == eb.PADRAO_NOME
     config = padrao["config"]
     assert config["modelos"] == ["M1", "M2"]
     assert config["maximo_consultas"] == 18
     assert config["termos"] == list(eb.consultas_vazamento.TERMOS_PADRAO)
     assert config["sites"] == list(eb.consultas_vazamento.SITES_PADRAO)
+
+    # As receitas prontas vêm junto (card 06), sem mexer na padrão.
+    nomes = {item["nome"] for item in estrategias}
+    for receita in (
+        "Equilibrada",
+        "Econômica",
+        "Ampla (investigação)",
+        "Cirúrgica por site",
+        "Só identidade",
+        "Nome comum",
+        "Homônimo famoso",
+    ):
+        assert receita in nomes
 
     arrobas = ["Morph1ne2.0", "Morph1neee_"]
     antigo = eb.consultas_vazamento.gerar_consultas_priorizadas(
@@ -91,9 +102,12 @@ def test_estrategia_padrao_reproduz_a_busca_de_hoje(ambiente):
         focos=db.dominios_foco(),
     )
     novo = eb.gerar_planos(config, arrobas, "Mari")
-    assert [(p["modelo"], p["consulta"]) for p in novo] == [
-        (p["modelo"], p["consulta"]) for p in antigo
-    ]
+    # Nada da busca antiga some: os hosts da lista inicial (card 03) entram
+    # depois, respeitando o teto e sem repetir consulta.
+    consultas_novas = [p["consulta"] for p in novo]
+    assert len(consultas_novas) == len(set(consultas_novas))
+    assert len(consultas_novas) <= config["maximo_consultas"]
+    assert {p["consulta"] for p in antigo} <= set(consultas_novas)
 
 
 def test_conta_nova_nasce_vinculada_a_estrategia_padrao(ambiente):
@@ -236,7 +250,10 @@ def test_previa_devolve_consultas_sem_salvar(ambiente):
     dados = resposta.json()
     assert dados["total"] == len(dados["consultas"])
     assert 0 < dados["total"] <= 6
-    assert {item["modelo"] for item in dados["consultas"]} == {"M1", "M3"}
+    modelos = {item["modelo"] for item in dados["consultas"]}
+    assert {"M1", "M3"} <= modelos
+    # O foco do operador sempre entra, mesmo com o bloco de site desligado.
+    assert modelos <= {"M1", "M3", "M4"}
     assert any("marianax" in item["consulta"] for item in dados["consultas"])
     assert len(db.listar_estrategias_busca()) == antes
 
@@ -273,6 +290,9 @@ def test_busca_iniciada_usa_a_estrategia_da_conta(ambiente, monkeypatch):
         "termos": ["segredo"],
         "modelos": ["M1"],
         "maximo_consultas": 2,
+        # Os dois modos também respeitam o teto pequeno desta estratégia.
+        "varredura_inicial": {"modelos": ["M1"], "maximo_consultas": 2},
+        "monitoramento": {"modelos": ["M1"], "maximo_consultas": 2},
     }
     nova = db.criar_estrategia_busca("Só um termo", "", config)
     db.definir_estrategia_do_usuario(ambiente.cliente, nova)

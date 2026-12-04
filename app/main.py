@@ -162,6 +162,10 @@ templates = Jinja2Templates(
 # a conversao acontece aqui, sem escrever o fuso na interface.
 templates.env.filters["quando"] = datas.formatar
 templates.env.filters["quando_dia"] = datas.formatar_data
+# Nome humano do bloco de consulta: código só existe no código e no banco.
+templates.env.filters["bloco"] = lambda codigo: estrategias_busca.MODELOS_ROTULOS.get(
+    str(codigo or ""), str(codigo or "—")
+)
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "Gustavo.souza").strip()
 ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "").strip()
 ADMIN_INITIAL_PASSWORD = os.getenv("ADMIN_INITIAL_PASSWORD", "")
@@ -2287,6 +2291,7 @@ def primeira_busca_do_onboarding(request: Request, tarefas: BackgroundTasks):
 def catalogo(request: Request, erro: str = "", mensagem: str = ""):
     contexto = {
         "usuarios": db.listar_usuarios(),
+        "perfis_nome": estrategias_busca.PERFIS_NOME,
         "erro": erro,
         "mensagem": mensagem,
     }
@@ -2374,26 +2379,38 @@ async def novo_usuario(
     return RedirectResponse("/usuarios?mensagem=" + quote(mensagem), status_code=303)
 
 
-def _contexto_usuario_editar(usuario, erro: str = "", estrategia_atual_id=None):
+def _contexto_usuario_editar(
+    usuario, erro: str = "", estrategia_atual_id=None, mensagem: str = ""
+):
     if estrategia_atual_id is None:
         estrategia_atual_id = db.obter_estrategia_do_usuario(usuario["id"])
     return {
         "usuario": usuario,
         "erro": erro,
+        "mensagem": mensagem,
         "planos": db.listar_planos(),
         "estrategias": db.listar_estrategias_busca(),
         "estrategia_atual_id": estrategia_atual_id or 0,
+        "perfis_nome": estrategias_busca.PERFIS_NOME,
+        "estrategia_dados": db.dados_estrategia_do_usuario(usuario["id"]),
+        "sugestao": db.sugestao_estrategia(usuario["id"]),
+        "escaladas": db.listar_escaladas(usuario["id"]),
+        "modo_busca": db.modo_busca_da_conta(usuario["id"]),
     }
 
 
 @app.get("/usuarios/{usuario_id}/editar", response_class=HTMLResponse,
          dependencies=[Depends(exigir_admin)])
-def editar_usuario_formulario(request: Request, usuario_id: int, erro: str = ""):
+def editar_usuario_formulario(
+    request: Request, usuario_id: int, erro: str = "", mensagem: str = ""
+):
     usuario = db.obter_usuario_por_id(usuario_id)
     if usuario is None:
         raise HTTPException(status_code=404, detail="Usuário não encontrado.")
     return templates.TemplateResponse(
-        request, "usuario_editar.html", _contexto_usuario_editar(usuario, erro)
+        request,
+        "usuario_editar.html",
+        _contexto_usuario_editar(usuario, erro, mensagem=mensagem),
     )
 
 
@@ -2411,6 +2428,9 @@ async def editar_usuario(
     senha: str = Form(""),
     confirmar_senha: str = Form(""),
     estrategia_busca_id: int = Form(0),
+    perfil_nome: str = Form("nao_definido"),
+    termos_exclusao: str = Form(""),
+    termos_contexto: str = Form(""),
 ):
     usuario = db.obter_usuario_por_id(usuario_id)
     if usuario is None:
@@ -2445,6 +2465,8 @@ async def editar_usuario(
             raise HTTPException(status_code=404, detail="Usuário não encontrado.")
         if plano:
             db.atualizar_plano_usuario(usuario_id, plano)
+        db.definir_perfil_nome(usuario_id, perfil_nome)
+        db.definir_termos_da_criadora(usuario_id, termos_exclusao, termos_contexto)
         if (estrategia_busca_id
                 and estrategia_busca_id
                 != db.obter_estrategia_do_usuario(usuario_id)):
@@ -2503,6 +2525,57 @@ async def editar_usuario(
         return RedirectResponse("/", status_code=303)
     return RedirectResponse(
         "/usuarios?" + ("erro=" if falha_email else "mensagem=") + quote(mensagem),
+        status_code=303,
+    )
+
+
+@app.post("/usuarios/{usuario_id}/varredura-inicial", dependencies=_admin_csrf())
+def refazer_varredura_inicial(request: Request, usuario_id: int):
+    if db.obter_usuario_por_id(usuario_id) is None:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado.")
+    db.reabrir_varredura_inicial(usuario_id)
+    db.registrar_auditoria(
+        "varredura_inicial_reaberta",
+        actor=request.state.user,
+        alvo_tipo="usuario",
+        alvo_id=usuario_id,
+        detalhe="A próxima busca será a varredura inicial completa.",
+        ip=seguranca.ip_do_cliente(request),
+    )
+    return RedirectResponse(
+        f"/usuarios/{usuario_id}/editar?mensagem="
+        + quote("Pronto: a próxima busca desta conta será a varredura completa."),
+        status_code=303,
+    )
+
+
+@app.post("/usuarios/{usuario_id}/estrategia-sugerida", dependencies=_admin_csrf())
+def aceitar_estrategia_sugerida(request: Request, usuario_id: int):
+    sugestao = db.aplicar_estrategia_sugerida(usuario_id)
+    if sugestao:
+        db.registrar_auditoria(
+            "usuario_estrategia_sugerida",
+            actor=request.state.user,
+            alvo_tipo="usuario",
+            alvo_id=usuario_id,
+            detalhe=f"Sugestão aceita: {sugestao['estrategia_nome']}.",
+            ip=seguranca.ip_do_cliente(request),
+        )
+    return RedirectResponse(
+        f"/usuarios/{usuario_id}/editar?mensagem="
+        + quote("Estratégia sugerida aplicada."),
+        status_code=303,
+    )
+
+
+@app.post(
+    "/usuarios/{usuario_id}/estrategia-sugerida/manter", dependencies=_admin_csrf()
+)
+def manter_estrategia_atual(request: Request, usuario_id: int):
+    db.marcar_estrategia_mantida(usuario_id)
+    return RedirectResponse(
+        f"/usuarios/{usuario_id}/editar?mensagem="
+        + quote("Mantida a estratégia atual."),
         status_code=303,
     )
 
@@ -4742,34 +4815,47 @@ def _iniciar_busca_de_vazamentos(
     estrategia = db.resolver_estrategia_busca(alvo["id"])
     config = estrategia["config"]
     provedor = provedor or config["provedor"] or agendamento.provedor_padrao()
-    if provedor not in busca_provedores.PROVEDORES_TEXTO:
+    if provedor != estrategias_busca.PROVEDOR_PARALELO and (
+        provedor not in busca_provedores.PROVEDORES_TEXTO
+    ):
         return False, "A busca ainda não está disponível. Fale com a equipe."
     mecanismo = api or config["mecanismo"]
-    if provedor == "serpapi" and mecanismo not in SERPAPI_ENGINES:
+    if provedor in {"serpapi", estrategias_busca.PROVEDOR_PARALELO} and (
+        mecanismo not in SERPAPI_ENGINES and provedor == "serpapi"
+    ):
         return False, "API selecionada inválida para o SerpAPI."
     if periodo and periodo not in consultas_vazamento.PERIODOS:
         return False, "Período inválido."
-    if not busca_provedores.configurado(provedor):
+    if provedor == estrategias_busca.PROVEDOR_PARALELO:
+        if not estrategias_busca.provedores_da_estrategia(
+            {**config, "provedor": provedor}
+        ):
+            return False, "Configure ao menos uma chave de provedor no servidor."
+    elif not busca_provedores.configurado(provedor):
         variavel = (
             "SERPAPI_API_KEY" if provedor == "serpapi" else "TINYFISH_API_KEY"
         )
         return False, f"Configure {variavel} no ambiente do servidor."
 
+    conta = db.dados_estrategia_do_usuario(alvo["id"])
+    pendente = conta.get("escalada_pendente") or {}
+    modo = (
+        "inicial"
+        if pendente.get("acao") == "varredura_inicial"
+        else db.modo_busca_da_conta(alvo["id"])
+    )
+    config = estrategias_busca.config_efetiva(config, modo)
     termos, sites = list(config["termos"]), list(config["sites"])
     limite = int(config["maximo_consultas"])
-    consultas = consultas_vazamento.gerar_consultas_busca(
+    planos = estrategias_busca.gerar_planos(
+        config,
         _arrobas_para_busca(alvo),
-        termos,
-        sites,
-        limite,
-        nome=alvo["public_name"] or "",
-        modelos=config["modelos"],
-        hosts=None if config["usar_hosts_aprovados"] else [],
-        site_ativo=config["site_m4"],
-        focos=db.dominios_foco() if config["usar_focos"] else [],
-        maximo_termos_m1=config["maximo_termos_m1"],
-        palavras_m3=config["palavras_m3"],
+        alvo["public_name"] or "",
+        perfil_nome=conta["perfil_nome"],
+        termos_exclusao=conta["termos_exclusao"],
+        termos_contexto=conta["termos_contexto"],
     )
+    consultas = [plano["consulta"] for plano in planos]
     if not consultas:
         return False, "Ainda não há uma busca configurada. Fale com a equipe."
 
@@ -4790,6 +4876,7 @@ def _iniciar_busca_de_vazamentos(
             "consultas": consultas,
             "api": mecanismo,
             "provedor": provedor,
+            "modo": modo,
         },
     )
     tarefas.add_task(
@@ -4802,7 +4889,8 @@ def _iniciar_busca_de_vazamentos(
         mecanismo,
         parametros,
         primeira_busca=primeira,
-        estrategia=config,
+        estrategia=estrategia["config"],
+        modo=modo,
     )
     if primeira:
         return True, "Sua busca inicial começou. Os resultados aparecem na Revisão."
@@ -4823,6 +4911,7 @@ def _executar_busca_provedor(
     primeira_busca=False,
     consultas=None,
     estrategia=None,
+    modo="",
 ):
     """Roda em segundo plano: Instagram, consultas, pontuacao e persistencia."""
     user_id = alvo["id"]
@@ -4839,6 +4928,7 @@ def _executar_busca_provedor(
             parametros=parametros,
             consultas=consultas,
             estrategia=estrategia,
+            modo=modo,
             progresso=_progresso_do_status(user_id, base),
         )
     except Exception as erro:
@@ -6217,6 +6307,11 @@ def _contexto_estrategia(estrategia: dict) -> dict:
     return {
         "estrategia": estrategia,
         "modelos_rotulos": estrategias_busca.MODELOS_ROTULOS,
+        "modelos_ajuda": estrategias_busca.MODELOS_AJUDA,
+        "origens_site": estrategias_busca.ORIGENS_SITE,
+        "perfis_nome": estrategias_busca.PERFIS_NOME,
+        "condicoes_escalada": estrategias_busca.CONDICOES_ESCALADA,
+        "acoes_escalada": estrategias_busca.ACOES_ESCALADA,
         "provedores": estrategias_busca.PROVEDORES,
         "mecanismos": estrategias_busca.MECANISMOS,
         "safe_opcoes": estrategias_busca.SAFE,
@@ -6224,6 +6319,9 @@ def _contexto_estrategia(estrategia: dict) -> dict:
         "maximo_consultas": estrategias_busca.MAXIMO_CONSULTAS,
         "maximo_termos_m1": estrategias_busca.MAXIMO_TERMOS_M1,
         "maximo_lens": estrategias_busca.MAXIMO_LENS,
+        "maximo_exclusao": estrategias_busca.MAXIMO_TERMOS_EXCLUSAO,
+        "maximo_retencao": estrategias_busca.MAXIMO_RETENCAO_BIOMETRIA,
+        "estrategias": db.listar_estrategias_busca(),
         "previa": estrategias_busca.previa(estrategia["config"]),
     }
 
@@ -6245,6 +6343,8 @@ def admin_estrategias(request: Request, mensagem: str = "", erro: str = ""):
                 item["id"]: estrategias_busca.resumo_curto(item["config"])
                 for item in estrategias
             },
+            "perfis_nome": estrategias_busca.PERFIS_NOME,
+            "perfis_sugeridos": db.mapa_perfil_estrategia(),
             "mensagem": mensagem,
             "erro": erro,
         },
@@ -6307,14 +6407,42 @@ async def admin_estrategia_previa(request: Request):
     config = estrategias_busca.config_do_formulario(form)
     arroba = str(form.get("amostra_arroba") or "exemplo")
     nome = str(form.get("amostra_nome") or "Exemplo")
-    planos = estrategias_busca.previa(config, arroba, nome)
+    previa = estrategias_busca.previa(
+        config,
+        arroba,
+        nome,
+        perfil_nome=str(form.get("perfil_nome") or "nao_definido"),
+    )
+
+    def serializar(planos):
+        return [
+            {
+                "modelo": plano["modelo"],
+                "rotulo": estrategias_busca.MODELOS_ROTULOS.get(
+                    plano["modelo"], plano["modelo"]
+                ),
+                "consulta": plano["consulta"],
+                "origem_site": plano["parametros"].get("origem_site", ""),
+                "origem": estrategias_busca.ORIGENS_SITE.get(
+                    plano["parametros"].get("origem_site", ""), ""
+                ),
+                "cortada": bool(plano["parametros"].get("termos_cortados")),
+            }
+            for plano in planos
+        ]
+
+    inicial = serializar(previa["inicial"])
     return JSONResponse(
         {
-            "total": len(planos),
-            "consultas": [
-                {"modelo": plano["modelo"], "consulta": plano["consulta"]}
-                for plano in planos
-            ],
+            "total": len(inicial),
+            "consultas": inicial,
+            "modos": {
+                "inicial": inicial,
+                "continuo": serializar(previa["continuo"]),
+            },
+            "avisos": previa["avisos"],
+            "provedores": previa.get("provedores", []),
+            "chamadas": previa.get("chamadas", {}),
         }
     )
 
@@ -6450,6 +6578,154 @@ def admin_excluir_estrategia(request: Request, estrategia_id: int):
     return RedirectResponse(
         "/admin/estrategias?mensagem=" + quote("Estratégia excluída."),
         status_code=303,
+    )
+
+
+@app.post("/admin/estrategias/perfis", dependencies=_admin_csrf())
+async def admin_perfis_estrategia(request: Request):
+    """Perfil do nome -> estratégia sugerida; só sugere, nunca troca sozinho."""
+    form = await request.form()
+    try:
+        for perfil in ("nome_raro", "nome_comum", "homonimo_famoso"):
+            db.definir_estrategia_do_perfil(
+                perfil, int(str(form.get(f"perfil_{perfil}") or "0"))
+            )
+    except (ValueError, TypeError) as falha:
+        return RedirectResponse(
+            "/admin/estrategias?erro=" + quote(str(falha)), status_code=303
+        )
+    db.registrar_auditoria(
+        "estrategia_perfis",
+        actor=request.state.user,
+        alvo_tipo="estrategia",
+        alvo_id="perfis",
+        detalhe="Sugestão por perfil do nome atualizada.",
+        ip=seguranca.ip_do_cliente(request),
+    )
+    return RedirectResponse(
+        "/admin/estrategias?mensagem="
+        + quote("Sugestões por perfil do nome atualizadas."),
+        status_code=303,
+    )
+
+
+@app.get(
+    "/admin/estrategias/rendimento",
+    response_class=HTMLResponse,
+    dependencies=[Depends(exigir_admin)],
+)
+def admin_rendimento(
+    request: Request,
+    desde: str = "",
+    ate: str = "",
+    estrategia_id: int = 0,
+    mensagem: str = "",
+    erro: str = "",
+):
+    linhas = db.rendimento_consultas(desde, ate)
+    if estrategia_id:
+        linhas = [
+            linha for linha in linhas if int(linha.get("estrategia_id") or 0) == estrategia_id
+        ]
+    total = {
+        "chamadas": sum(int(linha["chamadas"]) for linha in linhas),
+        "resultados": sum(int(linha["resultados"]) for linha in linhas),
+        "candidatos": sum(int(linha["candidatos"]) for linha in linhas),
+        "confirmados": sum(int(linha["confirmados"]) for linha in linhas),
+    }
+    total["taxa"] = (
+        round(100 * total["confirmados"] / total["candidatos"], 1)
+        if total["candidatos"]
+        else None
+    )
+    total["custo"] = (
+        round(total["chamadas"] / total["confirmados"], 1)
+        if total["confirmados"]
+        else None
+    )
+    # Aviso para bloco que gasta cota e não confirma nada (card 10).
+    por_bloco: dict[str, dict[str, int]] = {}
+    for linha in linhas:
+        bloco = por_bloco.setdefault(
+            linha.get("modelo") or "", {"chamadas": 0, "confirmados": 0}
+        )
+        bloco["chamadas"] += int(linha.get("chamadas") or 0)
+        bloco["confirmados"] += int(linha.get("confirmados") or 0)
+    avisos = []
+    for modelo, dados in por_bloco.items():
+        if dados["chamadas"] >= 10 and dados["confirmados"] == 0:
+            rotulo = estrategias_busca.MODELOS_ROTULOS.get(modelo, modelo)
+            avisos.append(
+                f"{rotulo}: {dados['chamadas']} chamada(s) e nenhum vazamento "
+                "confirmado. Vale rever se este bloco continua na estratégia."
+            )
+    return templates.TemplateResponse(
+        request,
+        "admin_rendimento.html",
+        {
+            "titulo": "Rendimento das estratégias",
+            "linhas": linhas,
+            "total": total,
+            "calibracao": db.calibracao_notas(),
+            "modelos_rotulos": estrategias_busca.MODELOS_ROTULOS,
+            "estrategias": db.listar_estrategias_busca(),
+            "desde": desde,
+            "ate": ate,
+            "estrategia_id": estrategia_id,
+            "avisos": avisos,
+            "mensagem": mensagem,
+            "erro": erro,
+        },
+    )
+
+
+@app.get(
+    "/admin/estrategias/rendimento.csv",
+    dependencies=[Depends(exigir_admin)],
+)
+def admin_rendimento_csv(request: Request, desde: str = "", ate: str = ""):
+    import csv
+    import io
+
+    saida = io.StringIO()
+    escritor = csv.writer(saida)
+    escritor.writerow(
+        [
+            "estrategia",
+            "bloco",
+            "provedor",
+            "modo",
+            "escalada",
+            "criadora",
+            "chamadas",
+            "resultados",
+            "candidatos",
+            "confirmados",
+        ]
+    )
+    for linha in db.rendimento_consultas(desde, ate):
+        escritor.writerow(
+            [
+                linha.get("estrategia_nome") or "",
+                estrategias_busca.MODELOS_ROTULOS.get(
+                    linha.get("modelo") or "", linha.get("modelo") or ""
+                ),
+                linha.get("provedor") or "",
+                linha.get("modo") or "",
+                linha.get("escalada") or "",
+                linha.get("public_name") or "",
+                linha.get("chamadas") or 0,
+                linha.get("resultados") or 0,
+                linha.get("candidatos") or 0,
+                linha.get("confirmados") or 0,
+            ]
+        )
+    return Response(
+        content=saida.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": "attachment; filename=rendimento-estrategias.csv"
+        },
     )
 
 

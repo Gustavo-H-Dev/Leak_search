@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+{% block titulo %}Rendimento das estratégias{% endblock %}
+{% block conteudo %}
+<div class="mx-auto grid w-full max-w-6xl gap-5 py-2">
+
+  <header class="flex flex-wrap items-end justify-between gap-3">
+    <div>
+      <span class="ds-eyebrow">Operação</span>
+      <h1 class="mt-2 mb-1 text-[clamp(1.6rem,5vw,2.25rem)] font-bold leading-tight tracking-tight text-texto">
+        Rendimento das estratégias
+      </h1>
+      <p class="ds-card__texto">
+        Quantas chamadas cada bloco gastou, quantos candidatos trouxe e quantos
+        viraram vazamento confirmado na revisão humana.
+      </p>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <a class="ds-btn ds-btn--secundario ds-btn--pequeno"
+         href="/admin/estrategias/rendimento.csv?desde={{ desde }}&ate={{ ate }}">Exportar CSV</a>
+      <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/admin/estrategias">Estratégias</a>
+    </div>
+  </header>
+
+  {% if mensagem %}<p class="ds-alerta ds-alerta--sucesso" role="status">{{ mensagem }}</p>{% endif %}
+  {% if erro %}<p class="ds-alerta ds-alerta--erro" role="alert">{{ erro }}</p>{% endif %}
+
+  <form class="ds-card flex flex-wrap items-end gap-3" method="get"
+        action="/admin/estrategias/rendimento">
+    <div class="ds-campo">
+      <label class="ds-rotulo" for="desde">De</label>
+      <input class="ds-input" id="desde" name="desde" type="date" value="{{ desde }}">
+    </div>
+    <div class="ds-campo">
+      <label class="ds-rotulo" for="ate">Até</label>
+      <input class="ds-input" id="ate" name="ate" type="date" value="{{ ate }}">
+    </div>
+    <div class="ds-campo">
+      <label class="ds-rotulo" for="estrategia">Estratégia</label>
+      <select class="ds-input" id="estrategia" name="estrategia_id">
+        <option value="0">Todas</option>
+        {% for item in estrategias %}
+        <option value="{{ item.id }}"{% if item.id == estrategia_id %} selected{% endif %}>{{ item.nome }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <button class="ds-btn ds-btn--primario ds-btn--pequeno" type="submit">Filtrar</button>
+  </form>
+
+  <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    {% for rotulo, valor in (
+      ("Chamadas gastas", total.chamadas),
+      ("Candidatos", total.candidatos),
+      ("Confirmados", total.confirmados),
+      ("Chamadas por confirmado", total.custo if total.custo is not none else "—")
+    ) %}
+    <div class="ds-card">
+      <p class="ds-eyebrow">{{ rotulo }}</p>
+      <p class="mt-2 text-2xl font-bold text-texto">{{ valor }}</p>
+    </div>
+    {% endfor %}
+  </section>
+
+  {% if avisos %}
+  <section class="grid gap-2">
+    {% for aviso in avisos %}
+    <p class="ds-alerta" role="note">{{ aviso }}</p>
+    {% endfor %}
+  </section>
+  {% endif %}
+
+  {% if linhas %}
+  <div class="ds-card overflow-x-auto">
+    <table class="w-full text-sm">
+      <thead>
+        <tr class="text-left">
+          <th scope="col">Estratégia</th>
+          <th scope="col">Bloco</th>
+          <th scope="col">Provedor</th>
+          <th scope="col">Modo</th>
+          <th scope="col">Escalada</th>
+          <th scope="col">Criadora</th>
+          <th scope="col">Vínculo</th>
+          <th scope="col">Chamadas</th>
+          <th scope="col">Resultados</th>
+          <th scope="col">Candidatos</th>
+          <th scope="col">Confirmados</th>
+          <th scope="col">Taxa</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for linha in linhas %}
+        <tr>
+          <td>{{ linha.estrategia_nome or "—" }}</td>
+          <td>{{ modelos_rotulos.get(linha.modelo, linha.modelo) }}</td>
+          <td>{{ linha.provedor or "—" }}</td>
+          <td>{{ "Varredura inicial" if linha.modo == "inicial" else "Contínuo" if linha.modo == "continuo" else "—" }}</td>
+          <td>
+            {% if linha.escalada == "varredura_inicial" %}varredura inicial
+            {% elif linha.escalada == "outra_estrategia" %}outra estratégia
+            {% elif linha.escalada == "variacoes" %}variações de conteúdo
+            {% else %}—{% endif %}
+          </td>
+          <td>{{ linha.public_name or "—" }}</td>
+          <td>
+            {% if linha.estrategia_origem == "sugerida_aceita" %}sugerida e aceita
+            {% elif linha.estrategia_origem == "escolhida_manualmente" %}manual
+            {% elif linha.estrategia_origem == "padrao_automatica" %}padrão automático
+            {% else %}—{% endif %}
+          </td>
+          <td>{{ linha.chamadas }}</td>
+          <td>{{ linha.resultados }}</td>
+          <td>{{ linha.candidatos }}</td>
+          <td>{{ linha.confirmados }}</td>
+          <td>
+            {% if linha.candidatos %}
+              {{ ((100 * linha.confirmados / linha.candidatos)|round(1)) }}%
+            {% else %}—{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="ds-estado-vazio">
+    <p class="ds-estado-vazio__titulo">Ainda sem buscas registradas</p>
+    <p class="ds-estado-vazio__texto">
+      Os números aparecem depois da primeira busca e da primeira revisão humana.
+    </p>
+  </div>
+  {% endif %}
+
+  <section class="ds-card grid gap-3">
+    <h2 class="ds-card__titulo">Calibração dos cortes</h2>
+    <p class="ds-card__texto">
+      Faixas de nota contra o desfecho da revisão. O sistema só sugere; o corte
+      continua sendo o da estratégia.
+    </p>
+    {% for frase in calibracao.resumo %}
+    <p class="ds-alerta" role="note">{{ frase }}</p>
+    {% endfor %}
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="text-left">
+            <th scope="col">Faixa</th>
+            <th scope="col">Confirmados</th>
+            <th scope="col">Descartados</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for faixa, dados in calibracao.faixas.items() %}
+          <tr>
+            <td>{{ faixa }}</td>
+            <td>{{ dados.confirmados }}</td>
+            <td>{{ dados.descartados }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

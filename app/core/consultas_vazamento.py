@@ -25,6 +25,13 @@ MODELOS = ("M1", "M2", "M3", "M4", "M5")
 # M1 (o @ com termo) e M2 (nome-base + host aprovado) são os que trazem
 # resultado novo; M3 e M5 repetiam buscas e gastavam cota sem retorno.
 MODELOS_PADRAO = ("M1", "M2")
+# M4 deixou de ser "experimental": virou o bloco único "Busca em site
+# específico" (o antigo F dos focos entrou aqui, sem código de fase).
+MODELO_SITE_ESPECIFICO = "M4"
+MAXIMO_TERMOS_EXCLUSAO = 10
+MAXIMO_TERMOS_CONTEXTO = 10
+# Consultas longas demais costumam ser cortadas pelo Google sem aviso.
+MAXIMO_CARACTERES_CONSULTA = 380
 PERIODOS = {
     "": "Qualquer data",
     "d": "Último dia",
@@ -149,6 +156,82 @@ def _focos_limpos(focos) -> list[str]:
     return limpos[:MAXIMO_FOCOS]
 
 
+def _textos(valores, limite: int) -> list[str]:
+    limpos: list[str] = []
+    for valor in valores or ():
+        texto = " ".join(str(valor or "").split())
+        if texto and texto.lower() not in {item.lower() for item in limpos}:
+            limpos.append(texto)
+    return limpos[:limite]
+
+
+def _complementar(
+    consulta: str,
+    *,
+    contexto=(),
+    exclusoes=(),
+    limite: int = MAXIMO_CARACTERES_CONSULTA,
+) -> tuple[str, bool]:
+    """Acrescenta contexto e exclusões sem passar do limite de tamanho.
+
+    Devolve (consulta, cortada). Cortar é avisado na prévia: preferimos mostrar
+    que um termo ficou de fora a deixar o provedor truncar sozinho.
+    """
+    base = " ".join(str(consulta or "").split())
+    extras = [str(item).strip() for item in contexto if str(item).strip()]
+    negativos = [f"-{item}" for item in exclusoes]
+    cortada = False
+    while extras and len(" ".join([base, *extras])) > limite:
+        extras.pop()
+        cortada = True
+    texto = " ".join([base, *extras])
+    for negativo in negativos:
+        if len(f"{texto} {negativo}") > limite:
+            cortada = True
+            continue
+        texto = f"{texto} {negativo}"
+    return texto, cortada
+
+
+def _blocos_de_site(origens_site, focos, site_ativo, hosts_aprovados, hosts_iniciais):
+    """Origens do bloco "Busca em site específico", na ordem de prioridade.
+
+    O bloco junta o antigo F (focos do operador) e o antigo M4 num formato só:
+    foco primeiro, depois aprovados na revisão, depois lista inicial e, por
+    último, os sites de vazamento da própria estratégia.
+    """
+    if origens_site is None:
+        # Chamada antiga (sem origens): mantém F/M4 como antes.
+        blocos = []
+        if focos:
+            blocos.append({"origem": "focos", "dominios": _focos_limpos(focos)})
+        if _site_ativo(site_ativo) and hosts_aprovados:
+            blocos.append(
+                {
+                    "origem": "aprovados",
+                    "dominios": [item.get("host", "") for item in hosts_aprovados],
+                }
+            )
+        return blocos
+    disponiveis = {
+        "focos": _focos_limpos(focos),
+        "aprovados": [item.get("host", "") for item in hosts_aprovados or ()],
+        "lista_inicial": [item.get("host", "") for item in hosts_iniciais or ()],
+        "vazamento": [],
+    }
+    blocos = []
+    for item in origens_site:
+        if isinstance(item, dict):
+            origem = str(item.get("origem") or "")
+            dominios = item.get("dominios") or disponiveis.get(origem, [])
+        else:
+            origem = str(item)
+            dominios = disponiveis.get(origem, [])
+        if origem in disponiveis and dominios:
+            blocos.append({"origem": origem, "dominios": list(dominios)})
+    return blocos
+
+
 def gerar_consultas_priorizadas(
     arrobas,
     termos,
@@ -162,20 +245,26 @@ def gerar_consultas_priorizadas(
     focos=None,
     maximo_termos_m1=None,
     palavras_m3=None,
+    termos_exclusao=None,
+    termos_contexto=None,
+    origens_site=None,
+    hosts_lista_inicial=None,
+    nome_sozinho=True,
 ) -> list[dict]:
     """Consultas em modelos, na ordem de prioridade M1, M2, M3, M4, M5.
 
     Cada item traz `modelo`, `consulta` e `parametros` (o que a consulta usou),
     para o log registrar qual modelo achou cada candidato.
 
-    F   {nome_base} site:{dominio de foco} (do operador, entra primeiro)
     M1  todos os arrobas conhecidos com OR + termo de vazamento
-    M2  {nome_base} videos {host} para hospedagem/indice aprovados
+    M2  {nome_base} videos {host} para hospedagem/indice confirmados
     M3  {nome_base} {fotos|videos|album|solo} (desligado por padrao)
-    M4  {nome_base} site:{dominio} (experimental, desligado por padrao)
+    M4  {nome_base} site:{dominio} (focos, aprovados, lista inicial, sites)
     M5  consultas complementares ja usadas antes (desligado por padrao)
 
     `modelos`/`CONSULTAS_MODELOS` escolhe quais rodam; o padrão é M1, M2.
+    Termos de exclusão viram -termo nas consultas de nome; termos de contexto
+    entram nelas quando a conta tem nome comum ou homônimo famoso.
     """
     limite = max(1, int(limite))
     ativos = _modelos(modelos)
@@ -191,23 +280,49 @@ def gerar_consultas_priorizadas(
     hosts_aprovados = (
         [dict(item) for item in hosts] if hosts is not None else _hosts_aprovados()
     )
+    hosts_iniciais = (
+        [dict(item) for item in hosts_lista_inicial]
+        if hosts_lista_inicial is not None
+        else []
+    )
+    exclusoes = _textos(termos_exclusao, MAXIMO_TERMOS_EXCLUSAO)
+    contexto = _textos(termos_contexto, MAXIMO_TERMOS_CONTEXTO)
 
     planos: list[dict] = []
     vistos: set[str] = set()
+    cortadas = 0
 
     def adicionar(modelo: str, consulta: str, parametros: dict | None = None) -> None:
+        nonlocal cortadas
         consulta = " ".join(consulta.split())
         chave = consulta.lower()
         if not consulta or chave in vistos or len(planos) >= limite:
             return
         vistos.add(chave)
+        dados = dict(parametros or {})
+        if dados.pop("cortada", False):
+            cortadas += 1
+            dados["termos_cortados"] = True
         planos.append(
             {
                 "modelo": modelo,
                 "consulta": consulta,
-                "parametros": parametros or {},
+                "parametros": dados,
             }
         )
+
+    def adicionar_nome(
+        modelo: str, consulta: str, parametros: dict | None = None, com_contexto=True
+    ) -> None:
+        texto, cortada = _complementar(
+            consulta,
+            contexto=contexto if com_contexto else (),
+            exclusoes=exclusoes,
+        )
+        dados = dict(parametros or {})
+        if cortada:
+            dados["cortada"] = True
+        adicionar(modelo, texto, dados)
 
     # M1: o arroba completo citado por inteiro costuma ser o unico jeito de
     # achar paginas que usam o @ como titulo. O OR junta as grafias conhecidas.
@@ -225,39 +340,57 @@ def gerar_consultas_priorizadas(
                 {"arrobas": list(arrobas), "termo": termo},
             )
 
-    # F: dominios de foco do operador entram em toda execucao com prioridade,
-    # logo depois da consulta de identidade (M1) e antes de M2/M3/M5 (card K1).
-    # O teto evita consumir a cota inteira so com eles.
-    dominios_foco = _focos_limpos(focos)
+    # M4: bloco único "Busca em site específico". O foco do operador continua
+    # na frente (card K1); aprovados, lista inicial e sites de vazamento vêm
+    # depois. Domínio repetido entre origens entra uma vez só.
     if base:
-        for dominio in dominios_foco:
-            adicionar(
-                "F",
-                f"{base} site:{dominio}",
-                {
-                    "nome_base": base,
-                    "site": dominio,
-                    "foco": True,
-                    "guarda": "foco",
-                },
-            )
+        for bloco in _blocos_de_site(
+            origens_site, focos, site_ativo, hosts_aprovados, hosts_iniciais
+        ):
+            # O foco do operador sempre entrou na busca (card K1); o bloco de
+            # site específico é que liga as outras origens.
+            if "M4" not in ativos and bloco["origem"] != "focos":
+                continue
+            for dominio in bloco["dominios"]:
+                dominio = (dominio or "").strip().lower().removeprefix("www.")
+                if not dominio:
+                    continue
+                adicionar_nome(
+                    MODELO_SITE_ESPECIFICO,
+                    f"{base} site:{dominio}",
+                    {
+                        "nome_base": base,
+                        "site": dominio,
+                        "origem_site": bloco["origem"],
+                        "foco": bloco["origem"] == "focos",
+                    },
+                )
 
     # M2: o titulo do album costuma usar o nome-base, e o indice do host e
-    # encontravel pelo nome do host ("bunkr") junto de "videos".
+    # encontravel pelo nome do host ("bunkr") junto de "videos". Os hosts da
+    # lista inicial entram aqui sem precisar de aprovação prévia.
     if "M2" in ativos and base:
-        for host in hosts_aprovados:
-            termo_host = (host.get("termo") or "").strip()
-            if not termo_host:
-                continue
-            adicionar(
-                "M2",
-                f"{base} videos {termo_host}",
-                {
-                    "nome_base": base,
-                    "host": host.get("host", ""),
-                    "host_tipo": host.get("tipo", ""),
-                },
-            )
+        vistos_host = set()
+        for origem_site, hostes in (
+            ("aprovados", hosts_aprovados),
+            ("lista_inicial", hosts_iniciais),
+        ):
+            for host in hostes:
+                termo_host = (host.get("termo") or "").strip()
+                chave_host = (host.get("host") or "").strip().lower()
+                if not termo_host or not chave_host or chave_host in vistos_host:
+                    continue
+                vistos_host.add(chave_host)
+                adicionar_nome(
+                    "M2",
+                    f"{base} videos {termo_host}",
+                    {
+                        "nome_base": base,
+                        "host": host.get("host", ""),
+                        "host_tipo": host.get("tipo", ""),
+                        "origem_site": origem_site,
+                    },
+                )
 
     # M3: variacoes simples do tipo de conteudo do album.
     if "M3" in ativos and base:
@@ -267,34 +400,44 @@ def gerar_consultas_priorizadas(
             else [str(item).strip() for item in palavras_m3 if str(item).strip()]
         )
         for palavra in palavras:
-            adicionar(
+            adicionar_nome(
                 "M3",
                 f"{base} {palavra}",
                 {"nome_base": base, "termo": palavra},
             )
 
-    # M4: operador site: e experimental no TinyFish; so entra com a flag.
-    if "M4" in ativos and base and _site_ativo(site_ativo):
-        for host in hosts_aprovados:
-            adicionar(
-                "M4",
-                f"{base} site:{host.get('host', '')}",
-                {
-                    "nome_base": base,
-                    "host": host.get("host", ""),
-                    "experimental": True,
-                },
-            )
-
     # M5: rede de seguranca com as consultas genericas que ja existiam.
     if "M5" in ativos:
-        _adicionar_complementares(adicionar, arrobas, termos_limpos, sites, nome)
+        _adicionar_complementares(
+            adicionar,
+            adicionar_nome,
+            arrobas,
+            termos_limpos,
+            sites,
+            nome,
+            nome_sozinho=nome_sozinho,
+            contexto=contexto,
+        )
 
     return planos
 
 
-def _adicionar_complementares(adicionar, arrobas, termos, sites, nome) -> None:
-    """Formas genericas: @ com termos, @ sozinho, plataformas, nome e sites."""
+def _adicionar_complementares(
+    adicionar,
+    adicionar_nome,
+    arrobas,
+    termos,
+    sites,
+    nome,
+    *,
+    nome_sozinho=True,
+    contexto=(),
+) -> None:
+    """Formas genericas: @ com termos, @ sozinho, plataformas, nome e sites.
+
+    Com perfil de homônimo famoso o nome sozinho nunca vira consulta: só
+    combinado com o @ ou com um termo de contexto (card 06).
+    """
     teto_termos = max(1, len(termos))
     for termo in termos[:teto_termos]:
         for arroba in arrobas:
@@ -318,9 +461,16 @@ def _adicionar_complementares(adicionar, arrobas, termos, sites, nome) -> None:
         )
 
     nome_limpo = re.sub(r'["()]', "", nome or "").strip()
-    if nome_limpo:
+    if nome_limpo and nome_sozinho:
         adicionar("M5", f'"{nome_limpo}"', {"forma": "nome"})
-        adicionar("M5", f'"{nome_limpo}" vazado', {"forma": "nome_vazado"})
+    if nome_limpo:
+        adicionar_nome("M5", f'"{nome_limpo}" vazado', {"forma": "nome_vazado"})
+        if contexto:
+            adicionar_nome(
+                "M5",
+                f'"{nome_limpo}" {contexto[0]}',
+                {"forma": "nome_contexto"},
+            )
         for arroba in arrobas[:2]:
             adicionar(
                 "M5",
@@ -350,6 +500,11 @@ def gerar_consultas_busca(
     focos=None,
     maximo_termos_m1=None,
     palavras_m3=None,
+    termos_exclusao=None,
+    termos_contexto=None,
+    origens_site=None,
+    hosts_lista_inicial=None,
+    nome_sozinho=True,
 ):
     """Lista de consultas (texto) na ordem priorizada dos modelos."""
     return [
@@ -366,6 +521,11 @@ def gerar_consultas_busca(
             focos=focos,
             maximo_termos_m1=maximo_termos_m1,
             palavras_m3=palavras_m3,
+            termos_exclusao=termos_exclusao,
+            termos_contexto=termos_contexto,
+            origens_site=origens_site,
+            hosts_lista_inicial=hosts_lista_inicial,
+            nome_sozinho=nome_sozinho,
         )
     ]
 

@@ -188,6 +188,7 @@ def iniciar_banco():
         except Exception:
             pass
         _semear_dominios_iniciais()
+        _migrar_estrategia_busca_v2()
         return
 
     with conexao() as conn:
@@ -695,6 +696,7 @@ def iniciar_banco():
     _semear_planos()
     _semear_dominios_iniciais()
     purgar_auditoria()
+    _migrar_estrategia_busca_v2()
 
 
 def _iniciar_banco_postgresql():
@@ -2921,11 +2923,14 @@ def listar_usuarios():
     with conexao() as conn:
         return conn.execute(
             """
-            SELECT id, username, email, email_verified, role, plano, public_name,
-                   public_handle, created_at,
-                   (SELECT id FROM criadoras WHERE user_id = users.id) AS criadora_id
-            FROM users
-            ORDER BY created_at DESC, id DESC
+            SELECT u.id, u.username, u.email, u.email_verified, u.role, u.plano,
+                   u.public_name, u.public_handle, u.created_at, u.perfil_nome,
+                   u.varredura_inicial_em, u.varredura_inicial_execucao_id,
+                   e.nome AS estrategia_nome,
+                   (SELECT id FROM criadoras WHERE user_id = u.id) AS criadora_id
+            FROM users u
+            LEFT JOIN estrategia_busca e ON e.id = u.estrategia_busca_id
+            ORDER BY u.created_at DESC, u.id DESC
             """
         ).fetchall()
 
@@ -3808,21 +3813,39 @@ def reservar_agendamento_busca(agendamento_id, proxima_esperada, proxima_nova):
 
 
 def registrar_consulta_log(
-    execucao_id, modelo, consulta, parametros=None, posicoes=None, resposta_bruta=None
+    execucao_id,
+    modelo,
+    consulta,
+    parametros=None,
+    posicoes=None,
+    resposta_bruta=None,
+    *,
+    estrategia_id=0,
+    estrategia_nome="",
+    provedor="",
+    modo="",
+    chamadas=1,
+    resultados=0,
+    candidatos=0,
+    escalada="",
 ):
     """Grava a consulta executada com o que ela usou e onde cada resultado veio.
 
     `posicoes` e a lista [{"url": ..., "posicao": 1}, ...] na ordem em que o
     provedor devolveu. O candidato guarda o id deste log em `consulta_log_id`.
+    As colunas de rendimento (`card 10`) contam chamadas por provedor, os
+    resultados brutos e os candidatos que passaram do corte.
     """
     with conexao() as conn:
         cur = conn.execute(
             """
             INSERT INTO consulta_log (
                 execucao_id, modelo, consulta_exata, parametros_json,
-                posicoes_json, resposta_bruta_json, criada_em
+                posicoes_json, resposta_bruta_json, criada_em,
+                estrategia_id, estrategia_nome, provedor, modo, chamadas,
+                resultados, candidatos, escalada
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             RETURNING id
             """,
             (
@@ -3833,9 +3856,28 @@ def registrar_consulta_log(
                 _valor_json(posicoes or []),
                 _valor_json(resposta_bruta or {}),
                 _agora_utc(),
+                int(estrategia_id or 0) or None,
+                (estrategia_nome or "")[:120],
+                (provedor or "")[:120],
+                (modo or "")[:20],
+                max(1, int(chamadas or 1)),
+                int(resultados or 0),
+                int(candidatos or 0),
+                (escalada or "")[:40],
             ),
         )
         return cur.fetchone()["id"]
+
+
+def definir_candidatos_consulta_log(log_id, total: int) -> None:
+    """Quantos resultados da consulta passaram do corte e viraram candidato."""
+    if not log_id:
+        return
+    with conexao() as conn:
+        conn.execute(
+            "UPDATE consulta_log SET candidatos = ? WHERE id = ?",
+            (int(total or 0), int(log_id)),
+        )
 
 
 def listar_consulta_log(execucao_id):
@@ -10720,7 +10762,9 @@ def _vincular_estrategia_padrao_na_conexao(conn, user_id) -> None:
     if not padrao:
         return
     conn.execute(
-        "UPDATE users SET estrategia_busca_id = ?"
+        "UPDATE users SET estrategia_busca_id = ?,"
+        " estrategia_origem = COALESCE(NULLIF(estrategia_origem, ''),"
+        " 'padrao_automatica')"
         " WHERE id = ? AND estrategia_busca_id IS NULL",
         (padrao, user_id),
     )
@@ -10952,7 +10996,9 @@ def excluir_estrategia_busca(estrategia_id) -> None:
         conn.execute("DELETE FROM estrategia_busca WHERE id = ?", (estrategia_id,))
 
 
-def definir_estrategia_do_usuario(user_id, estrategia_id) -> None:
+def definir_estrategia_do_usuario(
+    user_id, estrategia_id, *, origem="escolhida_manualmente"
+) -> None:
     user_id = int(user_id)
     estrategia_id = int(estrategia_id or 0)
     with conexao() as conn:
@@ -10966,8 +11012,9 @@ def definir_estrategia_do_usuario(user_id, estrategia_id) -> None:
         else:
             estrategia_id = _id_estrategia_padrao(conn)
         conn.execute(
-            "UPDATE users SET estrategia_busca_id = ? WHERE id = ?",
-            (estrategia_id, user_id),
+            "UPDATE users SET estrategia_busca_id = ?, estrategia_origem = ?"
+            " WHERE id = ?",
+            (estrategia_id, (origem or "")[:40], user_id),
         )
 
 
@@ -10981,4 +11028,742 @@ def vincular_estrategia_padrao(user_id) -> bool:
             " WHERE id = ? AND estrategia_busca_id IS NULL",
             (padrao, int(user_id)),
         )
-        return True
+
+
+# ------------------------------------- estrategia v2: perfil, modo e receitas
+
+# Hosts de arquivos e compartilhamento que já provaram ser onde o conteúdo
+# aparece. O domínio ativo de cada um muda com o tempo: tudo é editável e
+# desativável pelo admin na tela de domínios (card 03).
+HOSTS_LISTA_INICIAL = (
+    ("bunkr.cr", "hospedagem_arquivos"),
+    ("bunkr.si", "hospedagem_arquivos"),
+    ("pixeldrain.com", "hospedagem_arquivos"),
+    ("gofile.io", "hospedagem_arquivos"),
+    ("cyberdrop.me", "hospedagem_arquivos"),
+    ("mega.nz", "hospedagem_arquivos"),
+    ("mediafire.com", "hospedagem_arquivos"),
+    ("saint.to", "hospedagem_arquivos"),
+    ("imgbox.com", "indice_albuns"),
+    ("jpg5.su", "indice_albuns"),
+)
+
+RECEITAS_ESTRATEGIA = (
+    {
+        "nome": "Equilibrada",
+        "descricao": "A receita da estratégia padrão: identidade e site confirmado.",
+        "config": {},
+    },
+    {
+        "nome": "Econômica",
+        "descricao": "Só o @ com dois termos, sem busca por imagem.",
+        "config": {
+            "modelos": ["M1"],
+            "termos": ["vazado", "leaked"],
+            "maximo_consultas": 8,
+            "busca_imagem": False,
+            "busca_imagem_limite": 0,
+            "pos_busca_imagens": False,
+            "pos_busca_validacao": True,
+            "pos_busca_reuploads": False,
+        },
+    },
+    {
+        "nome": "Ampla (investigação)",
+        "descricao": "Mais termos, variações de conteúdo e período de um ano.",
+        "config": {
+            "modelos": ["M1", "M2", "M3"],
+            "termos": [
+                "vazado",
+                "vazada",
+                "vazou",
+                "leaked",
+                "leak",
+                "nude",
+                "nudes",
+                "exposed",
+                "onlyfans",
+                "pack",
+                "conteudo completo",
+                "conteúdo completo",
+                "download",
+                "xvideos",
+                "porn",
+            ],
+            "maximo_termos_m1": 10,
+            "maximo_consultas": 36,
+            "periodo": "y",
+            "varredura_inicial": {
+                "periodo": "",
+                "maximo_consultas": 40,
+                "modelos": ["M1", "M2", "M3"],
+            },
+            "monitoramento": {
+                "periodo": "y",
+                "maximo_consultas": 24,
+                "modelos": ["M1", "M2"],
+            },
+        },
+    },
+    {
+        "nome": "Cirúrgica por site",
+        "descricao": "Identidade e nome dentro dos sites de foco do operador.",
+        "config": {
+            "modelos": ["M1", "M4"],
+            "origens_site": ["focos"],
+            "maximo_consultas": 12,
+        },
+    },
+    {
+        "nome": "Só identidade",
+        "descricao": "Um termo e cinco consultas. Nada de imagem nem pós-busca.",
+        "config": {
+            "modelos": ["M1"],
+            "termos": ["vazado"],
+            "maximo_consultas": 5,
+            "busca_imagem": False,
+            "busca_imagem_limite": 0,
+            "pos_busca_imagens": False,
+            "pos_busca_validacao": False,
+            "pos_busca_reuploads": False,
+        },
+    },
+    {
+        "nome": "Nome comum",
+        "descricao": "Para nomes com homônimos: usa exclusões e contexto da conta.",
+        "config": {
+            "modelos": ["M1", "M2", "M4"],
+            "origens_site": ["focos", "aprovados", "lista_inicial"],
+            "maximo_consultas": 24,
+            "busca_imagem_limite": 4,
+            "limiar_revisao": 35,
+            "limiar_vazamento": 65,
+        },
+    },
+    {
+        "nome": "Homônimo famoso",
+        "descricao": (
+            "Nome sozinho nunca vira consulta; provável vazamento só com "
+            "imagem validada."
+        ),
+        "config": {
+            "modelos": ["M1", "M2", "M4"],
+            "origens_site": ["focos", "aprovados", "lista_inicial"],
+            "maximo_consultas": 20,
+            "busca_imagem_limite": 6,
+            "limiar_revisao": 40,
+            "limiar_vazamento": 70,
+            "exigir_validacao_imagem": True,
+        },
+    },
+)
+
+PERFIS_SUGERIDOS = {
+    "nome_raro": "Equilibrada",
+    "nome_comum": "Nome comum",
+    "homonimo_famoso": "Homônimo famoso",
+}
+
+
+def _adicionar_coluna(conn, tabela: str, coluna: str, definicao: str) -> None:
+    if usando_postgresql():
+        conn.execute(
+            f"ALTER TABLE {tabela} ADD COLUMN IF NOT EXISTS {coluna} {definicao}"
+        )
+        return
+    existentes = {linha["name"] for linha in conn.execute(f"PRAGMA table_info({tabela})")}
+    if coluna not in existentes:
+        conn.execute(f"ALTER TABLE {tabela} ADD COLUMN {coluna} {definicao}")
+
+
+def semear_hosts_lista_inicial() -> int:
+    """Cadastra só o que ainda não existe; rodar de novo não duplica."""
+    inseridos = 0
+    with conexao() as conn:
+        for dominio, tipo in HOSTS_LISTA_INICIAL:
+            cur = conn.execute(
+                """
+                INSERT INTO dominio_suspeito (dominio, tipo, status, origem, motivos)
+                VALUES (?, ?, 'aprovado', 'lista_inicial', '{}')
+                ON CONFLICT (dominio) DO NOTHING
+                """,
+                (dominio, tipo),
+            )
+            inseridos += int(cur.rowcount or 0)
+    return inseridos
+
+
+def hosts_lista_inicial() -> list[dict]:
+    """Hosts da lista inicial ativos, no formato das consultas de nome.
+
+    Um domínio que já existia na lista de domínios entra mesmo sem a marca de
+    origem: a semente não altera o que já estava lá (card 03).
+    """
+    dominios = [dominio for dominio, _ in HOSTS_LISTA_INICIAL]
+    marcadores = ", ".join("?" for _ in dominios)
+    try:
+        with conexao() as conn:
+            linhas = conn.execute(
+                f"""
+                SELECT dominio, tipo FROM dominio_suspeito
+                WHERE status <> 'rejeitado'
+                  AND COALESCE(ativo, 'desconhecido') <> 'nao'
+                  AND (origem = 'lista_inicial' OR dominio IN ({marcadores}))
+                ORDER BY dominio
+                """,
+                tuple(dominios),
+            ).fetchall()
+    except Exception:
+        return []
+    return [
+        {
+            "host": linha["dominio"],
+            "tipo": linha["tipo"],
+            "termo": linha["dominio"].split(".")[0],
+            "padroes": (),
+        }
+        for linha in linhas
+    ]
+
+
+def semear_receitas_estrategia() -> int:
+    """As receitas prontas, criadas uma vez e nunca sobrescritas (card 06)."""
+    from app.core import estrategias_busca
+
+    criadas = 0
+    with conexao() as conn:
+        existentes = {
+            linha["nome"].strip().lower()
+            for linha in conn.execute("SELECT nome FROM estrategia_busca").fetchall()
+        }
+        agora = _agora_utc()
+        for receita in RECEITAS_ESTRATEGIA:
+            if receita["nome"].strip().lower() in existentes:
+                continue
+            # Parte da fábrica (e não da padrão já normalizada): assim os
+            # conjuntos de modo herdam o teto da receita em vez de copiar 18.
+            config = estrategias_busca.normalizar_config(
+                {**estrategias_busca.CONFIG_PADRAO, **receita["config"]}
+            )
+            conn.execute(
+                """
+                INSERT INTO estrategia_busca
+                    (nome, descricao, padrao, config_json, criado_em, atualizado_em)
+                VALUES (?, ?, 0, ?, ?, ?)
+                """,
+                (
+                    receita["nome"],
+                    receita["descricao"],
+                    json.dumps(config, ensure_ascii=False),
+                    agora,
+                    agora,
+                ),
+            )
+            criadas += 1
+    return criadas
+
+
+def _semear_perfil_estrategia(conn) -> None:
+    nomes = {
+        linha["nome"]: linha["id"]
+        for linha in conn.execute("SELECT id, nome FROM estrategia_busca").fetchall()
+    }
+    for perfil, nome in PERFIS_SUGERIDOS.items():
+        estrategia_id = nomes.get(nome)
+        if not estrategia_id:
+            continue
+        conn.execute(
+            "INSERT INTO perfil_nome_estrategia (perfil, estrategia_id, atualizado_em)"
+            " VALUES (?, ?, ?) ON CONFLICT (perfil) DO NOTHING",
+            (perfil, estrategia_id, _agora_utc()),
+        )
+
+
+def mapa_perfil_estrategia() -> dict:
+    """Perfil do nome -> estratégia sugerida (o admin pode trocar)."""
+    try:
+        with conexao() as conn:
+            return {
+                linha["perfil"]: int(linha["estrategia_id"] or 0)
+                for linha in conn.execute(
+                    "SELECT perfil, estrategia_id FROM perfil_nome_estrategia"
+                ).fetchall()
+            }
+    except Exception:
+        return {}
+
+
+def definir_estrategia_do_perfil(perfil: str, estrategia_id) -> None:
+    from app.core import estrategias_busca
+
+    if perfil not in estrategias_busca.PERFIS_NOME or perfil == "nao_definido":
+        raise ValueError("Perfil do nome desconhecido.")
+    estrategia_id = int(estrategia_id or 0)
+    with conexao() as conn:
+        if estrategia_id and not conn.execute(
+            "SELECT id FROM estrategia_busca WHERE id = ?", (estrategia_id,)
+        ).fetchone():
+            raise ValueError("Estratégia de busca não encontrada.")
+        conn.execute(
+            """
+            INSERT INTO perfil_nome_estrategia (perfil, estrategia_id, atualizado_em)
+            VALUES (?, ?, ?)
+            ON CONFLICT (perfil) DO UPDATE SET
+                estrategia_id = excluded.estrategia_id,
+                atualizado_em = excluded.atualizado_em
+            """,
+            (perfil, estrategia_id or None, _agora_utc()),
+        )
+
+
+def _migrar_estrategia_busca_v2() -> None:
+    """Colunas e tabelas dos cards 03 a 11, com as sementes idempotentes."""
+    pk = (
+        "BIGSERIAL PRIMARY KEY"
+        if usando_postgresql()
+        else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    )
+    id_tipo = "BIGINT" if usando_postgresql() else "INTEGER"
+    with conexao() as conn:
+        for coluna, definicao in (
+            ("perfil_nome", "TEXT NOT NULL DEFAULT 'nao_definido'"),
+            ("termos_exclusao", "TEXT NOT NULL DEFAULT ''"),
+            ("termos_contexto", "TEXT NOT NULL DEFAULT ''"),
+            ("estrategia_origem", "TEXT NOT NULL DEFAULT ''"),
+            ("varredura_inicial_em", "TEXT NOT NULL DEFAULT ''"),
+            ("varredura_inicial_execucao_id", f"{id_tipo}"),
+            ("escalada_pendente", "TEXT NOT NULL DEFAULT ''"),
+        ):
+            _adicionar_coluna(conn, "users", coluna, definicao)
+        for coluna, definicao in (
+            ("estrategia_id", f"{id_tipo}"),
+            ("estrategia_nome", "TEXT NOT NULL DEFAULT ''"),
+            ("provedor", "TEXT NOT NULL DEFAULT ''"),
+            ("modo", "TEXT NOT NULL DEFAULT ''"),
+            ("chamadas", "INTEGER NOT NULL DEFAULT 1"),
+            ("resultados", "INTEGER NOT NULL DEFAULT 0"),
+            ("candidatos", "INTEGER NOT NULL DEFAULT 0"),
+            ("escalada", "TEXT NOT NULL DEFAULT ''"),
+        ):
+            _adicionar_coluna(conn, "consulta_log", coluna, definicao)
+        _adicionar_coluna(conn, "busca_execucao", "modo", "TEXT NOT NULL DEFAULT ''")
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS perfil_nome_estrategia (
+                perfil TEXT PRIMARY KEY,
+                estrategia_id {id_tipo},
+                atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS escalada_busca_log (
+                id {pk},
+                criadora_id {id_tipo} NOT NULL,
+                execucao_id {id_tipo},
+                estrategia_id {id_tipo},
+                acao TEXT NOT NULL DEFAULT '',
+                motivo TEXT NOT NULL DEFAULT '',
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS escalada_busca_log_conta"
+            " ON escalada_busca_log (criadora_id, criado_em)"
+        )
+    semear_hosts_lista_inicial()
+    semear_receitas_estrategia()
+    with conexao() as conn:
+        _semear_perfil_estrategia(conn)
+        # Contas antigas já estavam na padrão: registra a origem do vínculo
+        # uma vez, para o relatório distinguir do vínculo escolhido depois.
+        conn.execute(
+            "UPDATE users SET estrategia_origem = 'padrao_automatica'"
+            " WHERE estrategia_origem = '' AND estrategia_busca_id IS NOT NULL"
+        )
+
+
+def dados_estrategia_do_usuario(user_id) -> dict:
+    """Perfil do nome, termos da criadora e origem do vínculo da estratégia."""
+    from app.core import estrategias_busca
+
+    with conexao() as conn:
+        linha = conn.execute(
+            """
+            SELECT u.perfil_nome, u.termos_exclusao, u.termos_contexto,
+                   u.estrategia_origem, u.varredura_inicial_em,
+                   u.escalada_pendente
+            FROM users u WHERE u.id = ?
+            """,
+            (int(user_id),),
+        ).fetchone()
+    if not linha:
+        return {
+            "perfil_nome": "nao_definido",
+            "termos_exclusao": [],
+            "termos_contexto": [],
+            "estrategia_origem": "",
+            "varredura_inicial_em": "",
+            "escalada_pendente": {},
+        }
+    registro = dict(linha)
+    perfil = registro.get("perfil_nome") or "nao_definido"
+    registro["perfil_nome"] = (
+        perfil if perfil in estrategias_busca.PERFIS_NOME else "nao_definido"
+    )
+
+    def _lista(valor):
+        return [item.strip() for item in str(valor or "").split("\n") if item.strip()]
+
+    registro["termos_exclusao"] = _lista(registro.get("termos_exclusao"))
+    registro["termos_contexto"] = _lista(registro.get("termos_contexto"))
+    pendente = registro.get("escalada_pendente") or ""
+    try:
+        registro["escalada_pendente"] = json.loads(pendente) if pendente else {}
+    except (TypeError, ValueError):
+        registro["escalada_pendente"] = {}
+    return registro
+
+
+def definir_perfil_nome(user_id, perfil: str) -> None:
+    from app.core import estrategias_busca
+
+    perfil = (perfil or "nao_definido").strip().lower()
+    if perfil not in estrategias_busca.PERFIS_NOME:
+        raise ValueError("Perfil do nome desconhecido.")
+    with conexao() as conn:
+        conn.execute(
+            "UPDATE users SET perfil_nome = ? WHERE id = ?", (perfil, int(user_id))
+        )
+
+
+def definir_termos_da_criadora(user_id, exclusao="", contexto="") -> None:
+    from app.core.consultas_vazamento import (
+        MAXIMO_TERMOS_CONTEXTO,
+        MAXIMO_TERMOS_EXCLUSAO,
+    )
+
+    def _limpar(valor, limite):
+        itens = []
+        for item in re.split(r"[\n,;]", str(valor or "")):
+            item = " ".join(item.split())
+            if item and item.lower() not in {i.lower() for i in itens}:
+                itens.append(item[:40])
+        return "\n".join(itens[:limite])
+
+    with conexao() as conn:
+        conn.execute(
+            "UPDATE users SET termos_exclusao = ?, termos_contexto = ? WHERE id = ?",
+            (
+                _limpar(exclusao, MAXIMO_TERMOS_EXCLUSAO),
+                _limpar(contexto, MAXIMO_TERMOS_CONTEXTO),
+                int(user_id),
+            ),
+        )
+
+
+def sugestao_estrategia(user_id) -> dict | None:
+    """Estratégia sugerida pelo perfil do nome, se ainda não for a atual."""
+    dados = dados_estrategia_do_usuario(user_id)
+    perfil = dados["perfil_nome"]
+    if perfil == "nao_definido" or dados.get("estrategia_origem") == "mantida_manual":
+        return None
+    estrategia_id = mapa_perfil_estrategia().get(perfil)
+    if not estrategia_id or estrategia_id == obter_estrategia_do_usuario(user_id):
+        return None
+    estrategia = obter_estrategia_busca(estrategia_id)
+    if not estrategia:
+        return None
+    return {
+        "perfil": perfil,
+        "estrategia_id": estrategia_id,
+        "estrategia_nome": estrategia["nome"],
+    }
+
+
+def aplicar_estrategia_sugerida(user_id) -> dict | None:
+    sugestao = sugestao_estrategia(user_id)
+    if not sugestao:
+        return None
+    definir_estrategia_do_usuario(
+        user_id, sugestao["estrategia_id"], origem="sugerida_aceita"
+    )
+    return sugestao
+
+
+def marcar_estrategia_mantida(user_id) -> None:
+    """O admin viu a sugestão e escolheu continuar na estratégia atual."""
+    with conexao() as conn:
+        conn.execute(
+            "UPDATE users SET estrategia_origem = 'mantida_manual' WHERE id = ?",
+            (int(user_id),),
+        )
+
+
+def modo_busca_da_conta(user_id) -> str:
+    """Conta sem varredura inicial concluída começa pela varredura completa."""
+    dados = dados_estrategia_do_usuario(user_id)
+    return "inicial" if not dados.get("varredura_inicial_em") else "continuo"
+
+
+def concluir_varredura_inicial(user_id, execucao_id=None) -> None:
+    with conexao() as conn:
+        conn.execute(
+            "UPDATE users SET varredura_inicial_em = ?,"
+            " varredura_inicial_execucao_id = ? WHERE id = ?",
+            (_agora_utc(), execucao_id or None, int(user_id)),
+        )
+
+
+def reabrir_varredura_inicial(user_id) -> None:
+    """O admin pediu para refazer tudo: a próxima busca volta ao modo inicial."""
+    with conexao() as conn:
+        conn.execute(
+            "UPDATE users SET varredura_inicial_em = '',"
+            " varredura_inicial_execucao_id = NULL WHERE id = ?",
+            (int(user_id),),
+        )
+
+
+def registrar_modo_execucao(execucao_id, modo: str) -> None:
+    with conexao() as conn:
+        conn.execute(
+            "UPDATE busca_execucao SET modo = ? WHERE id = ?",
+            ((modo or "")[:20], int(execucao_id)),
+        )
+
+
+def agendar_escalada(user_id, decisao: dict) -> None:
+    with conexao() as conn:
+        conn.execute(
+            "UPDATE users SET escalada_pendente = ? WHERE id = ?",
+            (
+                json.dumps(
+                    {
+                        "acao": decisao.get("acao", ""),
+                        "motivo": decisao.get("motivo", ""),
+                        "estrategia_id": int(decisao.get("estrategia_id") or 0),
+                        "agendada_em": _agora_utc(),
+                    },
+                    ensure_ascii=False,
+                ),
+                int(user_id),
+            ),
+        )
+
+
+def consumir_escalada_pendente(user_id) -> dict:
+    """Lê e limpa a escalada agendada: cada uma vale para uma execução só."""
+    dados = dados_estrategia_do_usuario(user_id).get("escalada_pendente") or {}
+    if not dados:
+        return {}
+    with conexao() as conn:
+        conn.execute(
+            "UPDATE users SET escalada_pendente = '' WHERE id = ?", (int(user_id),)
+        )
+    return dados
+
+
+def registrar_escalada(
+    criadora_id, execucao_id, acao: str, motivo: str, estrategia_id=0
+) -> None:
+    with conexao() as conn:
+        conn.execute(
+            """
+            INSERT INTO escalada_busca_log
+                (criadora_id, execucao_id, estrategia_id, acao, motivo, criado_em)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                int(criadora_id),
+                execucao_id or None,
+                int(estrategia_id or 0) or None,
+                (acao or "")[:40],
+                (motivo or "")[:500],
+                _agora_utc(),
+            ),
+        )
+
+
+def contar_escaladas(criadora_id, dias: int = 7) -> int:
+    corte = (datetime.now(timezone.utc) - timedelta(days=max(1, int(dias)))).isoformat()
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT COUNT(*) AS total FROM escalada_busca_log"
+            " WHERE criadora_id = ? AND criado_em >= ?",
+            (int(criadora_id), corte),
+        ).fetchone()
+    return int((linha["total"] if linha else 0) or 0)
+
+
+def listar_escaladas(criadora_id, limite: int = 10) -> list[dict]:
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                "SELECT acao, motivo, execucao_id, criado_em FROM escalada_busca_log"
+                " WHERE criadora_id = ? ORDER BY id DESC LIMIT ?",
+                (int(criadora_id), int(limite)),
+            ).fetchall()
+        ]
+
+
+def contar_buscas_sem_novos(criadora_id, limite: int = 3) -> int:
+    """Quantas buscas contínuas seguidas terminaram sem candidato novo."""
+    with conexao() as conn:
+        linhas = conn.execute(
+            """
+            SELECT resumo_json FROM busca_execucao
+            WHERE criadora_id = ? AND status = 'concluida'
+            ORDER BY id DESC LIMIT ?
+            """,
+            (int(criadora_id), max(1, int(limite))),
+        ).fetchall()
+    seguidas = 0
+    for linha in linhas:
+        resumo = linha["resumo_json"]
+        if not isinstance(resumo, dict):
+            try:
+                resumo = json.loads(resumo or "{}")
+            except (TypeError, ValueError):
+                resumo = {}
+        if str(resumo.get("modo") or "").startswith("inicial"):
+            break
+        if int(resumo.get("novos") or 0) == 0:
+            seguidas += 1
+        else:
+            break
+    return seguidas
+
+
+def cancelar_jobs_imagem_pendentes(criadora_id, motivo="sem consentimento") -> int:
+    """Revogação de consentimento para a fila de imagens da conta."""
+    with conexao() as conn:
+        cur = conn.execute(
+            """
+            UPDATE candidato_imagem_job
+               SET estado = 'cancelado', mensagem = ?, atualizado_em = ?
+             WHERE criadora_id = ? AND estado = 'pendente'
+            """,
+            ((motivo or "")[:200], _agora_utc(), int(criadora_id)),
+        )
+        return int(cur.rowcount or 0)
+
+
+def rebaixar_sem_imagem_validada(execucao_id, criadora_id) -> int:
+    """Sem imagem validada, nada é marcado como provável vazamento (card 06)."""
+    with conexao() as conn:
+        cur = conn.execute(
+            """
+            UPDATE search_candidates
+               SET classificacao = 'indefinido'
+             WHERE execucao_id = ? AND user_id = ?
+               AND classificacao = 'provavel_vazamento'
+               AND NOT EXISTS (
+                   SELECT 1 FROM avaliacao_candidato a
+                    WHERE a.candidato_id = search_candidates.id
+                      AND a.faixa = 'validado'
+               )
+            """,
+            (int(execucao_id), int(criadora_id)),
+        )
+        return int(cur.rowcount or 0)
+
+
+def rendimento_consultas(desde="", ate="") -> list[dict]:
+    """Chamadas, candidatos e confirmados por bloco, provedor e criadora."""
+    filtros = []
+    parametros: list = []
+    if desde:
+        filtros.append("e.criada_em >= ?")
+        parametros.append(desde)
+    if ate:
+        filtros.append("e.criada_em <= ?")
+        parametros.append(ate)
+    onde = (" WHERE " + " AND ".join(filtros)) if filtros else ""
+    with conexao() as conn:
+        linhas = conn.execute(
+            f"""
+            WITH base AS (
+                SELECT l.id, l.estrategia_id, l.estrategia_nome, l.modelo,
+                       l.provedor, l.modo, l.chamadas, l.resultados, l.candidatos,
+                       l.escalada, e.criadora_id, u.public_name,
+                       u.estrategia_origem
+                FROM consulta_log l
+                JOIN busca_execucao e ON e.id = l.execucao_id
+                LEFT JOIN users u ON u.id = e.criadora_id
+                {onde}
+            ),
+            confirmados AS (
+                SELECT l.id AS log_id, COUNT(DISTINCT c.id) AS total
+                FROM consulta_log l
+                JOIN search_candidates c ON c.consulta_log_id = l.id
+                JOIN avaliacao_candidato a ON a.candidato_id = c.id
+                WHERE a.decisao_humana = 'confirmado'
+                GROUP BY l.id
+            )
+            SELECT b.estrategia_id, b.estrategia_nome, b.modelo, b.provedor,
+                   b.modo, b.escalada, b.criadora_id, b.public_name,
+                   b.estrategia_origem,
+                   COALESCE(SUM(b.chamadas), 0) AS chamadas,
+                   COALESCE(SUM(b.resultados), 0) AS resultados,
+                   COALESCE(SUM(b.candidatos), 0) AS candidatos,
+                   COALESCE(SUM(cf.total), 0) AS confirmados
+            FROM base b LEFT JOIN confirmados cf ON cf.log_id = b.id
+            GROUP BY b.estrategia_id, b.estrategia_nome, b.modelo, b.provedor,
+                     b.modo, b.escalada, b.criadora_id, b.public_name,
+                     b.estrategia_origem
+            ORDER BY chamadas DESC, confirmados DESC
+            """,
+            tuple(parametros),
+        ).fetchall()
+    return [dict(linha) for linha in linhas]
+
+
+def calibracao_notas(limiar_atual=30) -> dict:
+    """Faixas de nota contra o desfecho humano, só como sugestão (card 10)."""
+    faixas = {f"{inicio}-{inicio + 9}": {"confirmados": 0, "descartados": 0}
+              for inicio in range(0, 100, 10)}
+    with conexao() as conn:
+        linhas = conn.execute(
+            """
+            SELECT c.nota AS nota, a.decisao_humana AS decisao
+            FROM search_candidates c
+            JOIN avaliacao_candidato a ON a.candidato_id = c.id
+            WHERE a.decisao_humana IN ('confirmado', 'rejeitado')
+            """
+        ).fetchall()
+    confirmados = descartados = 0
+    for linha in linhas:
+        nota = max(0, min(99, int(linha["nota"] or 0)))
+        chave = f"{(nota // 10) * 10}-{(nota // 10) * 10 + 9}"
+        if linha["decisao"] == "confirmado":
+            faixas[chave]["confirmados"] += 1
+            confirmados += 1
+        else:
+            faixas[chave]["descartados"] += 1
+            descartados += 1
+    limiar = max(0, int(limiar_atual or 0))
+    abaixo = sum(
+        dados["confirmados"]
+        for chave, dados in faixas.items()
+        if int(chave.split("-")[1]) < limiar
+    )
+    acima = sum(
+        dados["descartados"]
+        for chave, dados in faixas.items()
+        if int(chave.split("-")[0]) >= limiar + 10
+    )
+    return {
+        "faixas": faixas,
+        "confirmados": confirmados,
+        "descartados": descartados,
+        "resumo": [
+            f"Com o corte atual em {limiar}, {abaixo} confirmado(s) ficariam de fora.",
+            f"Um corte em {limiar + 10} deixaria de enviar {acima} descartado(s) "
+            "à revisão.",
+        ],
+        "limiar_atual": limiar,
+    }

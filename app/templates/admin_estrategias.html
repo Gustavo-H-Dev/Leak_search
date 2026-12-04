@@ -15,7 +15,10 @@
         nova; o vínculo de cada conta fica na tela de usuário.
       </p>
     </div>
-    <a class="ds-btn ds-btn--primario ds-btn--pequeno" href="/admin/estrategias/nova">Nova estratégia</a>
+    <div class="flex flex-wrap gap-2">
+      <a class="ds-btn ds-btn--secundario ds-btn--pequeno" href="/admin/estrategias/rendimento">Rendimento</a>
+      <a class="ds-btn ds-btn--primario ds-btn--pequeno" href="/admin/estrategias/nova">Nova estratégia</a>
+    </div>
   </header>
 
   {% if mensagem %}<p class="ds-alerta ds-alerta--sucesso" role="status">{{ mensagem }}</p>{% endif %}
@@ -78,6 +81,32 @@
     </p>
   </div>
   {% endif %}
+
+  <section class="ds-card grid gap-3" aria-labelledby="perfis-titulo">
+    <h2 class="ds-card__titulo" id="perfis-titulo">Perfil do nome → estratégia sugerida</h2>
+    <p class="ds-card__texto">
+      Quando o admin marca o perfil do nome na conta, o sistema sugere a
+      estratégia abaixo. A sugestão nunca troca sozinha: a conta mostra
+      "Aplicar" ou "Manter a atual".
+    </p>
+    <form method="post" action="/admin/estrategias/perfis" class="grid gap-3 sm:grid-cols-2">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {% for perfil in ("nome_raro", "nome_comum", "homonimo_famoso") %}
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="perfil-{{ perfil }}">{{ perfis_nome[perfil] }}</label>
+        <select class="ds-input" id="perfil-{{ perfil }}" name="perfil_{{ perfil }}">
+          <option value="0">— sem sugestão —</option>
+          {% for item in estrategias %}
+          <option value="{{ item.id }}"{% if perfis_sugeridos.get(perfil) == item.id %} selected{% endif %}>{{ item.nome }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endfor %}
+      <div class="sm:col-span-2">
+        <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Salvar sugestões</button>
+      </div>
+    </form>
+  </section>
 
   <div class="flex flex-wrap gap-2">
     <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/admin">Voltar para o admin</a>

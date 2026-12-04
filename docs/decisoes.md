@@ -1604,3 +1604,65 @@ uma estratégia usada por qualquer conta também não — a tela pede para troca
 vínculo dessas contas antes. O banco garante uma única padrão por vez com um
 índice parcial. Os pesos internos da pontuação continuam fixos; só os dois
 limiares entram na estratégia.
+
+### D128 — Estratégia em linguagem de operação, com dois modos
+
+Os cards de estratégia do Trello viraram uma evolução da tela de D127, sem
+migração destrutiva:
+
+1. **Nomes humanos.** M1 a M5, F, Lens e `site_m4` continuam só no código e no
+   banco. A interface usa "@ + termo de vazamento", "Nome + site já confirmado",
+   "Variações de tipo de conteúdo", "Busca em site específico", "Formato antigo
+   (legado)" e "Busca reversa por imagem", com ajuda curta em cada campo. Um
+   filtro Jinja (`bloco`) traduz o código também no histórico e nos logs.
+2. **Um bloco de site.** O antigo foco (F) e o antigo M4 viraram o bloco "Busca
+   em site específico", com quatro origens marcáveis: focos do operador, hosts
+   confirmados, lista inicial e sites de vazamento. A ordem de prioridade é essa;
+   consulta repetida entra uma vez. O foco continua entrando sempre, como antes;
+   o bloco liga as outras origens. Estratégia antiga com `site_m4` vira origem
+   "hosts confirmados"; `usar_focos` vira "focos".
+3. **Lista inicial de hosts.** `dominio_suspeito` recebeu uma semente idempotente
+   com hospedagens e índices de arquivos (bunkr, pixeldrain, gofile, cyberdrop,
+   mega, mediafire, saint, imgbox, jpg5). Só entra o que ainda não existe; a
+   origem `lista_inicial` marca o que veio da semente. O bloco de nome + site usa
+   a lista com o interruptor ligado por padrão, sem exigir aprovação prévia.
+4. **Exclusão e contexto.** A estratégia tem termos de exclusão; cada conta tem
+   exclusão e contexto próprios. Exclusão vira `-termo` nas consultas de nome e
+   penaliza 15 pontos (até 30) quem traz o termo no título/trecho; contexto entra
+   nas consultas de nome de nome comum/homônimo e soma 8 pontos (até 16).
+5. **Perfil do nome.** `users.perfil_nome` (não definido, raro, comum, homônimo
+   famoso) e a tabela `perfil_nome_estrategia` guardam a sugestão. O sistema só
+   sugere: a conta mostra "Aplicar", "Manter a atual" ou deixa o admin escolher.
+   A origem do vínculo (`padrao_automatica`, `sugerida_aceita`,
+   `escolhida_manualmente`, `mantida_manual`) fica em `users.estrategia_origem`.
+6. **Receitas prontas.** Sete estratégias são semeadas uma vez, por nome, sem
+   tocar na padrão: Equilibrada, Econômica, Ampla, Cirúrgica por site, Só
+   identidade, Nome comum e Homônimo famoso. A receita de homônimo exige imagem
+   validada para marcar provável vazamento (`exigir_validacao_imagem`).
+7. **Provedores em paralelo.** `provedor=todos` roda a mesma consulta em todos
+   os provedores de texto configurados, com limite de concorrência e tempo por
+   consulta. Falha de um não derruba a busca: o erro fica no resumo e os
+   resultados são unidos por URL normalizada, guardando de qual(is) provedor(es)
+   veio cada um. A cota é contada por provedor (`chamadas_por_provedor`).
+8. **Rosto só com autorização.** O passo de validação por rosto consulta os
+   consentimentos de imagem e biometria na hora da execução. Sem os dois, o passo
+   é pulado e o motivo fica no resumo da busca; quando roda, a auditoria registra
+   a versão do termo. Revogar já cancelava a fila de imagens. A retenção de dados
+   biométricos é um campo da estratégia, sem valor padrão (0 = a definir).
+9. **Varredura inicial e monitoramento.** Os mesmos campos (período, teto,
+   blocos, imagem e pós-busca) existem em dois conjuntos: `varredura_inicial` e
+   `monitoramento`. Conta sem `varredura_inicial_em` roda a inicial e grava a
+   data; depois entra no contínuo. O admin pode refazer a varredura completa. A
+   prévia mostra as consultas dos dois modos separadas, e cada execução grava o
+   modo.
+10. **Rendimento.** `consulta_log` ganhou estratégia, provedor, modo, chamadas,
+    resultados e candidatos. A tela `/admin/estrategias/rendimento` agrupa por
+    bloco, estratégia, provedor, criadora e origem do vínculo, com CSV e as
+    faixas de nota contra o desfecho humano. A calibração só sugere; nenhum corte
+    muda sozinho.
+11. **Escalada.** Regra fixa "se condição então ação", desligada por padrão:
+    menos de X candidatos novos ou N buscas seguidas sem novidade; ação é rodar a
+    varredura inicial, outra estratégia ou ligar as variações de conteúdo uma
+    vez. Proteções: máximo por semana e por mês, sem encadear escalada. A decisão
+    fica em `escalada_busca_log` e a próxima execução é marcada em
+    `users.escalada_pendente`, consumida uma única vez.

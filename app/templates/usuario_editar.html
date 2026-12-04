@@ -4,7 +4,27 @@
 <section class="auth-card">
   <h1>Editar usuário</h1>
   {% if erro %}<p class="erro" role="alert">{{ erro }}</p>{% endif %}
+  {% if mensagem %}<p class="sucesso" role="status">{{ mensagem }}</p>{% endif %}
   <p>Cadastro: {{ usuario.created_at }} · E-mail {{ "confirmado" if usuario.email_verified else "pendente" }}</p>
+
+  {% if sugestao %}
+  <div class="ds-alerta" role="note">
+    <p>
+      O perfil do nome é <strong>{{ perfis_nome[sugestao.perfil] }}</strong>.
+      Sugerida: <strong>{{ sugestao.estrategia_nome }}</strong>.
+      O sistema não troca sozinho.
+    </p>
+    <form method="post" action="/usuarios/{{ usuario.id }}/estrategia-sugerida">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="button button-primary" type="submit">Aplicar sugerida</button>
+    </form>
+    <form method="post" action="/usuarios/{{ usuario.id }}/estrategia-sugerida/manter">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="button button-secondary" type="submit">Manter a atual</button>
+    </form>
+  </div>
+  {% endif %}
+
   <form method="post" action="/usuarios/{{ usuario.id }}/editar">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <label class="field-label" for="username">Usuário</label>
@@ -39,7 +59,32 @@
       </option>
       {% endfor %}
     </select>
-    <p>Define como a busca desta conta é montada. O admin edita os detalhes em <a href="/admin/estrategias">Estratégias de busca</a>.</p>
+    <p>
+      Define como a busca desta conta é montada.
+      {% if estrategia_dados.estrategia_origem == "sugerida_aceita" %}
+      Vínculo aceito a partir da sugestão do perfil.
+      {% elif estrategia_dados.estrategia_origem == "escolhida_manualmente" %}
+      Vínculo escolhido manualmente.
+      {% endif %}
+      O admin edita os detalhes em <a href="/admin/estrategias">Estratégias de busca</a>.
+    </p>
+
+    <label class="field-label" for="perfil-nome">Perfil do nome</label>
+    <select id="perfil-nome" name="perfil_nome">
+      {% for valor, rotulo in perfis_nome.items() %}
+      <option value="{{ valor }}"{% if valor == estrategia_dados.perfil_nome %} selected{% endif %}>{{ rotulo }}</option>
+      {% endfor %}
+    </select>
+    <p>O perfil só sugere uma estratégia; nada muda sem o admin confirmar.</p>
+
+    <label class="field-label" for="termos-exclusao">Termos de exclusão desta criadora</label>
+    <textarea id="termos-exclusao" name="termos_exclusao" rows="3">{{ estrategia_dados.termos_exclusao|join("\n") }}</textarea>
+    <p>Um por linha. Entram como <code>-termo</code> nas consultas de nome e tiram pontos de quem traz o termo.</p>
+
+    <label class="field-label" for="termos-contexto">Termos de contexto desta criadora</label>
+    <textarea id="termos-contexto" name="termos_contexto" rows="3">{{ estrategia_dados.termos_contexto|join("\n") }}</textarea>
+    <p>Um por linha (cidade, nome artístico, plataforma). Entram nas consultas de nome quando o perfil é nome comum ou homônimo famoso.</p>
+
     <label class="field-label" for="senha">Nova senha (opcional, mínimo 12 caracteres)</label>
     <input id="senha" name="senha" type="password" minlength="12" maxlength="128" autocomplete="new-password">
     <label class="field-label" for="confirmar-senha">Confirme a nova senha</label>
@@ -48,5 +93,34 @@
     <button type="submit">Salvar alterações</button>
     <a class="button button-secondary" href="/usuarios">Cancelar</a>
   </form>
+
+  <section class="ds-card">
+    <h2 class="ds-card__titulo">Modo da busca</h2>
+    <p>
+      {% if modo_busca == "inicial" %}
+      A próxima busca desta conta será a <strong>varredura inicial</strong>.
+      {% else %}
+      A conta está no <strong>monitoramento contínuo</strong>.
+      {% endif %}
+    </p>
+    <form method="post" action="/usuarios/{{ usuario.id }}/varredura-inicial">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="button button-secondary" type="submit">Refazer varredura completa</button>
+    </form>
+  </section>
+
+  {% if escaladas %}
+  <section class="ds-card">
+    <h2 class="ds-card__titulo">Escaladas recentes</h2>
+    <ul class="ds-lista">
+      {% for item in escaladas %}
+      <li class="ds-lista__item">
+        <span class="text-sm text-texto">{{ item.motivo }}</span>
+        <span class="ds-badge ds-badge--neutro">{{ item.criado_em[:16].replace("T", " ") }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
 </section>
 {% endblock %}

@@ -86,8 +86,13 @@
     {% if vazamento_status.erro_instagram %}
     <p class="api-status api-status-missing">Instagram não consultado: {{ vazamento_status.erro_instagram }}</p>
     {% endif %}
+    {% if vazamento_status.resumo.etapas_puladas %}
+    <p class="api-status api-status-missing">
+      Etapas puladas nesta busca: {{ vazamento_status.resumo.etapas_puladas|join("; ") }}
+    </p>
+    {% endif %}
     {% if vazamento_status.por_consulta %}
-    <ul>{% for item in vazamento_status.por_consulta %}<li>{% if item.modelo %}<strong>{{ item.modelo }}</strong> · {% endif %}<code>{{ item.consulta }}</code>: {{ item.resultados }} resultado(s)</li>{% endfor %}</ul>
+    <ul>{% for item in vazamento_status.por_consulta %}<li>{% if item.modelo %}<strong>{{ item.modelo|bloco }}</strong> · {% endif %}<code>{{ item.consulta }}</code>: {{ item.resultados }} resultado(s)</li>{% endfor %}</ul>
     {% endif %}
     {% endif %}
   </div>

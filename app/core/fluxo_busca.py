@@ -7,8 +7,10 @@ from app import db
 from app.core import (
     busca_imagem,
     busca_provedores,
+    consentimento,
     consultas_vazamento,
     dominios_suspeitos,
+    escalada_busca,
     estrategias_busca,
     instagram,
     perfis_monitorados,
@@ -149,6 +151,7 @@ def executar(
     consultas=None,
     execucao_id: int | None = None,
     estrategia: dict | None = None,
+    modo: str = "",
     progresso=None,
 ) -> dict:
     """Executa a busca completa e devolve o resumo final da execucao.
@@ -161,7 +164,24 @@ def executar(
     # SQLite devolve sqlite3.Row (sem .get); o fluxo usa dicionario.
     criadora = dict(criadora)
     criadora_id = criadora["id"]
-    config = estrategias_busca.normalizar_config(estrategia) if estrategia else None
+    conta = db.dados_estrategia_do_usuario(criadora_id)
+    base_config = estrategias_busca.normalizar_config(estrategia) if estrategia else None
+    modo = modo or db.modo_busca_da_conta(criadora_id)
+    # Uma escalada agendada vale para esta execução só: inicial, outra
+    # estratégia ou variações de conteúdo ligadas apenas agora (card 11).
+    pendente = db.consumir_escalada_pendente(criadora_id) if base_config else {}
+    if pendente.get("acao") == "varredura_inicial":
+        modo = "inicial"
+    elif pendente.get("acao") == "outra_estrategia":
+        alternativa = db.obter_estrategia_busca(pendente.get("estrategia_id") or 0)
+        if alternativa:
+            base_config = alternativa["config"]
+    config = (
+        estrategias_busca.config_efetiva(base_config, modo) if base_config else None
+    )
+    if config and pendente.get("acao") == "variacoes":
+        if "M3" not in config["modelos"]:
+            config = {**config, "modelos": [*config["modelos"], "M3"]}
     if config:
         termos = config["termos"]
         sites = config["sites"]
@@ -174,6 +194,10 @@ def executar(
         limiar_vazamento = pontuacao.limiar_vazamento()
     if execucao_id is None:
         execucao_id = db.criar_busca_execucao(criadora_id, provedor, termos)
+    try:
+        db.registrar_modo_execucao(execucao_id, modo)
+    except Exception:
+        logger.exception("Falha ao registrar o modo da execução")
 
     def avisar(etapa, concluidas=0, total=0, resultados=0):
         if progresso is None:
@@ -190,8 +214,16 @@ def executar(
     arrobas, variantes, paginas_oficiais = dados_do_perfil(criadora)
     nome_base = variantes_nome.nome_base(arrobas)
     if consultas is None:
-        if config:
-            planos = estrategias_busca.gerar_planos(config, arrobas, nome)
+        if base_config:
+            planos = estrategias_busca.gerar_planos(
+                base_config,
+                arrobas,
+                nome,
+                modo=modo,
+                perfil_nome=conta["perfil_nome"],
+                termos_exclusao=conta["termos_exclusao"],
+                termos_contexto=conta["termos_contexto"],
+            )
         else:
             planos = consultas_vazamento.gerar_consultas_priorizadas(
                 arrobas,
@@ -208,8 +240,20 @@ def executar(
         ]
     # Busca por imagem: onde as fotos dela já apareceram. Só a SerpApi tem
     # Lens; com o TinyFish a etapa é pulada, sem afetar o texto.
+    # A busca por imagem continua só no SerpAPI, inclusive no modo paralelo.
     planos_imagem = []
-    if provedor == "serpapi" and (not config or config["busca_imagem"]):
+    if (
+        (
+            provedor == "serpapi"
+            # No modo paralelo, a imagem só entra quando a SerpApi está
+            # configurada: é ela que atende o Lens.
+            or (
+                provedor == estrategias_busca.PROVEDOR_PARALELO
+                and busca_provedores.configurado("serpapi")
+            )
+        )
+        and (not config or config["busca_imagem"])
+    ):
         try:
             if config:
                 planos_imagem = busca_imagem.planos(
@@ -225,6 +269,10 @@ def executar(
     resumo = {
         "execucao_id": execucao_id,
         "provedor": provedor,
+        "modo": modo,
+        "estrategia_id": int((estrategia or {}).get("id") or 0),
+        "estrategia_nome": (estrategia or {}).get("nome", ""),
+        "escalada": pendente.get("acao", ""),
         "arrobas": arrobas,
         "consultas": consultas,
         "total_resultados": 0,
@@ -242,6 +290,9 @@ def executar(
         "nome_base": nome_base,
         "grupos": 0,
         "dominios_sugeridos": 0,
+        "etapas_puladas": [],
+        "por_provedor": {},
+        "chamadas_por_provedor": {},
     }
 
     if arroba_invalida:
@@ -280,9 +331,33 @@ def executar(
     for indice, plano in enumerate(todos_planos, start=1):
         consulta = plano["consulta"]
         imagem = plano.get("imagem_url") or ""
+        provedores_consulta = [provedor]
+        if not imagem and provedor == estrategias_busca.PROVEDOR_PARALELO:
+            provedores_consulta = [
+                nome
+                for nome in busca_provedores.PROVEDORES_TEXTO
+                if busca_provedores.configurado(nome)
+            ] or [provedor]
+        chamadas = len(provedores_consulta)
+        for nome_provedor in provedores_consulta:
+            resumo["chamadas_por_provedor"][nome_provedor] = (
+                resumo["chamadas_por_provedor"].get(nome_provedor, 0) + 1
+            )
         try:
             if imagem:
                 resultados = busca_provedores.buscar_imagem(imagem)
+            elif provedor == estrategias_busca.PROVEDOR_PARALELO:
+                resultados, erros_paralelo = busca_provedores.buscar_paralelo(
+                    consulta,
+                    provedores_consulta,
+                    engine=engine,
+                    parametros=parametros,
+                )
+                if erros_paralelo:
+                    falhas += 1
+                    resumo["erros"].extend(
+                        f"{consulta[:100]}: {erro}" for erro in erros_paralelo
+                    )
             else:
                 resultados = busca_provedores.buscar(
                     provedor,
@@ -297,22 +372,35 @@ def executar(
             resumo["erros"].append(f"{consulta[:120]}: {erro}")
             resultados = []
         try:
+            parametros_log = dict(plano.get("parametros") or {})
+            parametros_log["provedores"] = provedores_consulta
             log_id = db.registrar_consulta_log(
                 execucao_id,
                 plano["modelo"],
                 consulta,
-                plano.get("parametros"),
+                parametros_log,
                 [
                     {"url": candidato.url, "posicao": posicao}
                     for posicao, candidato in enumerate(resultados, start=1)
                 ],
                 resultados[0].resposta_bruta if resultados else {},
+                estrategia_id=int((estrategia or {}).get("id") or 0),
+                estrategia_nome=(estrategia or {}).get("nome", ""),
+                provedor=",".join(provedores_consulta),
+                modo=modo,
+                chamadas=chamadas,
+                resultados=len(resultados),
+                escalada=pendente.get("acao", ""),
             )
         except Exception:
             logger.exception("Falha ao registrar a consulta no log")
             log_id = None
         for posicao, candidato in enumerate(resultados, start=1):
             origem_consulta.setdefault(candidato.url, (log_id, posicao))
+            for nome_provedor in candidato.provedores or (candidato.provedor,):
+                resumo["por_provedor"][nome_provedor] = (
+                    resumo["por_provedor"].get(nome_provedor, 0) + 1
+                )
             if imagem:
                 urls_de_imagem.add(candidato.url)
         resumo["por_consulta"].append(
@@ -358,6 +446,8 @@ def executar(
             origem_imagem=candidato.url in urls_de_imagem,
             tipo_fonte=fonte["tipo_fonte"],
             uso_misto=candidato.dominio in contexto_fonte["uso_misto"],
+            termos_exclusao=conta["termos_exclusao"],
+            termos_contexto=conta["termos_contexto"],
             limiar_revisao=limiar_revisao,
             limiar_vazamento=limiar_vazamento,
         )
@@ -391,6 +481,19 @@ def executar(
             }
         )
     resumo["grupos"] = len(chaves_vistas)
+
+    # Fecha o rendimento de cada consulta (card 10): quantos resultados
+    # brutos e quantos candidatos passaram do corte.
+    por_consulta_log: dict[int, int] = {}
+    for item in para_salvar:
+        log_id = item.get("consulta_log_id")
+        if log_id:
+            por_consulta_log[log_id] = por_consulta_log.get(log_id, 0) + 1
+    for log_id, total in por_consulta_log.items():
+        try:
+            db.definir_candidatos_consulta_log(log_id, total)
+        except Exception:
+            logger.exception("Falha ao fechar o rendimento da consulta %s", log_id)
 
     novos, atualizados = db.salvar_candidatos_busca(
         criadora_id, execucao_id, para_salvar
@@ -429,9 +532,50 @@ def executar(
             resumo["avaliacoes_imagem"] = validacao_imagem.avaliar_pendentes(
                 criadora_id
             )["avaliados"]
+            # Receita "Homônimo famoso": sem imagem validada nada é marcado
+            # como provável vazamento (card 06).
+            if config and config["exigir_validacao_imagem"]:
+                resumo["rebaixados_sem_imagem"] = db.rebaixar_sem_imagem_validada(
+                    execucao_id, criadora_id
+                )
         except Exception:
             logger.exception("Falha ao avaliar as imagens dos candidatos")
             resumo["avaliacoes_imagem"] = 0
+
+    # Card 08: rosto/biometria só com os dois consentimentos vigentes,
+    # conferidos na execução (não no cadastro). Sem eles, o passo é pulado e
+    # fica registrado no histórico da busca.
+    try:
+        rosto_autorizado = consentimento.exige_consentimento(
+            criadora_id, "imagem"
+        ) and consentimento.exige_consentimento(criadora_id, "biometria")
+    except Exception:
+        logger.exception("Falha ao conferir o consentimento de biometria")
+        rosto_autorizado = False
+    resumo["rosto_autorizado"] = rosto_autorizado
+    if config and config["pos_busca_validacao"] and not rosto_autorizado:
+        resumo["etapas_puladas"].append(
+            "Validação por rosto: pulado: sem autorização"
+        )
+    elif config and config["pos_busca_validacao"]:
+        # Fica registrado quando o rosto foi usado, com a versão do termo.
+        try:
+            registro = consentimento.avaliar(criadora_id, "biometria").get(
+                "registro"
+            ) or {}
+            db.registrar_auditoria(
+                "biometria_usada",
+                alvo_tipo="consentimento",
+                alvo_id=str(registro.get("id") or ""),
+                detalhe=(
+                    "Validação por rosto usada na execução "
+                    f"{execucao_id}; termo {registro.get('versao_texto') or 'n/d'}."
+                ),
+                em_nome_de=criadora_id,
+                resultado="usado",
+            )
+        except Exception:
+            logger.exception("Falha ao auditar o uso de biometria")
 
     # Fase 5D: gera a impressao de metadados e compara os candidatos novos com
     # os itens ja confirmados/removidos da mesma criadora. Nada e enviado.
@@ -470,6 +614,28 @@ def executar(
             resumo=resumo,
         )
         return resumo
+
+    # A varredura inicial acontece uma vez por conta; depois a conta entra no
+    # monitoramento contínuo sozinha (card 09).
+    if modo == "inicial":
+        try:
+            db.concluir_varredura_inicial(criadora_id, execucao_id)
+            resumo["varredura_inicial_concluida"] = True
+        except Exception:
+            logger.exception("Falha ao registrar a varredura inicial")
+
+    # Escalada (card 11): decide e deixa a próxima execução marcada. Nunca
+    # avalia de novo dentro de uma execução que já é escalada.
+    decisao = escalada_busca.avaliar_e_agendar(
+        criadora_id,
+        resumo,
+        base_config,
+        execucao_id=execucao_id,
+        modo=modo,
+        escalada=bool(pendente),
+    )
+    if decisao:
+        resumo["escalada_agendada"] = decisao
 
     db.atualizar_busca_execucao(
         execucao_id,

@@ -60,17 +60,26 @@ def executar_busca_agendada(criadora_id: int, execucao_id: int, provedor: str = 
     # A estratégia da conta manda na busca agendada, como na busca da web.
     estrategia = db.resolver_estrategia_busca(criadora_id)
     config = estrategia["config"]
+    conta = db.dados_estrategia_do_usuario(criadora_id)
+    pendente = conta.get("escalada_pendente") or {}
+    modo = (
+        "inicial"
+        if pendente.get("acao") == "varredura_inicial"
+        else db.modo_busca_da_conta(criadora_id)
+    )
+    efetiva = estrategias_busca.config_efetiva(config, modo)
     provedor = provedor or config["provedor"] or agendamento.provedor_padrao()
     try:
         resumo = fluxo_busca.executar(
             alvo,
             provedor,
-            termos=config["termos"],
-            sites=config["sites"],
-            limite=config["maximo_consultas"],
+            termos=efetiva["termos"],
+            sites=efetiva["sites"],
+            limite=efetiva["maximo_consultas"],
             engine=config["mecanismo"],
-            parametros=estrategias_busca.parametros_busca(config),
+            parametros=estrategias_busca.parametros_busca(config, modo),
             estrategia=config,
+            modo=modo,
             execucao_id=execucao_id,
         )
     except Exception as erro:
