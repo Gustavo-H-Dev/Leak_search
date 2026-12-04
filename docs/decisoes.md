@@ -1544,3 +1544,19 @@ Agora o @ do Instagram vem do perfil que a criadora cadastrou, não do
 única fonte possível das consultas (contas antigas, sem perfil monitorado). Com
 perfis cadastrados, as consultas saem deles e a busca de texto continua; o
 motivo do Instagram não consultado segue no status da execução.
+
+### D125 — O passo 1 tem um campo só, e a busca mostra as contas
+
+O passo 1 pedia o nome público, a plataforma e o @, e a criadora precisava
+saber em qual plataforma estava. Agora há um campo só — o @ ou o link do
+perfil — e o botão "Buscar minhas contas": a busca roda em todas as plataformas
+oferecidas (ou só na do link colado) e devolve em tela as contas encontradas,
+com foto, nome e @. Cada uma é confirmada no mesmo modal de antes ("Essa é a
+sua conta?") e, ao confirmar, já é salva; a lista continua ali para ela
+confirmar as outras.
+
+O nome público não virou campo: continua sendo o termo das buscas de texto,
+então passa a vir do nome que aparece no perfil confirmado — e, sem nome
+público no perfil, do próprio @. Quem já tem nome (admin, conta antiga) fica
+com o seu. O passo 1 segue exigindo perfil e nome, mas ela não digita mais o
+nome.

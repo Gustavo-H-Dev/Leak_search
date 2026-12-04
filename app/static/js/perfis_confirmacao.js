@@ -362,6 +362,29 @@
       });
   }
 
+  function salvar(form, botao) {
+    return enviar(form).then(function (resultado) {
+      if (botao) botao.disabled = false;
+      if (!resultado.ok) {
+        mensagem(form, resultado.json.erro || "Não foi possível salvar agora.", "erro");
+        return false;
+      }
+      mensagem(form, resultado.json.mensagem || "Perfil salvo.", "sucesso");
+      listaAtualizada(resultado.json.perfis, form);
+      limparFormulario(form);
+      Array.prototype.forEach.call(
+        document.querySelectorAll("[data-continuar-perfil]"),
+        function (link) {
+          link.hidden = false;
+        }
+      );
+      if (resultado.json.proximo) {
+        window.location.assign(resultado.json.proximo);
+      }
+      return true;
+    });
+  }
+
   document.addEventListener("submit", function (evento) {
     var form = evento.target.closest("[data-perfis-form]");
     if (!form || form.getAttribute("data-envio-confirmado") === "1") return;
@@ -403,25 +426,7 @@
         if (botao) botao.disabled = false;
         return;
       }
-      return enviar(form).then(function (resultado) {
-        if (botao) botao.disabled = false;
-        if (!resultado.ok) {
-          mensagem(form, resultado.json.erro || "Não foi possível salvar agora.", "erro");
-          return;
-        }
-        mensagem(form, resultado.json.mensagem || "Perfil salvo.", "sucesso");
-        listaAtualizada(resultado.json.perfis, form);
-        limparFormulario(form);
-        Array.prototype.forEach.call(
-          document.querySelectorAll("[data-continuar-perfil]"),
-          function (link) {
-            link.hidden = false;
-          }
-        );
-        if (resultado.json.proximo) {
-          window.location.assign(resultado.json.proximo);
-        }
-      });
+      salvar(form, botao);
     });
   });
 
@@ -469,10 +474,10 @@
       }
     }
 
-    var descobrir = evento.target.closest("[data-descobrir-perfis]");
-    if (descobrir) {
+    var buscar = evento.target.closest("[data-buscar-perfis]");
+    if (buscar) {
       evento.preventDefault();
-      procurarNasOutras(descobrir);
+      buscarContas(buscar);
       return;
     }
 
@@ -483,31 +488,30 @@
     }
   });
 
-  function procurarNasOutras(botao) {
+  function buscarContas(botao) {
     var form = botao.closest("[data-perfis-form]");
     if (!form) return;
     var linha = form.querySelector("[data-perfil-linha]");
     var c = linha ? campos(linha) : null;
     var token = form.querySelector("input[name='csrf_token']");
-    var caixa = form.querySelector("[data-descobrir-resultados]");
-    var aviso = form.querySelector("[data-descobrir-status]");
+    var caixa = form.querySelector("[data-busca-resultados]");
+    var aviso = form.querySelector("[data-perfil-status]");
     if (!c || !caixa) return;
-    var arroba = (c.arroba.value || "").trim();
-    if (!arroba) {
-      if (aviso) aviso.textContent = "Informe o seu @ primeiro.";
+    var entrada = (c.arroba.value || "").trim();
+    if (!entrada) {
+      if (aviso) aviso.textContent = "Informe o seu @ ou o link do perfil.";
       if (c.arroba) c.arroba.focus();
       return;
     }
     var corpo = new FormData();
-    corpo.append("plataforma", c.plataforma.value);
-    corpo.append("arroba", arroba);
+    corpo.append("entrada", entrada);
     corpo.append("csrf_token", token ? token.value : "");
     caixa.innerHTML = "";
     caixa.hidden = true;
-    if (aviso) aviso.textContent = "Procurando o mesmo @ nas outras plataformas…";
+    if (aviso) aviso.textContent = "Procurando as contas…";
     botao.disabled = true;
 
-    fetch("/onboarding/perfis/descobrir", {
+    fetch("/onboarding/perfis/buscar", {
       method: "POST",
       body: corpo,
       credentials: "same-origin",
@@ -521,48 +525,86 @@
       .then(function (dados) {
         botao.disabled = false;
         if (!dados || !dados.ok) {
-          if (aviso) aviso.textContent = (dados && dados.erro) || "Não foi possível procurar agora.";
+          if (aviso) aviso.textContent = (dados && dados.erro) || "Não foi possível buscar agora.";
           return;
         }
-        renderDescobertos(dados.encontrados || [], caixa, aviso);
+        renderContas(dados, caixa, aviso);
       })
       .catch(function () {
         botao.disabled = false;
-        if (aviso) aviso.textContent = "Não foi possível procurar agora. Tente de novo.";
+        if (aviso) aviso.textContent = "Não foi possível buscar agora. Tente de novo.";
       });
   }
 
-  function renderDescobertos(encontrados, caixa, aviso) {
+  function renderContas(dados, caixa, aviso) {
     caixa.innerHTML = "";
+    var encontrados = dados.encontrados || [];
     if (!encontrados.length) {
       caixa.hidden = true;
-      if (aviso) aviso.textContent = "Não encontramos esse @ nas outras plataformas.";
+      if (aviso) {
+        aviso.textContent =
+          dados.aviso ||
+          "Não encontramos esse @ agora. Confira o @ ou cole o link do perfil.";
+      }
       return;
     }
-    if (aviso) aviso.textContent = "Encontramos estas contas. Adicione uma por vez e confira.";
+    if (aviso) {
+      aviso.textContent =
+        encontrados.length === 1
+          ? "Encontramos uma conta. Confirme se é a sua."
+          : "Encontramos " + encontrados.length + " contas. Confirme quais são suas.";
+    }
     encontrados.forEach(function (item) {
       var bloco = document.createElement("div");
       bloco.className =
-        "flex flex-wrap items-center justify-between gap-2 rounded-xl border border-borda bg-fundo px-3 py-2";
-      var info = document.createElement("span");
-      info.className = "min-w-0 text-sm text-texto";
-      info.textContent =
-        (item.nome ? item.nome + " · " : "") + "@" + item.arroba + " no " + item.plataforma_nome;
+        "flex flex-wrap items-center gap-2 rounded-xl border border-borda bg-fundo px-3 py-2";
+      var foto = document.createElement("img");
+      foto.className = "ds-conta-encontrada__foto";
+      foto.alt = "";
+      if (item.foto) foto.src = item.foto;
+      else foto.hidden = true;
+      bloco.appendChild(foto);
+      var bolinha = document.createElement("span");
+      bolinha.className = "ds-conta-encontrada__iniciais";
+      bolinha.setAttribute("aria-hidden", "true");
+      bolinha.textContent = iniciais(item.nome, item.arroba);
+      bolinha.hidden = !!item.foto;
+      bloco.appendChild(bolinha);
+
+      var info = document.createElement("div");
+      info.className = "min-w-0 flex-1";
+      var titulo = document.createElement("p");
+      titulo.className = "ds-lista__titulo";
+      titulo.textContent = item.nome || "@" + item.arroba;
+      info.appendChild(titulo);
+      var detalhe = document.createElement("p");
+      detalhe.className = "ds-lista__texto";
+      detalhe.textContent =
+        "@" + item.arroba + " · " + (item.plataforma_nome || item.plataforma);
+      info.appendChild(detalhe);
       bloco.appendChild(info);
-      var botao = document.createElement("button");
-      botao.type = "button";
-      botao.className = "ds-btn ds-btn--secundario ds-btn--pequeno";
-      botao.textContent = "Usar esta conta";
-      botao.setAttribute("data-usar-descoberto", "1");
-      botao.setAttribute("data-plataforma", item.plataforma);
-      botao.setAttribute("data-plataforma-nome", item.plataforma_nome || "");
-      botao.setAttribute("data-arroba", item.arroba);
-      botao.setAttribute("data-nome", item.nome || "");
-      // A foto e o link ja vieram na busca; o modal mostra os dois sem
-      // consultar o perfil de novo.
-      botao.setAttribute("data-foto", item.foto || "");
-      botao.setAttribute("data-link", item.link || "");
-      bloco.appendChild(botao);
+
+      if (item.ja_salvo) {
+        var salva = document.createElement("span");
+        salva.className = "ds-dica";
+        salva.textContent = "Já salva";
+        bloco.appendChild(salva);
+      } else {
+        var usar = document.createElement("button");
+        usar.type = "button";
+        usar.className = "ds-btn ds-btn--secundario ds-btn--pequeno";
+        usar.textContent = "Essa é a minha conta";
+        usar.setAttribute("data-usar-descoberto", "1");
+        usar.setAttribute("data-plataforma", item.plataforma);
+        usar.setAttribute("data-plataforma-nome", item.plataforma_nome || "");
+        usar.setAttribute("data-arroba", item.arroba);
+        usar.setAttribute("data-nome", item.nome || "");
+        // A foto e o link ja vieram na busca; o modal mostra os dois sem
+        // consultar o perfil de novo.
+        usar.setAttribute("data-foto", item.foto || "");
+        usar.setAttribute("data-link", item.link || "");
+        bloco.appendChild(usar);
+      }
       caixa.appendChild(bloco);
     });
     caixa.hidden = false;
@@ -599,13 +641,24 @@
     ).then(function (confirmado) {
       if (!confirmado) return;
       marcar(linha, true, "com_previa");
-      var caixa = form.querySelector("[data-descobrir-resultados]");
-      var aviso = form.querySelector("[data-descobrir-status]");
-      if (caixa) caixa.hidden = !caixa.children.length;
-      if (aviso) {
-        aviso.textContent =
-          "Conta confirmada. A lista continua aqui: escolha outra ou troque o @ para procurar de novo.";
-      }
+      botao.disabled = true;
+      botao.textContent = "Salvando…";
+      // Confirmou o modal: a conta já é salva, sem precisar de outro clique.
+      // A lista continua na tela para ela confirmar as outras plataformas.
+      salvar(form, botao).then(function (ok) {
+        var aviso = form.querySelector("[data-perfil-status]");
+        if (!ok) {
+          botao.disabled = false;
+          botao.textContent = "Essa é a minha conta";
+          return;
+        }
+        botao.textContent = "Salva";
+        botao.disabled = true;
+        if (aviso) {
+          aviso.textContent =
+            "Conta salva. Confirme outra da lista ou busque um @ diferente.";
+        }
+      });
     });
   }
 
@@ -621,6 +674,16 @@
     if (linha && evento.target.name === "arroba" && !confirmada(linha)) {
       esquecer(linha);
     }
+  });
+
+  // Enter no campo do @ busca as contas, em vez de salvar só o que foi digitado.
+  document.addEventListener("keydown", function (evento) {
+    if (evento.key !== "Enter" || evento.target.name !== "arroba") return;
+    var form = evento.target.closest("[data-perfis-form]");
+    var buscar = form && form.querySelector("[data-buscar-perfis]");
+    if (!buscar) return;
+    evento.preventDefault();
+    buscarContas(buscar);
   });
 
   document.addEventListener("change", function (evento) {

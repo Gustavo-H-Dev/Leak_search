@@ -1706,6 +1706,12 @@ def salvar_perfis_monitorados(
         return _resposta_de_perfis(
             request, destino, 1, "erro", "Use um nome com até 80 caracteres."
         )
+    if not nome:
+        # Sem nome no cadastro, ele vem do perfil confirmado; quem já tem um
+        # nome (admin, conta antiga) continua com o dele.
+        usuario = db.obter_usuario_por_id(criadora_id)
+        if not ((dict(usuario).get("public_name") or "").strip() if usuario else ""):
+            nome = _nome_publico_do_perfil(criadora_id)
     if nome:
         usuario = db.obter_usuario_por_id(criadora_id)
         handle = (
@@ -1847,6 +1853,102 @@ async def descobrir_perfis_do_mesmo_arroba(
     return JSONResponse({"ok": True, "encontrados": encontrados})
 
 
+@app.post("/onboarding/perfis/buscar")
+async def buscar_contas_do_passo_1(
+    request: Request,
+    entrada: str = Form(""),
+    csrf_token: str = Form(""),
+):
+    """Procura o @ (ou o link) e devolve todas as contas encontradas.
+
+    O passo 1 tem um campo só: a criadora digita o @ ou cola o link do perfil
+    e recebe em tela as contas achadas nas plataformas, para confirmar quais
+    são dela. As que já estão salvas voltam marcadas, sem repetir a consulta.
+    """
+    esperado = request.session.get("csrf_token", "")
+    if not isinstance(csrf_token, str) or not secrets.compare_digest(csrf_token, esperado):
+        return JSONResponse(
+            {"ok": False, "erro": "Token CSRF inválido."}, status_code=403
+        )
+    texto = (entrada or "").strip()
+    if not texto:
+        return JSONResponse(
+            {"ok": False, "erro": "Informe o seu @ ou o link do perfil."},
+            status_code=400,
+        )
+    criadora_id = request.state.user["id"]
+    if "://" in texto or "/" in texto:
+        # Link colado: procuramos só na plataforma do link.
+        detectado = plataformas_perfil.detectar(texto)
+        if not detectado:
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "erro": "Não reconhecemos esse link. Cole o endereço completo do perfil.",
+                },
+                status_code=400,
+            )
+        alvos = [detectado["plataforma"]]
+        arroba = detectado["arroba"]
+    else:
+        # Só o @: procuramos em todas as plataformas oferecidas.
+        alvos = list(perfis_core.PLATAFORMAS_OFERECIDAS)
+        arroba = perfis_core.normalizar_arroba(texto)
+    if len(arroba) < 2:
+        return JSONResponse(
+            {"ok": False, "erro": "Confira o @: ele tem pelo menos 2 caracteres."},
+            status_code=400,
+        )
+
+    existentes = {
+        (perfil["plataforma"], perfil["arroba"])
+        for perfil in db.listar_perfis_monitorados(criadora_id)
+    }
+
+    async def procurar(chave: str):
+        try:
+            dados = await run_in_threadpool(
+                perfil_publico.consultar, chave, arroba, criadora_id=criadora_id
+            )
+        except perfil_publico.LimiteDeTentativas as erro:
+            return {"limite": str(erro)}
+        except Exception:
+            return None
+        if dados.get("estado") != "encontrado":
+            return None
+        achado = {
+            "plataforma": chave,
+            "plataforma_nome": perfis_core.PLATAFORMAS_OFERECIDAS.get(chave, chave),
+            "arroba": dados.get("arroba") or arroba,
+            "nome": dados.get("nome") or "",
+            "foto": dados.get("foto") or "",
+            "link": dados.get("link") or perfis_core.url_do_perfil(chave, arroba),
+        }
+        achado["ja_salvo"] = (chave, achado["arroba"]) in existentes
+        return achado
+
+    respostas = await asyncio.gather(*(procurar(chave) for chave in alvos))
+    encontrados = [item for item in respostas if item and "plataforma" in item]
+    limite = next(
+        (item["limite"] for item in respostas if item and "limite" in item), ""
+    )
+    achadas = {item["plataforma"] for item in encontrados}
+    nao_encontradas = [
+        perfis_core.PLATAFORMAS_OFERECIDAS.get(chave, chave)
+        for chave in alvos
+        if chave not in achadas
+    ]
+    return JSONResponse(
+        {
+            "ok": True,
+            "arroba": arroba,
+            "encontrados": encontrados,
+            "nao_encontradas": nao_encontradas,
+            "aviso": limite if limite and not encontrados else "",
+        }
+    )
+
+
 @app.get("/perfil-foto/{plataforma}/{arroba}")
 def foto_do_perfil_publico(plataforma: str, arroba: str):
     """Serve o avatar do perfil pelo próprio site, sem hotlink do site de origem."""
@@ -1858,6 +1960,23 @@ def foto_do_perfil_publico(plataforma: str, arroba: str):
         media_type=tipo,
         headers={"Cache-Control": "private, max-age=1800"},
     )
+
+
+def _nome_publico_do_perfil(criadora_id: int) -> str:
+    """Nome que a criadora já confirmou no perfil; o passo 1 não pede mais.
+
+    O nome público é o termo das buscas de texto, então ele não pode ficar
+    vazio: vem do perfil confirmado e, sem nenhum nome público, do próprio @.
+    """
+    for perfil in db.listar_perfis_monitorados(criadora_id):
+        resumo = perfil_publico.resumo_confirmacao(
+            perfil["plataforma"], perfil["arroba"]
+        )
+        nome = " ".join((resumo.get("nome") or "").split())
+        if nome:
+            return nome[:80]
+    perfis = db.listar_perfis_monitorados(criadora_id)
+    return (perfis[0]["arroba"] if perfis else "")[:80]
 
 
 def _espelhar_instagram_no_perfil_de_busca(criadora_id: int, arroba: str) -> None:

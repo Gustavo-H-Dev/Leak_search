@@ -777,3 +777,28 @@
   font-weight: 700;
   letter-spacing: .02em;
 }
+
+/* Contas que a busca do passo 1 encontrou: avatar pequeno na lista, mesma
+   linguagem do modal de confirmação. */
+.ds-conta-encontrada__foto,
+.ds-conta-encontrada__iniciais {
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.ds-conta-encontrada__foto {
+  object-fit: cover;
+}
+
+.ds-conta-encontrada__iniciais {
+  display: grid;
+  place-items: center;
+  color: var(--text);
+  font-size: .75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}

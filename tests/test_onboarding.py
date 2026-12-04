@@ -985,3 +985,120 @@ def test_descobrir_nao_repete_plataforma_ja_salva(criadora):
 
     assert resposta.status_code == 200
     assert "tiktok" not in {item["plataforma"] for item in resposta.json()["encontrados"]}
+
+
+def test_passo_1_pede_so_o_arroba_e_tem_busca(criadora):
+    pagina = criadora.cliente.get("/onboarding")
+    assert pagina.status_code == 200
+    assert pagina.text.count('name="arroba"') == 1
+    assert 'name="nome_publico"' not in pagina.text
+    assert "Buscar minhas contas" in pagina.text
+
+
+def test_busca_do_passo_1_procura_em_todas_as_plataformas(criadora):
+    token = _csrf(criadora.cliente.get("/onboarding").text)
+
+    def consultar(plataforma, arroba, **kwargs):
+        if plataforma in {"instagram", "tiktok"}:
+            return {
+                "estado": "encontrado",
+                "plataforma": plataforma,
+                "arroba": arroba,
+                "nome": "Mari",
+                "foto": "",
+                "link": f"https://{plataforma}.com/@{arroba}",
+            }
+        return {"estado": "nao_encontrado"}
+
+    with patch("app.main.perfil_publico.consultar", side_effect=consultar):
+        resposta = criadora.cliente.post(
+            "/onboarding/perfis/buscar",
+            data={"csrf_token": token, "entrada": "@Marianax"},
+        )
+
+    assert resposta.status_code == 200
+    dados = resposta.json()
+    assert dados["ok"] is True
+    assert {item["plataforma"] for item in dados["encontrados"]} == {
+        "instagram",
+        "tiktok",
+    }
+    assert {item["arroba"] for item in dados["encontrados"]} == {"marianax"}
+    assert "Privacy" in dados["nao_encontradas"]
+
+
+def test_busca_do_passo_1_com_link_consulta_so_a_plataforma_do_link(criadora):
+    token = _csrf(criadora.cliente.get("/onboarding").text)
+    chamadas = []
+
+    def consultar(plataforma, arroba, **kwargs):
+        chamadas.append((plataforma, arroba))
+        return {"estado": "encontrado", "arroba": arroba, "nome": "Mari", "link": ""}
+
+    with patch("app.main.perfil_publico.consultar", side_effect=consultar):
+        resposta = criadora.cliente.post(
+            "/onboarding/perfis/buscar",
+            data={"csrf_token": token, "entrada": "https://www.tiktok.com/@marianax"},
+        )
+
+    assert resposta.status_code == 200
+    assert chamadas == [("tiktok", "marianax")]
+    assert [item["plataforma"] for item in resposta.json()["encontrados"]] == ["tiktok"]
+
+
+def test_busca_do_passo_1_marca_a_conta_que_ja_esta_salva(criadora):
+    perfis_monitorados.salvar_perfil(criadora.id, "instagram", "marianax")
+    token = _csrf(criadora.cliente.get("/onboarding").text)
+    achado = {
+        "estado": "encontrado",
+        "arroba": "marianax",
+        "nome": "Mari",
+        "link": "",
+    }
+    with patch("app.main.perfil_publico.consultar", return_value=achado):
+        resposta = criadora.cliente.post(
+            "/onboarding/perfis/buscar",
+            data={"csrf_token": token, "entrada": "marianax"},
+        )
+
+    salvas = {
+        item["plataforma"]: item["ja_salvo"] for item in resposta.json()["encontrados"]
+    }
+    assert salvas["instagram"] is True
+    assert salvas["tiktok"] is False
+
+
+def test_nome_publico_vem_do_perfil_confirmado(criadora):
+    db.atualizar_perfil_busca(criadora.id, "", None)
+    token = _csrf(criadora.cliente.get("/onboarding").text)
+    with patch(
+        "app.main.perfil_publico.resumo_confirmacao", return_value={"nome": "Mari Nova"}
+    ):
+        resposta = criadora.cliente.post(
+            "/onboarding/perfis",
+            data={
+                "csrf_token": token,
+                "arroba": "@marianax",
+                "confirmacao": "instagram:marianax:com_previa",
+            },
+            follow_redirects=False,
+        )
+
+    assert resposta.status_code == 303
+    usuario = dict(db.obter_usuario_por_id(criadora.id))
+    assert usuario["public_name"] == "Mari Nova"
+    assert usuario["public_handle"] == "marianax"
+
+
+def test_sem_nome_no_perfil_o_arroba_vira_o_nome(criadora):
+    db.atualizar_perfil_busca(criadora.id, "", None)
+    token = _csrf(criadora.cliente.get("/onboarding").text)
+    with patch("app.main.perfil_publico.resumo_confirmacao", return_value={"nome": ""}):
+        criadora.cliente.post(
+            "/onboarding/perfis",
+            data={"csrf_token": token, "arroba": "@marianax"},
+            follow_redirects=False,
+        )
+
+    usuario = dict(db.obter_usuario_por_id(criadora.id))
+    assert usuario["public_name"] == "marianax"

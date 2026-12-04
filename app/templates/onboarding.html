@@ -45,8 +45,9 @@
       <div>
         <h2 class="ds-card__titulo" id="perfil-titulo">Seu perfil</h2>
         <p class="ds-card__texto">
-          Uma conta por vez: escolha a plataforma, informe o seu @, confira se é
-          a sua conta e salve. Depois você adiciona a próxima.
+          Digite o seu @ ou cole o link do perfil e toque em buscar: mostramos
+          as contas encontradas para você confirmar qual é a sua. Depois você
+          adiciona a próxima.
         </p>
       </div>
     </header>
@@ -88,41 +89,30 @@
       <input type="hidden" name="voltar_para" value="{{ voltar }}">
       <p class="ds-alerta" data-perfis-retorno role="status" aria-live="polite" hidden></p>
 
-      {% if not current_user.public_name %}
-      <div class="ds-campo">
-        <label class="ds-rotulo" for="onboarding-nome">Como você é conhecida <span aria-hidden="true">*</span></label>
-        <input class="ds-input" id="onboarding-nome" name="nome_publico" maxlength="80"
-               placeholder="O nome que aparece no seu perfil" required>
-      </div>
-      {% endif %}
-
       <fieldset class="m-0 min-w-0 border-0 p-0">
-        <legend class="ds-rotulo mb-2">Conta que vai para o monitoramento</legend>
-        <div class="grid items-end gap-2 sm:grid-cols-[10rem_1fr]" data-perfil-linha>
-          <div class="ds-campo">
-            <label class="ds-rotulo" for="onboarding-plataforma">Plataforma</label>
-            <select class="ds-input" id="onboarding-plataforma" name="plataforma">
-              {% for chave, nome in plataformas.items() %}
-              <option value="{{ chave }}"{% if chave == "instagram" %} selected{% endif %}>{{ nome }}</option>
-              {% endfor %}
-            </select>
-          </div>
+        <legend class="ds-rotulo mb-2">Qual é a sua conta?</legend>
+        <div class="grid gap-2" data-perfil-linha>
           <div class="ds-campo">
             <label class="ds-rotulo" for="onboarding-arroba">Seu @ ou o link do perfil <span aria-hidden="true">*</span></label>
             <input class="ds-input" id="onboarding-arroba" name="arroba" maxlength="300"
                    placeholder="@seuuser ou https://…" autocomplete="off" required>
           </div>
-          <p class="ds-dica sm:col-span-2" data-perfil-status role="status" aria-live="polite">
-            Dá para colar o link do perfil: a gente descobre a plataforma e o @.
-          </p>
-          <div class="sm:col-span-2">
-            <button type="button" class="ds-btn ds-btn--secundario ds-btn--pequeno" data-descobrir-perfis>
-              Procurar este @ nas outras plataformas
+          <select class="sr-only" name="plataforma" aria-hidden="true" tabindex="-1">
+            {% for chave, nome in plataformas.items() %}
+            <option value="{{ chave }}"{% if chave == "instagram" %} selected{% endif %}>{{ nome }}</option>
+            {% endfor %}
+          </select>
+          <div>
+            <button type="button" class="ds-btn ds-btn--primario" data-buscar-perfis>
+              Buscar minhas contas
             </button>
-            <p class="ds-dica" data-descobrir-status role="status" aria-live="polite"></p>
-            <div class="mt-2 grid gap-2" data-descobrir-resultados hidden></div>
           </div>
         </div>
+        <p class="ds-dica mt-2" data-perfil-status role="status" aria-live="polite">
+          A busca procura o @ nas plataformas e mostra as contas encontradas:
+          você confirma qual é a sua. Também dá para colar o link do perfil.
+        </p>
+        <div class="mt-2 grid gap-2" data-busca-resultados hidden></div>
       </fieldset>
 
       <details class="mt-1">
@@ -139,13 +129,14 @@
       </details>
 
       <div class="flex flex-wrap items-center gap-2">
-        <button type="submit" class="ds-btn ds-btn--primario">Salvar esta conta</button>
+        <button type="submit" class="ds-btn ds-btn--secundario">Salvar sem buscar</button>
         <a class="ds-btn ds-btn--secundario" href="/onboarding?passo=2" data-continuar-perfil{% if not estado.perfis %} hidden{% endif %}>Continuar para o próximo passo</a>
         <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/">Continuar depois</a>
       </div>
       <p class="ds-dica">
         {% if estado.perfis %}
-        Ao salvar, esta conta entra na lista acima e o formulário fica livre para a próxima.
+        Ao confirmar uma conta ela entra na lista acima; a busca continua livre
+        para o próximo @.
         {% else %}
         Comece pela conta que você mais usa; as outras podem entrar depois, uma de cada vez.
         {% endif %}
