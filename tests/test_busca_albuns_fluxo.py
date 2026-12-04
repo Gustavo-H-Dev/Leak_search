@@ -2,6 +2,8 @@
 
 import uuid
 
+import pytest
+
 from app import db
 from app.core import busca_provedores, fluxo_busca, pontuacao
 from app.core.busca_provedores import Candidato
@@ -176,3 +178,64 @@ def test_fluxo_usa_imagem_e_registra_modelo_l1(monkeypatch):
     }
     assert imagem_url in candidatos
     assert "imagem das suas fotos" in candidatos[imagem_url]["motivos_json"]
+
+
+def test_busca_segue_quando_o_instagram_nao_encontra_o_perfil(monkeypatch):
+    """O onboarding nao pode terminar sem consulta so porque o Instagram falhou."""
+    from app.core import instagram, perfis_monitorados
+
+    criadora = _criadora_teste()
+    perfis_monitorados.salvar_perfil(criadora["id"], "instagram", "Morph1ne2.0")
+
+    def sem_perfil(handle):
+        raise instagram.PerfilInstagramNaoEncontrado(
+            f"O Instagram nao encontrou o perfil @{handle}."
+        )
+
+    monkeypatch.setattr(fluxo_busca.instagram, "buscar_perfil", sem_perfil)
+    monkeypatch.setattr(
+        busca_provedores,
+        "buscar",
+        lambda provedor, consulta, **opcoes: [
+            _candidato(ALBUM_BUNKR, "morph1ne - Videos", "album de videos")
+        ],
+    )
+
+    resumo = fluxo_busca.executar(
+        criadora, "tinyfish", termos=["vazado"], sites=[], limite=1
+    )
+
+    assert not resumo.get("erro")
+    assert "Instagram nao encontrou" in resumo["erro_instagram"]
+    assert resumo["unicos"] == 1
+    salvos = {
+        linha["url"]
+        for linha in db.listar_candidatos_revisao(criadora["id"], "pending", 0)
+    }
+    assert ALBUM_BUNKR in salvos
+
+
+def test_sem_perfil_monitorado_o_instagram_invalido_ainda_interrompe(monkeypatch):
+    """O @ do cadastro e a unica fonte: errado, a busca para antes de gastar."""
+    from app.core import instagram
+
+    criadora = _criadora_teste()
+
+    def sem_perfil(handle):
+        raise instagram.PerfilInstagramNaoEncontrado(
+            f"O Instagram nao encontrou o perfil @{handle}."
+        )
+
+    monkeypatch.setattr(fluxo_busca.instagram, "buscar_perfil", sem_perfil)
+    monkeypatch.setattr(
+        busca_provedores,
+        "buscar",
+        lambda *args, **opcoes: pytest.fail("nao deveria consultar o provedor"),
+    )
+
+    resumo = fluxo_busca.executar(
+        criadora, "tinyfish", termos=["vazado"], sites=[], limite=1
+    )
+
+    assert resumo["erro"]
+    assert resumo["unicos"] == 0

@@ -1529,3 +1529,18 @@ O pool só existe quando há `DATABASE_URL`; a suíte continua no SQLite. Se
 `psycopg-pool` não estiver instalado, cai de volta para a conexão avulsa e
 registra um aviso, para um deploy antigo não parar. A abertura é em segundo
 plano, então o banco indisponível no boot não impede o app de subir.
+
+### D124 — A busca inicial segue sem o Instagram
+
+A busca de vazamentos começa pelo Instagram e, quando a SerpApi respondia que
+não existia perfil público com o @ informado, a execução inteira era
+interrompida — nenhuma consulta de texto rodava. No onboarding isso aparecia
+como uma primeira busca que não trazia nada: o @ do Instagram recém-cadastrado
+(perfil privado, sem publicações públicas ou fora do ar naquele momento) bastava
+para derrubar tudo, mesmo com os perfis monitorados já preenchidos.
+
+Agora o @ do Instagram vem do perfil que a criadora cadastrou, não do
+`public_handle`, e a falha do Instagram só interrompe a busca quando esse @ é a
+única fonte possível das consultas (contas antigas, sem perfil monitorado). Com
+perfis cadastrados, as consultas saem deles e a busca de texto continua; o
+motivo do Instagram não consultado segue no status da execução.

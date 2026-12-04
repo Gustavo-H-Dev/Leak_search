@@ -79,11 +79,17 @@ def _arrobas_da_criadora(criadora: dict) -> list[str]:
 def _passo_instagram(criadora: dict) -> tuple[str, bool]:
     """Roda o Instagram (respeitando o cache de 24 h).
 
-    Devolve (erro, arroba_invalida). `arroba_invalida` interrompe a busca: com
-    o @ errado as consultas nao encontrariam nada util. Os arrobas usados na
-    busca vem dos perfis monitorados, nao daqui.
+    Devolve (erro, arroba_invalida). O @ vem do Instagram que a criadora
+    cadastrou; `public_handle` só entra quando não há perfil monitorado.
+    `arroba_invalida` interrompe a busca apenas quando esse @ é a única fonte
+    das consultas: com perfis monitorados as consultas saem deles, então a
+    busca de texto segue mesmo sem o Instagram.
     """
-    handle = (criadora.get("public_handle") or "").strip().lstrip("@")
+    criadora_id = criadora["id"]
+    handle = (
+        perfis_monitorados.arroba_instagram(criadora_id)
+        or (criadora.get("public_handle") or "")
+    ).strip().lstrip("@")
     erro_instagram = ""
     arroba_invalida = False
     if handle and db.deve_buscar_instagram(criadora["id"]):
@@ -91,7 +97,7 @@ def _passo_instagram(criadora: dict) -> tuple[str, bool]:
             dados = instagram.buscar_perfil(handle)
         except instagram.PerfilInstagramNaoEncontrado as erro:
             erro_instagram = str(erro)
-            arroba_invalida = True
+            arroba_invalida = not perfis_monitorados.arrobas_monitoradas(criadora_id)
             logger.warning("Perfil do Instagram nao existe: %s", erro)
         except instagram.BuscaInstagramIndisponivel as erro:
             erro_instagram = str(erro)

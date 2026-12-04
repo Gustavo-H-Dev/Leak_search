@@ -107,6 +107,14 @@ def arrobas_monitoradas(criadora_id: int, apenas_ativos: bool = True) -> list[st
     ]
 
 
+def arroba_instagram(criadora_id: int) -> str:
+    """@ do Instagram ativo que a criadora cadastrou, se houver."""
+    for perfil in db.listar_perfis_monitorados(criadora_id, status="ativo"):
+        if (perfil["plataforma"] or "").strip().lower() == "instagram":
+            return perfil["arroba"]
+    return ""
+
+
 def sugerir_variantes(criadora_id: int) -> list[str]:
     """Variantes geradas a partir das arrobas monitoradas.
 
