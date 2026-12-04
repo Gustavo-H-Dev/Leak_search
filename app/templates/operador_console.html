@@ -39,7 +39,7 @@
         <div>
           <p class="ds-lista__titulo">{{ aviso.tipo }}</p>
           <p class="ds-lista__texto">{{ aviso.mensagem }}</p>
-          <p class="ds-dica">{{ aviso.criado_em[:16]|replace("T", " ") }}</p>
+          <p class="ds-dica">{{ aviso.criado_em|quando }}</p>
         </div>
         <form method="post" action="/operador/notificacoes/{{ aviso.id }}/ler">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -60,7 +60,7 @@
         <div class="min-w-0">
           <p class="ds-lista__titulo">#{{ pedido.id }} · criadora {{ pedido.criadora_id }}</p>
           <p class="ds-lista__texto">{{ pedido.descricao }}</p>
-          <p class="ds-dica">{{ pedido.criado_em[:16]|replace("T", " ") }} · por {{ pedido.criado_por_nome or "criadora" }}</p>
+          <p class="ds-dica">{{ pedido.criado_em|quando }} · por {{ pedido.criado_por_nome or "criadora" }}</p>
         </div>
         <form method="post" action="/pedido-acao/{{ pedido.id }}/responder" class="grid gap-2">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

@@ -137,7 +137,7 @@
       </form>
   </div>
 
-  {% if busca_restaurada_em %}<p class="account-usage-note">Mostrando a última busca, feita em {{ busca_restaurada_em[:19]|replace("T", " ") }} (UTC).</p>{% endif %}
+  {% if busca_restaurada_em %}<p class="account-usage-note">Mostrando a última busca, feita em {{ busca_restaurada_em|quando }}.</p>{% endif %}
   {% if pesquisa_realizada and resumo_busca %}
   <section class="search-results" aria-live="polite">
     <h2>Resultado da busca{% if nomes_apis[api_ativa] %}: {{ nomes_apis[api_ativa] }}{% endif %}</h2>

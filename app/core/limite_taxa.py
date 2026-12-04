@@ -16,6 +16,9 @@ import threading
 import time
 import uuid
 from collections import defaultdict, deque
+from datetime import datetime, timezone
+
+from app.core import datas
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +35,11 @@ def limite_por_minuto() -> int:
 
 
 def limite_por_dia() -> int:
-    """Teto diario (UTC) de buscas ao TinyFish, compartilhado por todos."""
+    """Teto diario de buscas ao TinyFish, compartilhado por todos.
+
+    O dia e o de Brasilia: o contador zera a meia-noite local, que e o horario
+    que a tela mostra.
+    """
     try:
         return max(
             1, int(os.getenv("TINYFISH_REQUISICOES_POR_DIA", str(LIMITE_DIARIO_PADRAO)))
@@ -41,8 +48,13 @@ def limite_por_dia() -> int:
         return LIMITE_DIARIO_PADRAO
 
 
-def _dia_utc(agora: float) -> str:
-    return time.strftime("%Y-%m-%d", time.gmtime(agora))
+def _dia_local(agora: float) -> str:
+    """Dia do calendario de Brasilia para o instante informado."""
+    return (
+        datetime.fromtimestamp(agora, timezone.utc)
+        .astimezone(datas.FUSO)
+        .strftime("%Y-%m-%d")
+    )
 
 
 class StoreMemoria:
@@ -56,14 +68,20 @@ class StoreMemoria:
         self._trava = threading.Lock()
 
     def reservar_dia(self, chave: str, agora: float) -> int:
-        """Conta a requisicao do dia UTC e devolve o total de hoje."""
-        dia = _dia_utc(agora)
+        """Conta a requisicao do dia local e devolve o total de hoje."""
+        dia = _dia_local(agora)
         with self._trava:
             if self._dia != (chave, dia):
                 self._dia = (chave, dia)
                 self._dia_total = 0
             self._dia_total += 1
             return self._dia_total
+
+    def total_do_dia(self, chave: str, agora: float) -> int:
+        """Quantas requisicoes ja foram contadas hoje, sem reservar nenhuma."""
+        dia = _dia_local(agora)
+        with self._trava:
+            return self._dia_total if self._dia == (chave, dia) else 0
 
     def permitir(self, chave: str, limite: int, agora: float) -> float:
         """0 quando pode seguir; senao, quantos segundos faltam para liberar."""
@@ -118,11 +136,19 @@ class StoreRedis:
         self._cliente = cliente
 
     def reservar_dia(self, chave: str, agora: float) -> int:
-        dia = _dia_utc(agora)
+        dia = _dia_local(agora)
         total = int(self._cliente.incr(f"{chave}:dia:{dia}") or 0)
         if total == 1:
             self._cliente.expire(f"{chave}:dia:{dia}", 90000)
         return total
+
+    def total_do_dia(self, chave: str, agora: float) -> int:
+        dia = _dia_local(agora)
+        try:
+            return int(self._cliente.get(f"{chave}:dia:{dia}") or 0)
+        except Exception:
+            logger.warning("Nao foi possivel ler o contador do dia no Redis")
+            return 0
 
     def permitir(self, chave: str, limite: int, agora: float) -> float:
         marca = f"{agora:.6f}-{uuid.uuid4().hex[:8]}"
@@ -167,6 +193,10 @@ class Limitador:
     def reservar_dia(self) -> int:
         """Reserva uma requisicao no teto diario e devolve o total de hoje."""
         return self._store.reservar_dia(self._chave, self._relogio())
+
+    def total_do_dia(self) -> int:
+        """Uso de hoje sem reservar nada (a tela de limites le por aqui)."""
+        return self._store.total_do_dia(self._chave, self._relogio())
 
     def aguardar(self) -> None:
         """Bloqueia ate haver vaga na janela; nunca dorme mais de 5 s de uma vez."""
@@ -227,6 +257,15 @@ def reservar_dia_tinyfish() -> int:
     return obter().reservar_dia()
 
 
+def uso_do_dia() -> int:
+    """Quantas buscas o app ja contou hoje, sem consultar o provedor."""
+    try:
+        return obter().total_do_dia()
+    except Exception:
+        logger.warning("Nao foi possivel ler o uso do dia do TinyFish")
+        return 0
+
+
 def estatisticas() -> dict:
     """Uso do limite de 30/min: minuto atual, pico e total da ultima hora."""
     limitador = obter()
@@ -238,8 +277,11 @@ def estatisticas() -> dict:
         minutos = []
     agora = time.time()
     minuto_atual = int(agora // 60)
+    # Os rotulos sao o horario de Brasilia daquele minuto, sem rotular o fuso.
     rotulos = [
-        time.strftime("%H:%M", time.localtime((minuto_atual - indice) * 60))
+        datetime.fromtimestamp((minuto_atual - indice) * 60, timezone.utc)
+        .astimezone(datas.FUSO)
+        .strftime("%H:%M")
         for indice in range(len(minutos) - 1, -1, -1)
     ]
     return {

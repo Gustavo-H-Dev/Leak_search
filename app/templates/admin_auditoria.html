@@ -55,7 +55,7 @@
         <tbody>
           {% for evento in eventos %}
           <tr class="border-t border-borda align-top">
-            <td class="p-2 whitespace-nowrap">{{ (evento.criado_em|string)[:19]|replace("T", " ") }}</td>
+            <td class="p-2 whitespace-nowrap">{{ evento.criado_em|quando }}</td>
             <td class="p-2 break-words">{{ evento.actor_label or "—" }}</td>
             <td class="p-2">{{ acoes.get(evento.acao, evento.acao) }}</td>
             <td class="p-2 break-words">{{ evento.alvo_tipo }}{% if evento.alvo_id %} {{ evento.alvo_id }}{% endif %}</td>

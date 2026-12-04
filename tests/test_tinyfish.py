@@ -127,9 +127,10 @@ class TinyFishTest(unittest.TestCase):
 
         self.assertEqual(get.call_count, 2)
         self.assertIn("limite diário de 2 buscas", str(erro.exception))
-        self.assertIn("00:00 UTC", str(erro.exception))
+        self.assertIn("meia-noite", str(erro.exception))
+        self.assertNotIn("UTC", str(erro.exception))
 
-    def test_contador_do_dia_volta_a_zero_na_virada_utc(self):
+    def test_contador_do_dia_volta_a_zero_na_virada_do_dia(self):
         agora = {"valor": 0.0}
         limitador = limite_taxa.Limitador(
             limite_taxa.StoreMemoria(), relogio=lambda: agora["valor"]
@@ -139,6 +140,24 @@ class TinyFishTest(unittest.TestCase):
         )
         agora["valor"] += 86400
         self.assertEqual(limitador.reservar_dia(), 1)
+
+    def test_uso_do_dia_e_o_numero_que_a_tela_de_limites_mostra(self):
+        agora = {"valor": 1764000000.0}
+        limite_taxa.configurar(
+            limite_taxa.Limitador(
+                limite_taxa.StoreMemoria(), relogio=lambda: agora["valor"]
+            )
+        )
+        try:
+            self.assertEqual(limite_taxa.uso_do_dia(), 0)
+            limite_taxa.reservar_dia_tinyfish()
+            limite_taxa.reservar_dia_tinyfish()
+            self.assertEqual(limite_taxa.uso_do_dia(), 2)
+            # No dia seguinte o contador comeca zerado de novo.
+            agora["valor"] += 86400
+            self.assertEqual(limite_taxa.uso_do_dia(), 0)
+        finally:
+            limite_taxa.configurar(None)
 
     def test_402_explica_falta_de_creditos(self):
         with (

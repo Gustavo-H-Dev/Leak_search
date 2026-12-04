@@ -235,7 +235,7 @@
           {% for evento in eventos[autorizacao.id] %}
           <li class="ds-lista__item">
             <div>
-              <p class="ds-lista__titulo">{{ evento.tipo }} · {{ evento.criado_em[:16]|replace("T", " ") }}</p>
+              <p class="ds-lista__titulo">{{ evento.tipo }} · {{ evento.criado_em|quando }}</p>
               <p class="ds-lista__texto">{{ evento.detalhe }}</p>
               <p class="ds-dica">por {{ evento.ator_label or "sistema" }}</p>
             </div>
@@ -332,7 +332,7 @@
           {% for evento in item.eventos %}
           <li class="ds-lista__item">
             <div>
-              <p class="ds-lista__titulo">{{ evento.evento }} · {{ evento.criado_em[:16]|replace("T", " ") }}</p>
+              <p class="ds-lista__titulo">{{ evento.evento }} · {{ evento.criado_em|quando }}</p>
               <p class="ds-lista__texto">{{ evento.detalhe }}</p>
             </div>
           </li>
@@ -367,7 +367,7 @@
           <li class="ds-lista__item">
             <div>
               <p class="ds-lista__titulo">{{ apagamento.quantidade }} referência(s) de {{ apagamento.tipo }}</p>
-              <p class="ds-dica">{{ apagamento.criado_em[:16]|replace("T", " ") }}</p>
+              <p class="ds-dica">{{ apagamento.criado_em|quando }}</p>
             </div>
           </li>
           {% endfor %}

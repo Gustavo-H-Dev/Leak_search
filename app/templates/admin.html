@@ -86,7 +86,7 @@
         <div class="min-w-0">
           <p class="ds-lista__titulo break-words">{{ acoes.get(evento.acao, evento.acao) }}</p>
           <p class="ds-lista__texto">
-            {{ evento.actor_label or "conta anônima" }} · {{ (evento.criado_em|string)[:19]|replace("T", " ") }}
+            {{ evento.actor_label or "conta anônima" }} · {{ evento.criado_em|quando }}
             {% if evento.alvo_id %} · {{ evento.alvo_tipo }} {{ evento.alvo_id }}{% endif %}
           </p>
         </div>

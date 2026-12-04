@@ -46,7 +46,7 @@
     {% for conteudo in criadora.conteudos %}
     <li>
       <img class="mini" src="/arquivos/{{ conteudo.arquivo }}" alt="Foto de {{ criadora.nome }}">
-      <span>{{ conteudo.nome_original or "Foto cadastrada" }} · {{ conteudo.criado_em }}</span>
+      <span>{{ conteudo.nome_original or "Foto cadastrada" }} · {{ conteudo.criado_em|quando }}</span>
       <form method="post" action="/conteudos/{{ conteudo.id }}/excluir" onsubmit="return confirm('Tem certeza que deseja excluir este conteúdo? Esta ação não pode ser desfeita.');">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button class="button-danger" type="submit">Excluir</button>

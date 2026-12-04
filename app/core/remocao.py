@@ -9,6 +9,8 @@ descricao.
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from app.core import datas
+
 PASTA_MODELOS = Path("app/modelos_remocao")
 PASTA_MODELOS_CAMADAS = PASTA_MODELOS / "camadas"
 
@@ -82,7 +84,7 @@ def gerar_texto(
         "{{arroba}}": (arroba or "").strip().lstrip("@"),
         "{{urls}}": _lista_urls(urls),
         "{{descricao}}": (descricao or "").strip() or DESCRICAO_PADRAO,
-        "{{data}}": data or datetime.now(timezone.utc).strftime("%d/%m/%Y"),
+        "{{data}}": data or datas.formatar_data(datetime.now(timezone.utc)),
     }
     for marcador, valor in valores.items():
         texto = texto.replace(marcador, valor)
@@ -127,7 +129,7 @@ def gerar_texto_degrau(
         "{{urls}}": _lista_urls(urls),
         "{{dominio}}": (dominio or "").strip(),
         "{{descricao}}": (descricao or "").strip() or DESCRICAO_PADRAO,
-        "{{data}}": data or datetime.now(timezone.utc).strftime("%d/%m/%Y"),
+        "{{data}}": data or datas.formatar_data(datetime.now(timezone.utc)),
     }
     for marcador, valor in valores.items():
         texto = texto.replace(marcador, valor)

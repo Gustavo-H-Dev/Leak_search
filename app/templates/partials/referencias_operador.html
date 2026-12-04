@@ -65,7 +65,7 @@
             {% if job.total %}· {{ job.total }} item(ns){% endif %}
           </p>
           <p class="ds-lista__texto">{{ job.mensagem }}</p>
-          <p class="ds-dica">{{ job.criado_em[:16]|replace("T", " ") }}</p>
+          <p class="ds-dica">{{ job.criado_em|quando }}</p>
         </div>
       </li>
       {% endfor %}
@@ -88,7 +88,7 @@
             {% if not referencia.ativo %}<span class="ds-badge ds-badge--alerta">Desativada</span>{% endif %}
           </p>
           <p class="ds-dica">
-            #{{ referencia.id }} · {{ referencia.criado_em[:16]|replace("T", " ") }}
+            #{{ referencia.id }} · {{ referencia.criado_em|quando }}
             {% if referencia.midia_origem %} · {{ referencia.midia_origem[:24] }}{% endif %}
           </p>
         </div>

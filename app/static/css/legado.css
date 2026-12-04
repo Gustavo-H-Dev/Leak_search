@@ -583,6 +583,9 @@
     .account-usage-summary { margin: 1rem 0 .4rem; }
     .account-usage-summary strong { color: var(--text); }
     .usage-progress { display: block; width: 100%; height: 9px; margin: .8rem 0 1rem; accent-color: var(--primary); }
+    /* Sem valor, a barra fica em movimento: é o sinal de que a busca começou e
+       ainda não dá para medir quanto falta. */
+    .usage-progress:indeterminate { opacity: .85; }
     .account-usage-details { display: flex; flex-wrap: wrap; gap: .75rem 2rem; margin: 1rem 0 .4rem; }
     .account-usage-details div { display: flex; gap: .4rem; font-size: .82rem; }
     .account-usage-details dt { color: var(--text-muted-legado); }

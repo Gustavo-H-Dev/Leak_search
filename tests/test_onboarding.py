@@ -129,13 +129,14 @@ def test_onboarding_deixa_o_agendamento_semanal_ativo(criadora):
 
 def test_status_da_busca_expoe_o_progresso_ao_vivo(criadora):
     chave = f"vazamento_status_{criadora.id}"
+    comeco = time.time()
     db.salvar_status_busca_usuario(
         criadora.id,
         chave,
         json.dumps(
             {
                 "estado": "rodando",
-                "iniciado": time.time(),
+                "iniciado": comeco,
                 "consultas": ["a", "b", "c"],
                 "etapa": "consulta b",
                 "concluidas": 2,
@@ -145,6 +146,8 @@ def test_status_da_busca_expoe_o_progresso_ao_vivo(criadora):
         ),
     )
     dados = criadora.cliente.get("/busca-vazamentos/status").json()
+    # `iniciado` vai cru para a tela mostrar ha quanto tempo a busca roda.
+    assert dados.pop("iniciado") == comeco
     assert dados == {
         "estado": "rodando",
         "etapa": "consulta b",
@@ -626,6 +629,20 @@ def test_revisao_mostra_o_status_da_busca(criadora):
     assert pagina.status_code == 200
     assert "Sua busca" in pagina.text
     assert "procurando o seu @" in pagina.text
+    # A criadora precisa ver que a busca comecou, mesmo sem saber quanto falta.
+    assert "A busca começou" in pagina.text
+    assert "pode levar alguns minutos" in pagina.text
+    assert "1 de 4 consultas" in pagina.text
+
+    # Sem total conhecido a barra aparece mesmo assim (indeterminada).
+    db.salvar_status_busca_usuario(
+        criadora.id,
+        f"vazamento_status_{criadora.id}",
+        json.dumps({"estado": "rodando", "iniciado": time.time()}),
+    )
+    pagina = criadora.cliente.get("/revisao")
+    assert 'id="status-busca-barra"' in pagina.text
+    assert "Preparando as consultas" in pagina.text
 
 
 def test_busca_inicial_roda_uma_vez_com_as_consultas_configuradas(criadora):

@@ -74,7 +74,7 @@
       <header class="ds-card__cabecalho">
         <div class="min-w-0">
           <p class="ds-lista__texto m-0 break-words">
-            {{ item.dominio or "site" }} · {{ (item.avaliado_em|string)[:16].replace("T", " ") }}
+            {{ item.dominio or "site" }} · {{ item.avaliado_em|quando }}
             {% if item.amostra_auditoria %}· <span class="ds-badge ds-badge--info">amostra de auditoria</span>{% endif %}
           </p>
           <h3 class="ds-card__titulo mt-1 break-words">{{ item.title|truncate(140) }}</h3>

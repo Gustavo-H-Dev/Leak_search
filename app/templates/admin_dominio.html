@@ -63,7 +63,7 @@
       {% if dominio.verificado_em %}
       <div>
         <dt class="text-texto-suave">Verificado em</dt>
-        <dd class="m-0">{{ dominio.verificado_em[:16]|replace("T", " ") }}</dd>
+        <dd class="m-0">{{ dominio.verificado_em|quando }}</dd>
       </div>
       {% endif %}
       {% if dominio.redireciona_para %}

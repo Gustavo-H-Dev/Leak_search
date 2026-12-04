@@ -21,7 +21,7 @@
       <table class="w-full text-left text-sm">
         <thead>
           <tr class="text-texto-suave">
-            <th class="py-2 pr-3 font-medium">Data (UTC)</th>
+            <th class="py-2 pr-3 font-medium">Data</th>
             <th class="py-2 pr-3 font-medium">Status</th>
             <th class="py-2 pr-3 font-medium">Provedor</th>
             <th class="py-2 pr-3 font-medium">Buscas</th>
@@ -34,7 +34,7 @@
           {% for execucao in execucoes %}
           <tr class="border-t border-borda align-top">
             <td class="py-2 pr-3 whitespace-nowrap">
-              {{ (execucao.criada_em|string)[:16]|replace("T", " ") }}
+              {{ execucao.criada_em|quando }}
             </td>
             <td class="py-2 pr-3 whitespace-nowrap">
               {{ status_textos.get(execucao.status, execucao.status) }}

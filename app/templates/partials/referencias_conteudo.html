@@ -83,7 +83,7 @@
             {{ base.status_job.get(job.status, job.status) }}
           </p>
           <p class="ds-lista__texto">{{ job.mensagem }}</p>
-          <p class="ds-dica">{{ job.criado_em[:16]|replace("T", " ") }}</p>
+          <p class="ds-dica">{{ job.criado_em|quando }}</p>
         </div>
       </li>
       {% endfor %}

@@ -51,7 +51,7 @@
       {{ execucao.consultas|length }} consulta(s) ·
       {{ execucao.resultados }} resultado(s) no provedor ·
       <strong>{{ execucao.candidatos }} candidato(s) na Valida</strong>
-      {% if execucao.inicio %} · {{ (execucao.inicio|string)[:19]|replace("T", " ") }} UTC{% endif %}
+      {% if execucao.inicio %} · {{ execucao.inicio|quando }}{% endif %}
     </p>
     <table style="width:100%; border-collapse:collapse; font-size:.84rem;">
       <thead>

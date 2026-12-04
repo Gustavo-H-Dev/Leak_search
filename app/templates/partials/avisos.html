@@ -57,7 +57,7 @@
         <p class="ds-lista__titulo break-words">{{ aviso.assunto }}</p>
         <p class="ds-lista__texto">
           {{ avisos_tipos.get(aviso.tipo, aviso.tipo) }} ·
-          {{ (aviso.criado_em|string)[:16]|replace("T", " ") }} UTC ·
+          {{ aviso.criado_em|quando }} ·
           {% if aviso.enviado_em %}enviado{% elif aviso.erro %}falhou: {{ aviso.erro }}{% else %}na fila{% endif %}
         </p>
       </div>

@@ -65,7 +65,7 @@
         <tbody>
           {% for sinal in link.sinais %}
           <tr>
-            <td data-rotulo="Leitura">{{ (sinal.coletado_em|string)[:16]|replace("T", " ") }}</td>
+            <td data-rotulo="Leitura">{{ sinal.coletado_em|quando }}</td>
             <td data-rotulo="Respostas">{{ sinal.respostas if sinal.respostas is not none else "—" }}</td>
             <td data-rotulo="Views">{{ sinal.visualizacoes if sinal.visualizacoes is not none else "—" }}</td>
             <td data-rotulo="Curtidas">{{ sinal.curtidas if sinal.curtidas is not none else "—" }}</td>

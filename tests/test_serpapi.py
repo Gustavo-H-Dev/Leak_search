@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from starlette.requests import Request
 
 from app import db
-from app.core import serpapi
+from app.core import serpapi, tinyfish
 from app.main import (
     app,
     buscar_instagram,
@@ -481,9 +481,31 @@ class SerpApiRotaTest(unittest.IsolatedAsyncioTestCase):
         consultar.assert_called_once()
         self.assertEqual(consultar.call_args.kwargs["limite"], 50)
         self.assertIn("ana vazado", corpo)
-        self.assertIn("Buscas hoje (UTC)", corpo)
+        self.assertIn("Buscas hoje", corpo)
+        # O numero que a tela mostra e o que o proprio app conta no dia.
+        self.assertIn("limite diário do app", corpo)
         self.assertIn("12.000", corpo)
+        self.assertNotIn("UTC", corpo)
         salvar.assert_called_once()
+
+    async def test_limites_mostra_o_contador_do_app_mesmo_sem_resposta_da_api(self):
+        with (
+            patch.dict(
+                os.environ,
+                {"SERPAPI_API_KEY": "", "TINYFISH_API_KEY": "chave-de-teste"},
+            ),
+            patch(
+                "app.main.tinyfish.obter_uso",
+                side_effect=tinyfish.ErroTinyFish("fora do ar"),
+            ),
+        ):
+            corpo = limites(self.criar_request("/limites")).body.decode()
+
+        # Sem a API, o numero que aparece continua sendo o que o app conta e
+        # usa para barrar a busca no teto diario.
+        self.assertIn("limite diário do app", corpo)
+        self.assertIn("o número acima é o que o app", corpo)
+        self.assertNotIn("UTC", corpo)
 
     async def test_instagram_profile_envia_apenas_profile_id(self):
         resposta = {

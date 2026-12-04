@@ -74,7 +74,7 @@
         </dl>
         <p class="account-usage-note">
           Consultado
-          {% if serpapi_consultado_em %}em {{ serpapi_consultado_em[:19]|replace("T", " ") }} (UTC){% else %}agora{% endif %}
+          {% if serpapi_consultado_em %}em {{ serpapi_consultado_em|quando }}{% else %}agora{% endif %}
           pela Account API; ela não consome consultas do plano.
         </p>
       {% endif %}
@@ -93,8 +93,8 @@
 
       <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div class="ds-card min-w-0">
-          <p class="m-0 text-[1.6rem] font-bold leading-none text-texto">{{ tinyfish.total if tinyfish else 0 }}</p>
-          <p class="ds-card__texto mb-0 mt-2">Buscas hoje (UTC)</p>
+          <p class="m-0 text-[1.6rem] font-bold leading-none text-texto">{{ uso_dia_app }}</p>
+          <p class="ds-card__texto mb-0 mt-2">Buscas hoje</p>
         </div>
         <div class="ds-card min-w-0">
           <p class="m-0 text-[1.6rem] font-bold leading-none text-texto">{{ limitador.total_60min }}</p>
@@ -110,31 +110,41 @@
         </div>
       </div>
 
-      {% if tinyfish %}
-        {% set usadas_dia = tinyfish.total|int %}
-        {% set teto_dia = limite_dia|int %}
-        {% set restantes_dia = [teto_dia - usadas_dia, 0]|max %}
-        <p class="account-usage-summary">
-          Hoje (UTC): <strong>{{ "{:,}".format(usadas_dia) }}</strong> de
-          <strong>{{ "{:,}".format(teto_dia) }}</strong> buscas do limite diário.
-          {% if restantes_dia %}
-          Restam <strong>{{ "{:,}".format(restantes_dia) }}</strong>.
-          {% else %}
-          Limite do dia atingido; o contador reseta às 00:00 UTC e o app para de
-          chamar o TinyFish até lá.
-          {% endif %}
+      {% set usadas_dia = uso_dia_app|int %}
+      {% set teto_dia = limite_dia|int %}
+      {% set restantes_dia = [teto_dia - usadas_dia, 0]|max %}
+      <p class="account-usage-summary">
+        Hoje: <strong>{{ "{:,}".format(usadas_dia) }}</strong> de
+        <strong>{{ "{:,}".format(teto_dia) }}</strong> buscas do limite diário do app.
+        {% if restantes_dia %}
+        Restam <strong>{{ "{:,}".format(restantes_dia) }}</strong>.
+        {% else %}
+        Limite do dia atingido; o contador zera à meia-noite e o app para de
+        chamar o TinyFish até lá.
+        {% endif %}
+      </p>
+      <progress class="usage-progress"
+        value="{{ [usadas_dia, teto_dia]|min }}"
+        max="{{ [teto_dia, 1]|max }}"
+        aria-label="Buscas do dia no TinyFish"></progress>
+
+      {% if not tinyfish %}
+      <p class="ds-card__texto mt-3">
+        A conta do TinyFish não respondeu agora; o número acima é o que o app
+        contou sozinho, e é ele que segura a busca no teto.
+      </p>
+      {% else %}
+        <p class="account-usage-note">
+          A conta do TinyFish registrou <strong>{{ "{:,}".format(tinyfish.total|int) }}</strong>
+          busca(s) hoje{% if tinyfish_consultado_em %}, consultado em {{ tinyfish_consultado_em|quando }}{% endif %}.
         </p>
-        <progress class="usage-progress"
-          value="{{ [usadas_dia, teto_dia]|min }}"
-          max="{{ [teto_dia, 1]|max }}"
-          aria-label="Buscas do dia no TinyFish"></progress>
         {% if tinyfish.registros %}
         <h3 class="ds-card__titulo mt-4">Últimos registros</h3>
         <div class="overflow-x-auto">
           <table class="ds-tabela">
             <thead>
               <tr>
-                <th>Quando (UTC)</th>
+                <th>Quando</th>
                 <th>Consulta</th>
                 <th>Status</th>
                 <th>Resultados</th>
@@ -143,7 +153,7 @@
             <tbody>
               {% for registro in tinyfish.registros %}
               <tr>
-                <td data-rotulo="Quando">{{ registro.criado_em[:19]|replace("T", " ") or "—" }}</td>
+                <td data-rotulo="Quando">{{ registro.criado_em|quando or "—" }}</td>
                 <td data-rotulo="Consulta" class="break-words">{{ registro.consulta or "—" }}</td>
                 <td data-rotulo="Status">
                   {% if registro.codigo == 200 %}<span class="ds-badge ds-badge--sucesso">ok</span>
@@ -160,10 +170,10 @@
           Mostrando {{ tinyfish.registros|length }} de {{ "{:,}".format(tinyfish.total|int) }}
           registro(s) de hoje: {{ tinyfish.concluidas }} concluída(s) e
           {{ tinyfish.falhas }} com falha entre os exibidos.
-          {% if tinyfish_consultado_em %}Consultado em {{ tinyfish_consultado_em[:19]|replace("T", " ") }} (UTC).{% endif %}
+          {% if tinyfish_consultado_em %}Consultado em {{ tinyfish_consultado_em|quando }}.{% endif %}
         </p>
         {% else %}
-        <p class="ds-card__texto mt-4">Nenhuma busca registrada hoje (UTC).</p>
+        <p class="ds-card__texto mt-4">Nenhuma busca registrada hoje.</p>
         {% endif %}
       {% endif %}
 
@@ -191,8 +201,8 @@
         </table>
       </div>
       <p class="account-usage-note">
-        O TinyFish é gratuito até 12.000 buscas por dia e o limite reseta às
-        00:00 UTC; acima disso é preciso saldo na carteira. O teto do app
+        O TinyFish é gratuito até 12.000 buscas por dia e o limite reseta à
+        meia-noite; acima disso é preciso saldo na carteira. O teto do app
         (<code>TINYFISH_REQUISICOES_POR_DIA</code>, padrão 12.000) é compartilhado
         por web, worker e agendador e vale antes de cada chamada.
       </p>

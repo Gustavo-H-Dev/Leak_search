@@ -126,7 +126,7 @@
         <div>
           <p class="ds-lista__titulo">Pergunta do operador</p>
           <p class="ds-lista__texto">{{ pedido.descricao }}</p>
-          <p class="ds-dica">{{ pedido.criado_em[:16]|replace("T", " ") }} · por {{ pedido.criado_por_nome or "operador" }}</p>
+          <p class="ds-dica">{{ pedido.criado_em|quando }} · por {{ pedido.criado_por_nome or "operador" }}</p>
         </div>
         <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/revisao">Ver item</a>
       </li>
@@ -136,7 +136,7 @@
         <div>
           <p class="ds-lista__titulo">Seu pedido #{{ pedido.id }}</p>
           <p class="ds-lista__texto">{{ pedido.descricao }}</p>
-          <p class="ds-dica">{{ pedido.criado_em[:16]|replace("T", " ") }} · aguardando o operador</p>
+          <p class="ds-dica">{{ pedido.criado_em|quando }} · aguardando o operador</p>
         </div>
       </li>
       {% endfor %}

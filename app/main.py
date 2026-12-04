@@ -45,6 +45,7 @@ from app.core import (
     consentimento as consentimento_core,
     consultas_vazamento,
     dashboard as dashboard_core,
+    datas,
     dominios_admin,
     dominios_suspeitos as dominios_core,
     escada as escada_core,
@@ -156,6 +157,10 @@ templates = Jinja2Templates(
     directory="app/templates",
     context_processors=[_contexto_template],
 )
+# Toda data que aparece na tela sai no horario de Brasilia: o banco guarda UTC e
+# a conversao acontece aqui, sem escrever o fuso na interface.
+templates.env.filters["quando"] = datas.formatar
+templates.env.filters["quando_dia"] = datas.formatar_data
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "Gustavo.souza").strip()
 ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "").strip()
 ADMIN_INITIAL_PASSWORD = os.getenv("ADMIN_INITIAL_PASSWORD", "")
@@ -4092,9 +4097,7 @@ def _formatar_status_vazamento(status):
     formatado = dict(status)
     for chave in ("iniciado", "fim"):
         if isinstance(status.get(chave), (int, float)):
-            formatado[chave] = datetime.fromtimestamp(
-                status[chave], timezone.utc
-            ).strftime("%d/%m/%Y %H:%M UTC")
+            formatado[chave] = datas.formatar(status[chave])
     if (
         status.get("estado") == "rodando"
         and time.time() - status.get("iniciado", 0) > TEMPO_MAXIMO_BUSCA_VAZAMENTO
@@ -4290,9 +4293,7 @@ def _tinyfish_limites(usuario_id, atualizar: bool):
     cache = _cache_limites(usuario_id, "tinyfish")
     if cache and not atualizar:
         return cache["dados"], cache["updated_at"], ""
-    inicio = datetime.now(timezone.utc).replace(
-        hour=0, minute=0, second=0, microsecond=0
-    ).isoformat()
+    inicio = datas.inicio_do_dia().isoformat()
     try:
         dados = tinyfish.obter_uso(
             limite=LIMITES_REGISTROS_TINYFISH, desde=inicio
@@ -4350,6 +4351,10 @@ def _contexto_limites(
             "limitador": limite_taxa.estatisticas(),
             "limite_minuto": limite_taxa.limite_por_minuto(),
             "limite_dia": limite_taxa.limite_por_dia(),
+            # O numero que vale e o que o proprio app conta: e ele que barra a
+            # busca quando chega no teto. O total da API e outra conta e pode
+            # estar velho.
+            "uso_dia_app": limite_taxa.uso_do_dia(),
         },
     )
 
@@ -4570,7 +4575,8 @@ async def buscar_vazamentos(
 def status_busca_vazamentos(request: Request, target_user_id: int = 0):
     """Progresso da busca em andamento, consultado pela página de busca."""
     alvo = _usuario_alvo_busca(request, target_user_id)
-    status = _formatar_status_vazamento(_status_vazamento(alvo["id"])) or {}
+    bruto = _status_vazamento(alvo["id"])
+    status = _formatar_status_vazamento(bruto) or {}
     return JSONResponse(
         {
             "estado": status.get("estado", ""),
@@ -4579,6 +4585,8 @@ def status_busca_vazamentos(request: Request, target_user_id: int = 0):
             "total": status.get("total") or len(status.get("consultas") or []),
             "resultados": status.get("resultados") or 0,
             "erro": status.get("erro", ""),
+            # Epoch do comeco: a tela mostra ha quanto tempo a busca roda.
+            "iniciado": bruto.get("iniciado") or 0,
         }
     )
 
@@ -4981,9 +4989,7 @@ def _detalhes_da_cadeia(pedido, contato):
             cadeia and cadeia_core.cache_vencido(cadeia.get("expira_em"))
         ),
         "fuso_consulta": (
-            (cadeia.get("resolvido_em") or "")[:16].replace("T", " ")
-            if cadeia
-            else ""
+            datas.formatar(cadeia.get("resolvido_em")) if cadeia else ""
         ),
     }
 

@@ -9,7 +9,7 @@ lidos de `app.core.paleta` (a fonte unica de cor).
 
 from datetime import datetime, timezone
 
-from app.core import paleta
+from app.core import datas, paleta
 
 LARGURA_PAGINA = 595  # A4 em pontos
 ALTURA_PAGINA = 842
@@ -135,6 +135,6 @@ def gerar_pdf(titulo: str, subtitulo: str, blocos) -> bytes:
 def subtitulo_padrao() -> str:
     return (
         "Metadados exportados em "
-        + datetime.now(timezone.utc).strftime("%d/%m/%Y %H:%M UTC")
+        + datas.formatar(datetime.now(timezone.utc))
         + ". Sem trechos, imagens ou links."
     )

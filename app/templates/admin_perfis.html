@@ -140,7 +140,7 @@
         <tbody>
           {% for item in resolucoes %}
           <tr class="border-t border-borda">
-            <td class="p-2 whitespace-nowrap">{{ (item.criado_em|string)[:19]|replace("T", " ") }}</td>
+            <td class="p-2 whitespace-nowrap">{{ item.criado_em|quando }}</td>
             <td class="p-2">{{ plataformas.get(item.plataforma, {}).get("nome", item.plataforma) }}</td>
             <td class="p-2">{{ estrategias_catalogo.get(item.estrategia, item.estrategia) }}</td>
             <td class="p-2">{{ item.estado }}</td>

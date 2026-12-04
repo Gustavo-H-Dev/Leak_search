@@ -364,7 +364,7 @@
     </p>
     {% endif %}
 
-    <form method="post" action="/onboarding/comecar" class="mt-5">
+    <form method="post" action="/onboarding/comecar" class="mt-5" data-form-comecar>
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <label class="flex items-start gap-2 text-sm text-texto">
         <input type="checkbox" name="ciencia" value="sim" required class="mt-0.5 h-5 w-5 flex-none accent-primaria">
@@ -374,7 +374,12 @@
         </span>
       </label>
       <button type="submit" class="ds-btn ds-btn--primario ds-btn--bloco mt-3 sm:w-auto">Autorizar e buscar</button>
+      <p class="ds-dica" data-comecar-aviso role="status" aria-live="polite" hidden>
+        A busca começou e roda em segundo plano: ela pode levar alguns minutos.
+        Você acompanha o andamento na Revisão.
+      </p>
     </form>
+    <script src="/static/js/comecar_busca.js" defer></script>
 
     <div class="mt-4 rounded-xl border border-borda bg-fundo px-3 py-2.5 text-sm">
       <p class="ds-card__texto mb-0">

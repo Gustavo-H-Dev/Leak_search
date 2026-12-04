@@ -34,7 +34,7 @@ class TinyFishLimiteDiario(ErroTinyFish):
 def _mensagem_limite_diario(limite: int) -> str:
     return (
         f"O limite diário de {limite:,} buscas do TinyFish foi atingido; "
-        "o contador reseta às 00:00 UTC."
+        "o contador reseta à meia-noite."
     ).replace(",", ".")
 
 
@@ -176,7 +176,7 @@ def pesquisar(query: str) -> dict:
             raise TinyFishSemCreditos(
                 "O TinyFish chegou ao limite gratuito do dia e a carteira está "
                 "sem saldo. Adicione créditos em agent.tinyfish.ai/wallet ou "
-                "aguarde a renovação diária (00:00 UTC)."
+                "aguarde a renovação diária, à meia-noite."
             )
 
         if resposta.status_code in {500, 503}:

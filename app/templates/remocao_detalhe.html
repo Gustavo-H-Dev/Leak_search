@@ -191,7 +191,7 @@
     </p>
     {% else %}
     <p class="ds-dica">
-      Consultado em {{ fuso_consulta }} UTC
+      Consultado em {{ fuso_consulta }}
       {% if cadeia_vencida %}· vencido, será reconsultado na próxima abertura{% endif %}.
       {% if cadeia.erro %}<br>Pendência na consulta: {{ cadeia.erro }}{% endif %}
     </p>
@@ -266,7 +266,7 @@
         {% for item in historico_cadeia %}
         <li class="ds-lista__item">
           <div class="min-w-0">
-            <p class="ds-lista__titulo">{{ (item.resolvido_em|string)[:16]|replace("T", " ") }} UTC</p>
+            <p class="ds-lista__titulo">{{ item.resolvido_em|quando }}</p>
             <p class="ds-lista__texto break-words">
               CDN: {{ item.resumo.cdn or "—" }} ·
               Hospedagem: {{ item.resumo.host_nome or "—" }} ·
@@ -529,7 +529,7 @@
     <p class="ds-dica mt-2">
       Declaração de titularidade aceita por
       {{ acao_ativa.declaracao_usuario or "você" }} em
-      {{ (acao_ativa.declaracao_em|string)[:16]|replace("T", " ") }} (UTC).
+      {{ acao_ativa.declaracao_em|quando }}.
     </p>
     <textarea class="ds-input mt-2 font-mono text-xs" id="texto-degrau-area" rows="14">{{ texto_acao }}</textarea>
     <div class="mt-2 flex flex-wrap gap-2">
@@ -638,7 +638,7 @@
           <p class="ds-lista__titulo">Última checagem</p>
           <p class="ds-lista__texto">
             {% if pedido.checagem_em %}
-            {{ (pedido.checagem_em|string)[:16]|replace("T", " ") }} UTC ·
+            {{ pedido.checagem_em|quando }} ·
             {% if pedido.checagem_resultado == "presente" %}URL ainda aparece
             {% elif pedido.checagem_resultado == "ausente" %}URL não apareceu
             {% elif pedido.checagem_resultado == "erro" %}erro na consulta
@@ -695,7 +695,7 @@
             {{ status_nomes.get(evento.status) or ("Pedido criado" if evento.status == "criado" else "Checagem") }}
           </p>
           <p class="ds-lista__texto break-words">
-            {{ (evento.criado_em|string)[:16]|replace("T", " ") }} UTC
+            {{ evento.criado_em|quando }}
             {% if evento.nota %}· {{ evento.nota }}{% endif %}
           </p>
         </div>

@@ -242,7 +242,7 @@ outro.com, forum, sugerido, nao, nao, observação"></textarea>
         <tbody>
           {% for log in coletor_logs %}
           <tr>
-            <td>{{ log.executado_em[:16]|replace("T", " ") }}</td>
+            <td>{{ log.executado_em|quando }}</td>
             <td class="break-words">{{ log.dominio }}</td>
             <td>{{ log.backend or "—" }}</td>
             <td>{{ log.status_http or "—" }}</td>

@@ -61,7 +61,7 @@
               {% if ag.ultima %}
               {{ status_textos.get(ag.ultima.status, ag.ultima.status) }} ·
               {{ ag.ultima.resumo_json.get("novos", 0) }} novo(s) ·
-              {{ (ag.ultima.criada_em|string)[:16]|replace("T", " ") }} UTC
+              {{ ag.ultima.criada_em|quando }}
               {% if ag.ultima.motivo_falha %}
               · {{ motivos.get(ag.ultima.motivo_falha, ag.ultima.motivo_falha) }}
               {% endif %}

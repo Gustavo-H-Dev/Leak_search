@@ -24,11 +24,23 @@
            aria-labelledby="status-busca-titulo">
     <h2 class="ds-card__titulo" id="status-busca-titulo">Sua busca</h2>
     {% if vazamento_status.estado == "rodando" %}
+    {% set total_busca = vazamento_status.total or 0 %}
+    {% set feitas_busca = vazamento_status.concluidas or 0 %}
     <p class="ds-card__texto" role="status" data-status-texto>
-      Buscando agora{% if vazamento_status.etapa %}: {{ vazamento_status.etapa }}{% endif %}…
+      A busca começou{% if vazamento_status.etapa %}: {{ vazamento_status.etapa }}{% endif %}…
+      Ela roda em segundo plano e pode levar alguns minutos.
     </p>
-    <progress id="status-busca-barra" max="{{ vazamento_status.total or 1 }}" value="{{ vazamento_status.concluidas or 0 }}"{% if not vazamento_status.total %} hidden{% endif %}></progress>
-    <p class="ds-dica">Esta página se atualiza sozinha quando a busca terminar.</p>
+    {% if total_busca %}
+    <progress id="status-busca-barra" class="usage-progress" max="{{ total_busca }}"
+              value="{{ feitas_busca }}" aria-label="Consultas concluídas"></progress>
+    <p class="ds-dica" data-status-progresso>{{ feitas_busca }} de {{ total_busca }} consultas.</p>
+    {% else %}
+    <progress id="status-busca-barra" class="usage-progress" aria-label="Busca em andamento"></progress>
+    <p class="ds-dica" data-status-progresso>
+      Preparando as consultas… você não precisa ficar nesta tela.
+    </p>
+    {% endif %}
+    <p class="ds-dica">Esta página se atualiza sozinha quando a busca caminha e quando termina.</p>
     {% elif vazamento_status.estado == "erro" %}
     <p class="ds-alerta ds-alerta--erro" role="alert">
       {{ vazamento_status.erro or "A busca não terminou." }}
@@ -51,6 +63,7 @@
       if (!bloco) return;
       const alvo = bloco.dataset.alvo;
       const texto = bloco.querySelector("[data-status-texto]");
+      const progresso = bloco.querySelector("[data-status-progresso]");
       const barra = document.getElementById("status-busca-barra");
       const consultar = async () => {
         try {
@@ -65,16 +78,24 @@
             return;
           }
           if (texto) {
-            texto.textContent = dados.etapa
-              ? "Buscando agora: " + dados.etapa +
-                (dados.total ? " · " + dados.concluidas + "/" + dados.total : "") +
-                (dados.resultados ? " · " + dados.resultados + " resultado(s)" : "")
-              : "Preparando a busca…";
+            texto.textContent =
+              "A busca começou" +
+              (dados.etapa ? ": " + dados.etapa : "") +
+              "… Ela roda em segundo plano e pode levar alguns minutos." +
+              (dados.resultados
+                ? " Já apareceram " + dados.resultados + " resultado(s)."
+                : "");
           }
+          // Com o total em mãos a barra vira uma medida; sem ele continua
+          // indeterminada, que já sinaliza que a busca está andando.
           if (barra && dados.total) {
             barra.max = dados.total;
             barra.value = dados.concluidas;
-            barra.hidden = false;
+          }
+          if (progresso) {
+            progresso.textContent = dados.total
+              ? dados.concluidas + " de " + dados.total + " consultas."
+              : "Preparando as consultas… você não precisa ficar nesta tela.";
           }
         } catch (erro) {
           /* rede instável: tenta de novo no próximo ciclo */
@@ -277,7 +298,7 @@
             <tr>
               <td data-rotulo="Metadado">Primeira vez</td>
               <td data-rotulo="Item removido">{{ item.origem_removido_em or "—" }}</td>
-              <td data-rotulo="Possível reupload">{{ (item.criado_em|string)[:16]|replace("T", " ") }}</td>
+              <td data-rotulo="Possível reupload">{{ item.criado_em|quando }}</td>
             </tr>
           </tbody>
         </table>
