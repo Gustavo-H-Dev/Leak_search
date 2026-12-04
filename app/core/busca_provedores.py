@@ -52,9 +52,12 @@ def _candidato(provedor, url, titulo, trecho, miniatura, bruto):
 def buscar_serpapi(
     query: str, engine: str = "google", parametros: dict | None = None
 ) -> list[Candidato]:
-    dados = serpapi.pesquisar(
-        engine, q=query, gl="br", hl="pt", safe="off", **(parametros or {})
-    )
+    # A estratégia manda gl/hl/safe (e às vezes tbs) em ``parametros``; os
+    # padrões daqui só valem para quem não informou nada, senão a SerpApi
+    # recebe o mesmo argumento duas vezes.
+    opcoes = {"gl": "br", "hl": "pt", "safe": "off"}
+    opcoes.update(parametros or {})
+    dados = serpapi.pesquisar(engine, q=query, **opcoes)
     candidatos = []
     for item in serpapi.normalizar_resultados(dados, engine):
         candidato = _candidato(

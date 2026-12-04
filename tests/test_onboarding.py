@@ -655,7 +655,7 @@ def test_busca_inicial_roda_uma_vez_com_as_consultas_configuradas(criadora):
         ),
         patch("app.main._executar_busca_provedor") as executar,
         patch(
-            "app.main.consultas_vazamento.gerar_consultas_busca",
+            "app.main.estrategias_busca.gerar_planos",
             return_value=[{"modelo": "M1", "consulta": "marianax"}],
         ) as gerar,
     ):
@@ -666,7 +666,9 @@ def test_busca_inicial_roda_uma_vez_com_as_consultas_configuradas(criadora):
         )
         assert resposta.status_code == 303
         assert resposta.headers["location"].startswith("/revisao?mensagem=")
-        assert gerar.call_args.args[3] == main._limite_consultas_busca()
+        assert gerar.call_args.args[0]["maximo_consultas"] == (
+            main._limite_consultas_busca()
+        )
         assert executar.call_count == 1
 
         token = _csrf(criadora.cliente.get("/onboarding?passo=4").text)

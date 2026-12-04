@@ -34,5 +34,30 @@ class TinyFishAdapterTest(unittest.TestCase):
         self.assertEqual(candidato.resposta_bruta["query"], "ana vazado")
 
 
+class SerpApiAdapterTest(unittest.TestCase):
+    def test_parametros_da_estrategia_nao_duplicam_gl_hl_safe(self):
+        with patch(
+            "app.core.busca_provedores.serpapi.pesquisar", return_value={}
+        ) as pesquisar:
+            busca_provedores.buscar_serpapi(
+                "ana vazado",
+                parametros={"gl": "us", "hl": "en", "safe": "active", "tbs": "qdr:w"},
+            )
+
+        pesquisar.assert_called_once_with(
+            "google", q="ana vazado", gl="us", hl="en", safe="active", tbs="qdr:w"
+        )
+
+    def test_sem_parametros_mantem_os_padroes(self):
+        with patch(
+            "app.core.busca_provedores.serpapi.pesquisar", return_value={}
+        ) as pesquisar:
+            busca_provedores.buscar_serpapi("ana vazado")
+
+        pesquisar.assert_called_once_with(
+            "google", q="ana vazado", gl="br", hl="pt", safe="off"
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
