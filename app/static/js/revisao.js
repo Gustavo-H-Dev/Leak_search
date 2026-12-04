@@ -53,6 +53,42 @@
     });
   }
 
+  // A foto do resultado aparece sozinha: o card sem prévia pede a coleta
+  // assim que a fila abre e troca o aviso pela imagem. Se o site não publicar
+  // imagem, o aviso explica e o botão de tentar de novo aparece.
+  function carregarPrevia(bloco) {
+    var img = bloco.querySelector("[data-previa-img]");
+    var form = bloco.querySelector("[data-previa-form]");
+    var figura = bloco.querySelector("[data-previa-figura]");
+    var estado = bloco.querySelector("[data-previa-estado]");
+    if (!img || !form || img.getAttribute("src")) return;
+    fetch(form.action, {
+      method: "POST",
+      body: new FormData(form),
+      headers: { Accept: "application/json" },
+    })
+      .then(function (resposta) { return resposta.json(); })
+      .then(function (resultado) {
+        if (resultado && resultado.ok && resultado.imagem_url) {
+          img.src = resultado.imagem_url + "?t=" + Date.now();
+          if (figura) figura.style.display = "";
+          if (estado) estado.style.display = "none";
+          return;
+        }
+        if (estado) {
+          estado.textContent = (resultado && resultado.mensagem) ||
+            "Não foi possível trazer a foto deste site.";
+        }
+        form.style.display = "";
+      })
+      .catch(function () {
+        if (estado) estado.textContent = "Não foi possível trazer a foto deste site.";
+        form.style.display = "";
+      });
+  }
+
+  document.querySelectorAll("[data-previa]").forEach(carregarPrevia);
+
   document.querySelectorAll("form[data-revisao]").forEach(function (form) {
     // FormData nao inclui o botao que submeteu; guardamos o valor do "status".
     form.querySelectorAll("button[name]").forEach(function (botao) {

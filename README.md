@@ -98,6 +98,9 @@ contra bomba de descompressão, e o original é descartado. Ficam guardados apen
 os hashes, as dimensões, o estado e uma **prévia legível, inteira e sem corte**
 (no máximo 800 px e 300 KB) para a revisão.
 
+- Na fila de revisão o card pede a foto sozinho ao abrir a página; o botão
+  “Tentar trazer a foto do site” só aparece para tentar de novo quando o site
+  não publica imagem.
 - Fontes, nesta ordem: a miniatura que o provedor já devolveu, a prévia da
   página (`og:image`, `twitter:image` ou `poster`) lida pelo coletor e, se o dono
   ligar `CANDIDATO_VIDEO_AMOSTRA`, um quadro de um trecho do vídeo de prévia

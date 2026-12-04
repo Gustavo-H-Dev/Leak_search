@@ -407,28 +407,26 @@
       {% endif %}
     </header>
 
-    <div class="mt-2 flex flex-wrap items-center gap-3">
-      {% if grupo.tem_miniatura %}
-      <figure class="m-0 flex flex-col items-start gap-1">
+    <div class="mt-2 flex flex-wrap items-center gap-3" data-previa>
+      <figure class="m-0 flex flex-col items-start gap-1" data-previa-figura
+              {%- if not grupo.tem_miniatura %} style="display:none"{% endif %}>
         <img class="max-h-48 w-auto max-w-full rounded-lg border border-borda"
-             src="/imagens-candidatos/{{ candidato.id }}/miniatura"
-             alt="Prévia da imagem do resultado" loading="lazy">
+             {%- if grupo.tem_miniatura %} src="/imagens-candidatos/{{ candidato.id }}/miniatura"{% endif %}
+             alt="Prévia da imagem do resultado" loading="lazy" data-previa-img>
         <figcaption class="ds-dica m-0">Prévia do site</figcaption>
       </figure>
-      <form method="post" action="/revisao/{{ candidato.id }}/foto">
+      <p class="ds-dica m-0" data-previa-estado{% if grupo.tem_miniatura %} style="display:none"{% endif %}>
+        Buscando a foto do site…
+      </p>
+      <form method="post" action="/revisao/{{ candidato.id }}/foto" data-previa-form
+            {%- if not grupo.tem_miniatura %} style="display:none"{% endif %}>
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
         <input type="hidden" name="status" value="{{ status_atual }}">
-        <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">Atualizar foto do site</button>
+        <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">
+          {% if grupo.tem_miniatura %}Atualizar foto do site{% else %}Tentar trazer a foto do site{% endif %}
+        </button>
       </form>
-      {% else %}
-      <form method="post" action="/revisao/{{ candidato.id }}/foto">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
-        <input type="hidden" name="status" value="{{ status_atual }}">
-        <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">Tentar trazer a foto do site</button>
-      </form>
-      {% endif %}
     </div>
 
     {% if candidato.snippet %}

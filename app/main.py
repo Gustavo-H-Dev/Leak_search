@@ -3055,7 +3055,11 @@ async def buscar_foto_do_candidato(
     target_user_id: int = Form(0),
     status: str = Form("pending"),
 ):
-    """Tenta trazer a foto pública do site para o card de revisão."""
+    """Tenta trazer a foto pública do site para o card de revisão.
+
+    O card pede a foto sozinho ao abrir a fila (JSON); o botão continua para
+    tentar de novo quando o site não publica imagem.
+    """
     candidato = _candidato_visivel(request, candidato_id)
     resultado = await run_in_threadpool(
         candidatos_imagem_core.coletar_candidato,
@@ -3071,6 +3075,19 @@ async def buscar_foto_do_candidato(
         texto = "O site não publica uma foto que possamos trazer."
     else:
         texto = resultado.get("motivo") or "Não foi possível trazer a foto do site."
+    if "application/json" in request.headers.get("accept", ""):
+        return JSONResponse(
+            {
+                "ok": estado == "ok",
+                "estado": estado,
+                "mensagem": texto,
+                "imagem_url": (
+                    f"/imagens-candidatos/{int(candidato_id)}/miniatura"
+                    if estado == "ok"
+                    else ""
+                ),
+            }
+        )
     consulta = f"target_user_id={int(target_user_id or 0)}&status={quote(status or 'pending')}"
     return RedirectResponse(
         f"/revisao?{consulta}&mensagem={quote(texto)}", status_code=303

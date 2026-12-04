@@ -1685,3 +1685,13 @@ a miniatura fica só como reserva. O card mostra a imagem com a proporção
 original e oferece “Atualizar foto do site” para refazer a coleta de itens
 antigos. Os avisos de conteúdo adulto e o toque registrado ao abrir o site
 continuam.
+
+### D130 — A foto do resultado já aparece ao abrir a fila
+
+O card da fila de revisão não espera mais o clique em “Tentar trazer a foto do
+site”: ao abrir a página, o card sem prévia pede a coleta sozinho (POST em
+`/revisao/{id}/foto` com `Accept: application/json`) e troca o aviso “Buscando a
+foto do site…” pela imagem inteira. Se o site não publica imagem, o aviso mostra
+o motivo e o botão de tentar de novo aparece. O botão “Atualizar foto do site”
+continua nos cards que já têm prévia. A coleta segue as mesmas regras do V2
+(consentimento, coletor ligado e limites por domínio); nada é baixado sem isso.

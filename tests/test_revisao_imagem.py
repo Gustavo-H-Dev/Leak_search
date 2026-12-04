@@ -285,6 +285,44 @@ def test_reclassificar_grupo_e_listar_ignorados(ambiente):
     assert [item["candidato_id"] for item in lista] == [ignorado]
 
 
+def test_card_sem_foto_pede_a_imagem_sozinho(ambiente, monkeypatch):
+    candidato = _candidato(ambiente.ana, "https://a.example/sem-foto")
+    cliente = TestClient(app)
+    token = re.search(r'name="csrf-token" content="([^"]+)"', cliente.get("/login").text).group(1)
+    assert cliente.post(
+        "/login",
+        data={"csrf_token": token, "username": "ana_v5", "senha": SENHA, "next": "/"},
+        follow_redirects=False,
+    ).status_code == 303
+
+    pagina = cliente.get("/revisao")
+    assert pagina.status_code == 200
+    # O card pede a foto sozinho e mostra o aviso no lugar da imagem.
+    assert "data-previa-form" in pagina.text
+    assert "Buscando a foto do site" in pagina.text
+
+    pedidos = []
+
+    def coletar(candidato_id, criadora_id=None):
+        pedidos.append((candidato_id, criadora_id))
+        return {"estado": "sem_imagem", "motivo": "O site não publica uma foto."}
+
+    monkeypatch.setattr("app.main.candidatos_imagem_core.coletar_candidato", coletar)
+    csrf = re.search(r'name="csrf_token" value="([^"]+)"', pagina.text).group(1)
+    resposta = cliente.post(
+        f"/revisao/{candidato}/foto",
+        data={"csrf_token": csrf, "target_user_id": ambiente.ana},
+        headers={"Accept": "application/json"},
+    )
+    assert resposta.status_code == 200
+    dados = resposta.json()
+    assert dados["ok"] is False
+    assert dados["estado"] == "sem_imagem"
+    assert dados["imagem_url"] == ""
+    assert dados["mensagem"] == "O site não publica uma foto que possamos trazer."
+    assert pedidos == [(candidato, ambiente.ana)]
+
+
 def test_operador_so_ve_criadora_atribuida(ambiente):
     _avaliar(ambiente.ana, "https://a.example/ana", "duvida")
     db.atribuir_operador(ambiente.operador, ambiente.ana)
