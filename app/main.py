@@ -3091,7 +3091,7 @@ def acao_de_revisao(
     observacao: str = Form(""),
     target_user_id: int = Form(0),
 ):
-    """Aplica "É meu", "Não é" ou "Não sei" em todos os itens do card."""
+    """Aplica "Vazado", "Minha página", "Outra pessoa" ou "Não sei" no card."""
     alvo = _usuario_alvo_busca(request, target_user_id)
     try:
         resultado = revisao_core.aplicar(
@@ -3125,17 +3125,21 @@ def desfazer_revisao(
     request: Request,
     anteriores: str = Form("{}"),
     leaks_criados: str = Form("[]"),
+    paginas_criadas: str = Form("[]"),
     target_user_id: int = Form(0),
 ):
     alvo = _usuario_alvo_busca(request, target_user_id)
     try:
         mapa = json.loads(anteriores or "{}")
         leaks = json.loads(leaks_criados or "[]")
+        paginas = json.loads(paginas_criadas or "[]")
     except (TypeError, ValueError):
         raise HTTPException(status_code=400, detail="Desfazer inválido.")
-    if not isinstance(mapa, dict):
+    if not isinstance(mapa, dict) or not isinstance(leaks, list) or not isinstance(paginas, list):
         raise HTTPException(status_code=400, detail="Desfazer inválido.")
-    revertidos = revisao_core.desfazer(alvo["id"], mapa, leaks or ())
+    revertidos = revisao_core.desfazer(
+        alvo["id"], mapa, leaks or (), paginas or ()
+    )
     return _resposta_revisao(
         request,
         {"mensagem": f"{revertidos} item(ns) restaurado(s).", "revertidos": revertidos},
@@ -3163,7 +3167,7 @@ def _candidato_visivel(request: Request, candidato_id: int) -> dict:
 
 @app.get("/imagens-candidatos/{candidato_id}/miniatura")
 def miniatura_do_candidato(request: Request, candidato_id: int):
-    """Serve só a miniatura borrada de 64 px; o original nunca é servido."""
+    """Serve a prévia legível do resultado; a imagem em tamanho original não."""
     _candidato_visivel(request, candidato_id)
     dados = db.obter_miniatura_candidato(int(candidato_id))
     if not dados:
@@ -3599,7 +3603,7 @@ def acao_perfil_parecido(
     acao: str = Form(...),
     target_user_id: int = Form(0),
 ):
-    """Perfis parecidos: é meu, é uma cópia ou não tem relação (#33)."""
+    """Perfis parecidos: minha página, é uma cópia ou não tem relação (#33)."""
     alvo = _usuario_alvo_busca(request, target_user_id)
     candidato = db.obter_candidato(candidato_id, alvo["id"])
     if candidato is None:

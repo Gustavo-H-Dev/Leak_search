@@ -345,6 +345,7 @@
       <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
       <input type="hidden" name="anteriores" id="revisao-anteriores" value="{}">
       <input type="hidden" name="leaks_criados" id="revisao-leaks" value="[]">
+      <input type="hidden" name="paginas_criadas" id="revisao-paginas" value="[]">
       <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Desfazer</button>
       <button type="button" class="ds-btn ds-btn--fantasma ds-btn--pequeno" id="revisao-desfazer-fechar">Fechar</button>
     </form>
@@ -408,12 +409,18 @@
 
     <div class="mt-2 flex flex-wrap items-center gap-3">
       {% if grupo.tem_miniatura %}
-      <figure class="m-0 flex items-center gap-2">
-        <img class="h-20 w-20 rounded-lg border border-borda object-cover"
+      <figure class="m-0 flex flex-col items-start gap-1">
+        <img class="max-h-48 w-auto max-w-full rounded-lg border border-borda"
              src="/imagens-candidatos/{{ candidato.id }}/miniatura"
-             alt="Prévia borrada da imagem do resultado" loading="lazy" width="80" height="80">
-        <figcaption class="ds-dica m-0 max-w-[10rem]">Prévia borrada do site</figcaption>
+             alt="Prévia da imagem do resultado" loading="lazy">
+        <figcaption class="ds-dica m-0">Prévia do site</figcaption>
       </figure>
+      <form method="post" action="/revisao/{{ candidato.id }}/foto">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
+        <input type="hidden" name="status" value="{{ status_atual }}">
+        <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">Atualizar foto do site</button>
+      </form>
       {% else %}
       <form method="post" action="/revisao/{{ candidato.id }}/foto">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -496,7 +503,7 @@
       <input type="hidden" name="candidato_id" value="{{ candidato.id }}">
       <p class="ds-rotulo m-0">{{ candidato.pergunta }}</p>
       <button type="submit" name="acao" value="meu"
-              class="ds-btn ds-btn--primario ds-btn--pequeno">É meu (cadastrar)</button>
+              class="ds-btn ds-btn--primario ds-btn--pequeno">Minha página (cadastrar)</button>
       <button type="submit" name="acao" value="copia"
               class="ds-btn ds-btn--secundario ds-btn--pequeno">Não é meu: é uma cópia</button>
       <button type="submit" name="acao" value="sem_relacao"
@@ -562,7 +569,7 @@
 
     {% elif status_atual == "leaked" %}
     <p class="ds-card__texto">
-      Nenhum vazamento confirmado ainda. Marque "É meu" na fila de revisão e
+      Nenhum vazamento confirmado ainda. Marque "Vazado" na fila de revisão e
       ele entra aqui para acompanhar a remoção.
     </p>
     {% else %}

@@ -227,7 +227,7 @@ def test_limite_por_dominio_vale_para_imagens(ambiente, monkeypatch):
 # --- Coleta de candidato ----------------------------------------------------
 
 
-def test_coleta_guarda_so_hashes_e_miniatura_borrada(ambiente, monkeypatch):
+def test_coleta_guarda_hashes_e_previa_inteira(ambiente, monkeypatch):
     _consentir(ambiente)
     _, candidato_id = _candidato(
         ambiente, thumbnail="https://site.example/miniatura.png"
@@ -249,10 +249,11 @@ def test_coleta_guarda_so_hashes_e_miniatura_borrada(ambiente, monkeypatch):
     assert len(hashes["dhash"]) == 5
     assert len(hashes["whash"]) == 5
 
-    miniatura = db.obter_miniatura_candidato(candidato_id)
-    assert 0 < len(miniatura) <= 3072
-    with Image.open(io.BytesIO(miniatura)) as imagem:
-        assert max(imagem.size) <= 64
+    previa = db.obter_miniatura_candidato(candidato_id)
+    assert 0 < len(previa) <= candidatos_imagem.previa_max_bytes()
+    with Image.open(io.BytesIO(previa)) as imagem:
+        # Sem corte: a prévia mantém a proporção original da imagem (640x480).
+        assert imagem.size == (640, 480)
 
 
 def test_sem_miniatura_usa_a_previa_da_pagina(ambiente, monkeypatch):

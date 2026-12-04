@@ -5,11 +5,11 @@ do mais provável ao menos provável. O que a máquina já identificou aparece n
 área informativa, com "Contestar". Itens "improvável" não aparecem para ela.
 
 O operador vê os números (notas, faixa, referência que mais pesou, tipo de
-hash), a miniatura borrada e a amostra de auditoria. Toda decisão humana é
-gravada com data e autor e entra nas métricas da calibração.
+hash), a prévia legível e a amostra de auditoria. Toda decisão humana é gravada
+com data e autor e entra nas métricas da calibração.
 
-Nada aqui mostra a imagem original: a miniatura é a de 64 px borrada do V2 e o
-toque para abrir o site original é sempre registrado.
+A prévia guardada é inteira e sem desfoque (até 800 px); o toque para abrir o
+site original é sempre registrado.
 """
 
 from __future__ import annotations

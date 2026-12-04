@@ -1397,9 +1397,9 @@ advogado (LGPD).
 A criadora vê só `duvida` e `sem_imagem`, em lotes de 10, com progresso e
 “Pronto! Nós cuidamos do resto”. `validado` aparece na área informativa “O que
 já identificamos para você”, com **Contestar** (volta para a fila como dúvida);
-`improvavel` não aparece. Cada cartão mostra a miniatura borrada do V2 com
+`improvavel` não aparece. Cada cartão mostra a prévia legível do V2 com
 “Toque para ver o endereço”, que abre o site original em nova aba e registra o
-toque em auditoria; nenhuma imagem original é servida por nós. “É outra pessoa
+toque em auditoria; a imagem em tamanho original não é servida por nós. “É outra pessoa
 com o mesmo nome” cria a rejeição por hash e arquiva os parecidos; “É meu”
 confirma a titularidade e alimenta os hashes de vazamento confirmado. O
 “Desfazer” dura 5 segundos e reverte status, rejeições e arquivamentos em
@@ -1666,3 +1666,22 @@ migração destrutiva:
     vez. Proteções: máximo por semana e por mês, sem encadear escalada. A decisão
     fica em `escalada_busca_log` e a próxima execução é marcada em
     `users.escalada_pendente`, consumida uma única vez.
+
+### D129 — Nomes claros nos botões e prévia inteira da imagem
+
+Na fila de revisão, os botões deixaram de ser “É meu / Não é”: agora são
+**Vazado** (`leaked`), **Minha página** (`official`), **Outra pessoa**
+(`not_me`) e **Não sei** (`unsure`). “Minha página” cadastra a URL como página
+oficial da criadora (e alimenta o hash, quando existe); o “Desfazer” remove o
+cadastro criado naquela ação, além de reverter o status. O filtro de status
+`not_me` passou a se chamar “Outra pessoa”, e as telas que explicavam as ações
+(home, onboarding e “Precisa de você”) usam os nomes novos.
+
+A prévia da imagem dos candidatos deixou de ser a miniatura de 64 px borrada:
+o V2 guarda a imagem inteira, sem corte e sem desfoque, no maior lado de 800 px
+e com teto de 300 KB (`CANDIDATO_IMAGEM_PREVIA_BYTES`). A coleta prefere a
+prévia da página (`og:image`) à miniatura do provedor, porque costuma ser maior;
+a miniatura fica só como reserva. O card mostra a imagem com a proporção
+original e oferece “Atualizar foto do site” para refazer a coleta de itens
+antigos. Os avisos de conteúdo adulto e o toque registrado ao abrir o site
+continuam.

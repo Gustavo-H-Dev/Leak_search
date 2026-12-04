@@ -6,6 +6,7 @@
   var texto = document.getElementById("revisao-desfazer-texto");
   var anteriores = document.getElementById("revisao-anteriores");
   var leaks = document.getElementById("revisao-leaks");
+  var paginas = document.getElementById("revisao-paginas");
   var fechar = document.getElementById("revisao-desfazer-fechar");
   var ignorar = document.getElementById("revisao-ignorar");
   var ignorarTexto = document.getElementById("revisao-ignorar-texto");
@@ -26,6 +27,7 @@
     if (!barra || !anteriores || !leaks) return;
     anteriores.value = JSON.stringify(dados.anteriores || {});
     leaks.value = JSON.stringify(dados.leaks_criados || []);
+    if (paginas) paginas.value = JSON.stringify(dados.paginas_criadas || []);
     if (texto) texto.textContent = "Revisão salva. Dá para desfazer por alguns segundos.";
     barra.hidden = false;
     barra.scrollIntoView({ block: "nearest", behavior: "smooth" });

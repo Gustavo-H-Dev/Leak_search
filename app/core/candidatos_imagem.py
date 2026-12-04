@@ -7,8 +7,8 @@ homônimo. Para cada candidato este módulo:
    (og:image/poster) ou, se o dono ligar a opção, num trecho do vídeo de prévia;
 2. valida o conteúdo por magic bytes, tamanho e pixels (bomba de descompressão);
 3. calcula pHash, dHash e wHash nas mesmas variações da base de referência;
-4. gera uma miniatura minúscula e muito borrada (irreversível) para a revisão;
-5. grava só hashes, números e a miniatura borrada, e descarta o original.
+4. gera uma prévia legível, inteira e sem corte para a revisão;
+5. grava só hashes, números e essa prévia, e descarta o original.
 
 O acesso HTTP passa pelo coletor (K0): SSRF, limite por domínio, disjuntor,
 teto por execução e auditoria sem conteúdo. Nada é gravado em disco, exceto o
@@ -29,7 +29,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from PIL import Image, ImageFilter, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from app import db
 from app.core import coletor, consentimento, referencias
@@ -70,8 +70,8 @@ def max_por_execucao() -> int:
     return _int_env("CANDIDATO_IMAGEM_MAX_POR_EXECUCAO", 12, 1, 200)
 
 
-def miniatura_max_bytes() -> int:
-    return _int_env("CANDIDATO_IMAGEM_MINIATURA_BYTES", 3072, 512, 30_000)
+def previa_max_bytes() -> int:
+    return _int_env("CANDIDATO_IMAGEM_PREVIA_BYTES", 300_000, 10_000, 3_000_000)
 
 
 def amostra_video() -> bool:
@@ -90,7 +90,7 @@ def video_max_segundos() -> int:
 def configuracao() -> dict:
     return {
         "max_por_execucao": max_por_execucao(),
-        "miniatura_max_bytes": miniatura_max_bytes(),
+        "previa_max_bytes": previa_max_bytes(),
         "amostra_video": amostra_video(),
         "video_max_bytes": video_max_bytes(),
         "video_max_segundos": video_max_segundos(),
@@ -112,19 +112,28 @@ def _abrir(conteudo: bytes) -> Image.Image:
     return imagem.convert("RGB")
 
 
-def miniatura_borrada(imagem: Image.Image) -> bytes:
-    """Miniatura de 64 px com desfoque forte, irreversível e abaixo do teto."""
+def previa_legivel(imagem: Image.Image) -> bytes:
+    """Prévia inteira e sem desfoque, com o tamanho limitado pelo teto.
+
+    A imagem mantém a proporção original (nada de corte) e cabe em 800 px no
+    maior lado; se ainda passar do teto em bytes, cai a qualidade e depois o
+    tamanho, sem nunca voltar a borrar.
+    """
     copia = imagem.copy()
-    copia.thumbnail((64, 64), Image.LANCZOS)
-    borrada = copia.filter(ImageFilter.GaussianBlur(radius=8))
+    copia.thumbnail((800, 800), Image.LANCZOS)
     ultimo = b""
-    for qualidade in (40, 30, 20, 10):
-        saida = io.BytesIO()
-        borrada.save(saida, format="JPEG", quality=qualidade, optimize=True)
-        ultimo = saida.getvalue()
-        if len(ultimo) <= miniatura_max_bytes():
-            break
-    return ultimo
+    while True:
+        for qualidade in (82, 70, 55, 40, 30):
+            saida = io.BytesIO()
+            copia.save(saida, format="JPEG", quality=qualidade, optimize=True)
+            ultimo = saida.getvalue()
+            if len(ultimo) <= previa_max_bytes():
+                return ultimo
+        if max(copia.size) <= 160:
+            return ultimo
+        copia = copia.resize(
+            (max(1, copia.width // 2), max(1, copia.height // 2)), Image.LANCZOS
+        )
 
 
 # --- Vídeo (opcional) -------------------------------------------------------
@@ -201,17 +210,21 @@ def _imagem_da_url(url: str, origem: str):
 
 
 def _tentar_fontes(candidato: dict) -> tuple[dict | None, str, str]:
-    """Devolve (imagem, origem, motivo). A ordem é a do card V2."""
-    tentativas: list[tuple[str, str]] = []
-    miniatura = str(candidato.get("thumbnail") or "").strip()
-    if miniatura:
-        tentativas.append(("miniatura", miniatura))
+    """Devolve (imagem, origem, motivo), preferindo a maior imagem pública.
 
+    A prévia da página costuma ser maior que a miniatura da busca, então vem
+    primeiro; a miniatura do provedor fica como reserva.
+    """
+    tentativas: list[tuple[str, str]] = []
     pagina = coletor.buscar_pagina(
         str(candidato.get("url") or ""), gatilho="candidato_previa"
     )
     if pagina.estado == "ok" and pagina.previa_imagem:
         tentativas.append(("previa_pagina", pagina.previa_imagem))
+
+    miniatura = str(candidato.get("thumbnail") or "").strip()
+    if miniatura:
+        tentativas.append(("miniatura", miniatura))
     if amostra_video() and pagina.estado == "ok" and pagina.previa_imagem:
         caminho = urlsplit(pagina.previa_imagem).path.lower()
         if caminho.endswith(_EXTENSOES_VIDEO):
@@ -292,7 +305,7 @@ def _avisar_seguranca(criadora_id: int, candidato: dict) -> None:
 
 
 def coletar_candidato(candidato_id: int, *, criadora_id: int | None = None) -> dict:
-    """Coleta a imagem de um candidato e guarda só hashes e miniatura borrada."""
+    """Coleta a imagem do candidato e guarda só hashes e a prévia legível."""
     candidato = db.obter_candidato_por_id(candidato_id)
     if not candidato:
         return {"estado": "erro", "motivo": "Candidato não encontrado."}
@@ -346,7 +359,7 @@ def coletar_candidato(candidato_id: int, *, criadora_id: int | None = None) -> d
     try:
         aberta = _abrir(imagem["conteudo"])
         hashes = referencias.hashes_da_imagem(aberta)
-        miniatura = miniatura_borrada(aberta)
+        previa = previa_legivel(aberta)
     except (ValueError, OSError) as erro:
         db.salvar_candidato_imagem(
             candidato_id,
@@ -373,7 +386,7 @@ def coletar_candidato(candidato_id: int, *, criadora_id: int | None = None) -> d
         altura=altura,
         estado="ok",
         motivo="",
-        miniatura=miniatura,
+        miniatura=previa,
         provedor=provedor,
         duracao_ms=duracao,
     )
@@ -384,7 +397,7 @@ def coletar_candidato(candidato_id: int, *, criadora_id: int | None = None) -> d
         alvo_id=candidato_id,
         detalhe=(
             f"Origem {origem}; {largura}x{altura}; hashes em memória. "
-            "A imagem original não foi guardada."
+            "Guardada só a prévia legível para a revisão."
         ),
         em_nome_de=dono,
     )

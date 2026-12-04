@@ -237,6 +237,39 @@ def test_desfazer_volta_status_contadores_e_relato(ambiente):
     assert db.obter_dominio_suspeito("site-vazado.com")["n_confirmados"] == 0
 
 
+def test_minha_pagina_cadastra_e_desfazer_remove(ambiente):
+    _semear(ambiente.ana, [{"url": "https://site-vazado.com/pagina", "nota": 90}])
+    candidato_id = _ids(ambiente.ana)["https://site-vazado.com/pagina"]
+
+    salvo = _acao(ambiente.cliente, [candidato_id], "official").json()
+    assert salvo["paginas_criadas"] == [
+        {
+            "pagina": "https://site-vazado.com/pagina",
+            "url": "https://site-vazado.com/pagina",
+        }
+    ]
+    assert [item["url"] for item in db.listar_paginas_oficiais(ambiente.ana)] == [
+        "https://site-vazado.com/pagina"
+    ]
+    assert db.obter_candidato(candidato_id, ambiente.ana)["status"] == "official"
+
+    token = _csrf(ambiente.cliente.get("/revisao").text)
+    resposta = ambiente.cliente.post(
+        "/revisao/desfazer",
+        data={
+            "csrf_token": token,
+            "anteriores": json.dumps(salvo["anteriores"]),
+            "leaks_criados": "[]",
+            "paginas_criadas": json.dumps(salvo["paginas_criadas"]),
+            "target_user_id": 0,
+        },
+        headers={"Accept": "application/json"},
+    )
+    assert resposta.status_code == 200
+    assert db.listar_paginas_oficiais(ambiente.ana) == []
+    assert db.obter_candidato(candidato_id, ambiente.ana)["status"] == "pending"
+
+
 def test_sugere_ignorar_dominio_apos_tres_nao_e(ambiente):
     _semear(
         ambiente.ana,

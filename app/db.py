@@ -1723,7 +1723,7 @@ def _migrar_referencias():
 
 
 def _migrar_candidatos_imagem():
-    """Imagens dos candidatos (card V2): hashes e miniatura borrada, sem pixels."""
+    """Imagens dos candidatos (card V2): hashes e prévia legível, sem o original."""
     pg = usando_postgresql()
     id_tipo = "BIGINT" if pg else "INTEGER"
     pk = "BIGSERIAL PRIMARY KEY" if pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
@@ -4635,6 +4635,15 @@ def adicionar_hash_oficial(user_id, url, phash):
         )
         registro = cur.fetchone()
         return registro["id"] if registro else None
+
+
+def remover_hash_oficial(user_id, url):
+    with conexao() as conn:
+        cur = conn.execute(
+            "DELETE FROM official_image_hashes WHERE user_id = ? AND url = ?",
+            (user_id, url),
+        )
+        return cur.rowcount > 0
 
 
 def listar_hashes_oficiais(user_id):
@@ -9797,7 +9806,7 @@ def salvar_candidato_imagem(
     provedor="",
     duracao_ms=0,
 ):
-    """Guarda o resultado da coleta; a miniatura é a única imagem (borrada)."""
+    """Guarda o resultado da coleta; a prévia legível é a única imagem guardada."""
     with conexao() as conn:
         conn.execute(
             """
@@ -9844,7 +9853,11 @@ def obter_candidato_imagem(candidato_id):
 
 
 def obter_miniatura_candidato(candidato_id):
-    """Só a miniatura borrada, para a tela de revisão (V5)."""
+    """A prévia legível do candidato, para a tela de revisão (V5).
+
+    A coluna continua se chamando `miniatura_borrada` para não exigir migração
+    nas bases que já existem.
+    """
     with conexao() as conn:
         linha = conn.execute(
             "SELECT miniatura_borrada FROM candidato_imagem"
@@ -9855,7 +9868,7 @@ def obter_miniatura_candidato(candidato_id):
 
 
 def candidatos_com_miniatura(candidato_ids) -> set[int]:
-    """Quais candidatos já têm miniatura borrada, numa consulta só."""
+    """Quais candidatos já têm prévia guardada, numa consulta só."""
     ids = sorted({int(item) for item in candidato_ids or () if item})
     if not ids:
         return set()
@@ -10020,7 +10033,7 @@ def cancelar_candidato_imagem_jobs(criadora_id):
 
 
 def apagar_candidato_imagens_criadora(criadora_id):
-    """Apaga hashes, miniaturas borradas, faixas e jobs (sem conteúdo)."""
+    """Apaga hashes, prévias, faixas e jobs (sem conteúdo)."""
     with conexao() as conn:
         linha = conn.execute(
             "SELECT COUNT(*) AS total FROM candidato_imagem WHERE criadora_id = ?",

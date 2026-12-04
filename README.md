@@ -95,8 +95,8 @@ Depois que o texto reúne os candidatos, o app pega a imagem pública de cada um
 e compara com a base de referência. A imagem passa só pela memória: é validada
 pelos magic bytes (JPEG, PNG e WebP), tem teto de tamanho (1 MB) e de pixels
 contra bomba de descompressão, e o original é descartado. Ficam guardados apenas
-os hashes, as dimensões, o estado e uma miniatura de 64 px **muito borrada e
-irreversível** (até 3 KB) para a revisão.
+os hashes, as dimensões, o estado e uma **prévia legível, inteira e sem corte**
+(no máximo 800 px e 300 KB) para a revisão.
 
 - Fontes, nesta ordem: a miniatura que o provedor já devolveu, a prévia da
   página (`og:image`, `twitter:image` ou `poster`) lida pelo coletor e, se o dono
@@ -106,7 +106,7 @@ irreversível** (até 3 KB) para a revisão.
   execução e auditoria em `coleta_log` sem conteúdo.
 - A fila (`candidato_imagem_job`) roda com prioridade média, só com o coletor
   ligado e com consentimento de imagem ativo. Revogar o consentimento cancela a
-  fila e apaga hashes e miniaturas.
+  fila e apaga hashes e prévias das imagens.
 - Sinal de conteúdo envolvendo menores interrompe aquele candidato: nada da
   imagem é guardado, o estado vira `ignorada_por_seguranca` e o operador recebe a
   orientação de denúncia. O texto público do site foi atualizado para dizer a
@@ -114,7 +114,7 @@ irreversível** (até 3 KB) para a revisão.
 - Contadores no console do operador: imagens por origem e provedor, “sem
   imagem”, bloqueadas, erros, ignoradas por segurança e tempo médio.
 - Variáveis: `CANDIDATO_IMAGEM_MAX_POR_EXECUCAO`,
-  `CANDIDATO_IMAGEM_MINIATURA_BYTES`, `CANDIDATO_VIDEO_AMOSTRA`,
+  `CANDIDATO_IMAGEM_PREVIA_BYTES`, `CANDIDATO_VIDEO_AMOSTRA`,
   `CANDIDATO_VIDEO_MAX_MB`, `CANDIDATO_VIDEO_MAX_SEGUNDOS`,
   `COLETOR_IMAGEM_MAX_BYTES`, `COLETOR_IMAGEM_MAX_PIXELES` e
   `COLETOR_IMAGEM_TIMEOUT_SEGUNDOS` (veja o `.env.example`).
@@ -295,8 +295,8 @@ a chave e monitore os custos.
 5. `/revisao` (a antiga Valida, que agora redireciona para cá) lista os
    candidatos por nota, com os motivos em texto simples, um card por
    `chave_grupo` e filtros de provedor, site, nota, data e ordem. As ações são
-   **É meu** (`leaked`), **Não é** (`not_me`) e **Não sei** (`unsure`), com
-   desfazer por 8 segundos. O painel `/` mostra os contadores da criadora e o
+   **Vazado** (`leaked`), **Minha página** (`official`), **Outra pessoa**
+   (`not_me`) e **Não sei** (`unsure`), com desfazer por 8 segundos. O painel `/` mostra os contadores da criadora e o
    botão "Revisar N novos". Rodar a busca de novo atualiza `ultima_vez_em` e
    não apaga o status de revisão já dado.
 6. A comparação de imagens por pHash continua no código, mas desligada por
@@ -774,10 +774,10 @@ Confira a licença comercial dos pesos antes de ligar em produção. Isto não �
 aconselhamento jurídico: dado biométrico deve ser validado com advogado (LGPD).
 
 Revisão com imagem (V5): em `/revisao/imagem` a criadora vê `duvida` e
-`sem_imagem` em lotes de 10, com miniatura borrada, “Toque para ver o endereço”
-(registrado), “É meu”, “É outra pessoa com o mesmo nome”, “Não sei” e desfazer
-por 5 segundos. `validado` aparece em “O que já identificamos para você”, com
+`sem_imagem` em lotes de 10, com a prévia legível da imagem, “Toque para ver o
+endereço” (registrado), “É meu”, “É outra pessoa com o mesmo nome”, “Não sei” e
+desfazer por 5 segundos. `validado` aparece em “O que já identificamos para você”, com
 “Contestar”; `improvavel` não aparece. Em `/operador/imagens` o operador vê os
 números, reclassifica faixas, confere a amostra de auditoria e acompanha a
-calibração. Nada aqui mostra imagem original: só a miniatura de 64 px borrada do
-V2 e o link para o site original, sempre com toque registrado.
+calibração. Nada aqui mostra a imagem em tamanho original: só a prévia de até
+800 px guardada no V2 e o link para o site original, sempre com toque registrado.

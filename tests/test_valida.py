@@ -177,7 +177,7 @@ class ValidaTest(unittest.TestCase):
 
         self.assertLess(corpo.index("a.com/alta"), corpo.index("a.com/media"))
         self.assertLess(corpo.index("a.com/media"), corpo.index("a.com/baixa"))
-        for rotulo in ("É meu", "Não é", "Não sei"):
+        for rotulo in ("Vazado", "Minha página", "Outra pessoa", "Não sei"):
             self.assertIn(rotulo, corpo)
         self.assertIn("pode conter conteúdo adulto", corpo)
 

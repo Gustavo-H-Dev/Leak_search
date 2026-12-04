@@ -2,12 +2,13 @@
 
 Mapeamento das acoes para os status que ja existiam em `search_candidates`:
 
-- "É meu"  -> `leaked`  (vazado; entra em `leak_reports` e conta como "no ar")
-- "Não é"  -> `not_me`  (falso positivo; soma em `n_falsos` do dominio)
-- "Não sei" -> `unsure` (novo status; sai da fila de novos sem confirmar nada)
+- "Vazado"      -> `leaked`   (entra em `leak_reports` e conta como "no ar")
+- "Minha página" -> `official` (cadastra a pagina como dela e tira da fila)
+- "Outra pessoa" -> `not_me`  (falso positivo; soma em `n_falsos` do dominio)
+- "Não sei"     -> `unsure`   (sai da fila de novos sem confirmar nada)
 
-`official` continua valendo para o que ja existia (revisao antiga) e conta como
-falso positivo do dominio, mas nao aparece na fila nova.
+`official` conta como falso positivo do dominio e, como "Minha página", tambem
+cadastra a pagina para nao voltar nas proximas buscas.
 """
 
 import json
@@ -18,13 +19,14 @@ from app.core import dominios_suspeitos, pontuacao, tipo_fonte as tipo_fonte_cor
 STATUS = {
     "pending": "Novos",
     "leaked": "No ar",
-    "not_me": "Não é",
+    "not_me": "Outra pessoa",
     "unsure": "Não sei",
     "official": "Oficiais",
 }
 ACOES = (
-    ("leaked", "É meu", "primario"),
-    ("not_me", "Não é", "secundario"),
+    ("leaked", "Vazado", "primario"),
+    ("official", "Minha página", "secundario"),
+    ("not_me", "Outra pessoa", "fantasma"),
     ("unsure", "Não sei", "fantasma"),
 )
 # (confirmados, falsos) somados no dominio a cada decisao.
@@ -117,6 +119,7 @@ def aplicar(
 
     anteriores = {}
     leaks_criados = []
+    paginas_criadas = []
     for candidato in candidatos:
         anteriores[str(candidato["id"])] = candidato["status"]
         db.atualizar_status_candidato(candidato["id"], criadora_id, status)
@@ -144,12 +147,16 @@ def aplicar(
         elif status == "official":
             url_oficial = pontuacao.normalizar_url(candidato["url"])
             if url_oficial:
-                db.adicionar_pagina_oficial(
+                nova = db.adicionar_pagina_oficial(
                     criadora_id,
                     url_oficial,
                     pontuacao.dominio_de(url_oficial),
                     origem="revisao",
                 )
+                if nova:
+                    paginas_criadas.append(
+                        {"pagina": url_oficial, "url": candidato["url"]}
+                    )
             if candidato.get("phash"):
                 db.adicionar_hash_oficial(
                     criadora_id, candidato["url"], candidato["phash"]
@@ -167,12 +174,15 @@ def aplicar(
     return {
         "anteriores": anteriores,
         "leaks_criados": leaks_criados,
+        "paginas_criadas": paginas_criadas,
         "sugerir_ignorar": sugestao,
         "observacao_salva": bool(status == "unsure" and observacao),
     }
 
 
-def desfazer(criadora_id: int, anteriores: dict, leaks_criados=()) -> int:
+def desfazer(
+    criadora_id: int, anteriores: dict, leaks_criados=(), paginas_criadas=()
+) -> int:
     """Volta cada candidato ao status anterior e desfaz os efeitos da acao."""
     revertidos = 0
     for chave, anterior in (anteriores or {}).items():
@@ -194,4 +204,16 @@ def desfazer(criadora_id: int, anteriores: dict, leaks_criados=()) -> int:
         revertidos += 1
     for url in leaks_criados or ():
         db.remover_site_vazado(criadora_id, url)
+    # "Minha página" só sai do cadastro de oficiais quando foi criado agora.
+    for item in paginas_criadas or ():
+        if isinstance(item, dict):
+            pagina = str(item.get("pagina") or "")
+            url = str(item.get("url") or pagina)
+        else:
+            pagina = str(item or "")
+            url = pagina
+        if not pagina:
+            continue
+        db.remover_pagina_oficial(criadora_id, pagina)
+        db.remover_hash_oficial(criadora_id, url)
     return revertidos
