@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block titulo %}Estratégias de busca{% endblock %}
+{% block conteudo %}
+<div class="mx-auto grid w-full max-w-5xl gap-5 py-2">
+
+  <header class="flex flex-wrap items-end justify-between gap-3">
+    <div>
+      <span class="ds-eyebrow">Operação</span>
+      <h1 class="mt-2 mb-1 text-[clamp(1.6rem,5vw,2.25rem)] font-bold leading-tight tracking-tight text-texto">
+        Estratégias de busca
+      </h1>
+      <p class="ds-card__texto">
+        Como a busca de cada conta é montada: termos, sites, modelos de consulta,
+        limite, provedor e pós-busca. A estratégia padrão vale para toda conta
+        nova; o vínculo de cada conta fica na tela de usuário.
+      </p>
+    </div>
+    <a class="ds-btn ds-btn--primario ds-btn--pequeno" href="/admin/estrategias/nova">Nova estratégia</a>
+  </header>
+
+  {% if mensagem %}<p class="ds-alerta ds-alerta--sucesso" role="status">{{ mensagem }}</p>{% endif %}
+  {% if erro %}<p class="ds-alerta ds-alerta--erro" role="alert">{{ erro }}</p>{% endif %}
+
+  {% if estrategias %}
+  <div class="grid gap-4 md:grid-cols-2">
+    {% for estrategia in estrategias %}
+    <section class="ds-card grid gap-3" aria-labelledby="estrategia-{{ estrategia.id }}">
+      <header class="ds-card__cabecalho">
+        <div class="min-w-0">
+          <h2 class="ds-card__titulo break-words" id="estrategia-{{ estrategia.id }}">
+            {{ estrategia.nome }}
+          </h2>
+          {% if estrategia.descricao %}
+          <p class="ds-card__texto">{{ estrategia.descricao }}</p>
+          {% endif %}
+        </div>
+        <div class="flex flex-wrap justify-start gap-1">
+          {% if estrategia.padrao %}<span class="ds-badge ds-badge--info">Padrão</span>{% endif %}
+          <span class="ds-badge ds-badge--neutro">{{ estrategia.contas }} conta(s)</span>
+        </div>
+      </header>
+
+      <ul class="m-0 flex flex-wrap gap-1 p-0" style="list-style: none">
+        {% for rotulo in resumos[estrategia.id] %}
+        <li class="lp-chip">{{ rotulo }}</li>
+        {% endfor %}
+      </ul>
+
+      <div class="ds-card__rodape">
+        <a class="ds-btn ds-btn--secundario ds-btn--pequeno" href="/admin/estrategias/{{ estrategia.id }}">Abrir</a>
+
+        <form method="post" action="/admin/estrategias/{{ estrategia.id }}/duplicar">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">Duplicar</button>
+        </form>
+
+        {% if not estrategia.padrao %}
+        <form method="post" action="/admin/estrategias/{{ estrategia.id }}/padrao">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">Tornar padrão</button>
+        </form>
+
+        <form method="post" action="/admin/estrategias/{{ estrategia.id }}/excluir"
+              onsubmit="return confirm('Excluir esta estratégia? Só é possível quando nenhuma conta estiver vinculada a ela.');">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">Excluir</button>
+        </form>
+        {% endif %}
+      </div>
+    </section>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="ds-estado-vazio">
+    <p class="ds-estado-vazio__titulo">Nenhuma estratégia cadastrada</p>
+    <p class="ds-estado-vazio__texto">
+      Crie a primeira estratégia para definir como as buscas são montadas.
+    </p>
+  </div>
+  {% endif %}
+
+  <div class="flex flex-wrap gap-2">
+    <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/admin">Voltar para o admin</a>
+  </div>
+</div>
+{% endblock %}

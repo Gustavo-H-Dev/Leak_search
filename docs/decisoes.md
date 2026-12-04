@@ -1574,3 +1574,33 @@ e limite continuam vindo dos padrões de `consultas_vazamento`. A configuração
 saiu da tela, junto com a rota que a salvava: um lugar só define o que a busca
 usa. O aceite do passo 4 do onboarding, que autoriza o monitoramento, segue
 sendo a autorização — a página não pede um segundo consentimento a cada busca.
+
+### D127 — A busca é uma estratégia, e o admin manda nela
+
+Termos, sites, modelos, limite, provedor e período viviam em constantes e em
+`app_settings` sem tela. Agora existe uma **estratégia de busca**: um registro
+com nome, descrição e uma configuração validada, editável em
+`/admin/estrategias`. A tela lista as estratégias em cartões (abrir, duplicar,
+tornar padrão, excluir) e a edição fica em blocos recolhíveis — termos e sites,
+modelos, volume e provedor, busca por imagem, pontuação e pós-busca — com uma
+prévia das consultas geradas para um @ de exemplo. A prévia é recalculada pelo
+servidor a cada mudança de campo, com os mesmos campos do salvar, então ela não
+diverge do que seria gravado.
+
+A **estratégia padrão** nasce na instalação com os valores que a busca já usava:
+M1 e M2, 18 consultas, termos e sites de `consultas_vazamento`, país `br`,
+idioma `pt`, safe search desligado, Lens com 2 imagens, limiares 30/60 e os três
+passos de pós-busca ligados. Toda conta nova é vinculada a ela no próprio
+`criar_usuario`; contas antigas foram preenchidas na migração. O vínculo fica em
+`users.estrategia_busca_id` e o admin troca na edição do usuário (e já escolhe
+no cadastro de um usuário novo).
+
+A busca do onboarding, a página de busca e o agendador passam a resolver a
+estratégia da conta antes de montar as consultas: a mesma regra vale para as
+três entradas. Sem vínculo (ou sem tabela), o resolvedor cai na padrão.
+
+Regras de exclusão: a padrão não pode ser excluída (é preciso eleger outra) e
+uma estratégia usada por qualquer conta também não — a tela pede para trocar o
+vínculo dessas contas antes. O banco garante uma única padrão por vez com um
+índice parcial. Os pesos internos da pontuação continuam fixos; só os dois
+limiares entram na estratégia.

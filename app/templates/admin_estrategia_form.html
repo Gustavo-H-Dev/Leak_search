@@ -1,0 +1,284 @@
+{% extends "base.html" %}
+{% block titulo %}{{ "Nova estratégia de busca" if nova else estrategia.nome }}{% endblock %}
+{% block conteudo %}
+<div class="mx-auto grid w-full max-w-4xl gap-5 py-2">
+
+  <header>
+    <span class="ds-eyebrow">Estratégia de busca</span>
+    <h1 class="mt-2 mb-1 text-[clamp(1.6rem,5vw,2.25rem)] font-bold leading-tight tracking-tight text-texto">
+      {{ "Nova estratégia" if nova else estrategia.nome }}
+    </h1>
+    <p class="ds-card__texto">
+      Os blocos abaixo ficam recolhidos: abra só o que for mudar. A prévia mostra
+      as consultas que a busca montaria com esta configuração, sem salvar nada.
+    </p>
+  </header>
+
+  {% if mensagem %}<p class="ds-alerta ds-alerta--sucesso" role="status">{{ mensagem }}</p>{% endif %}
+  {% if erro %}<p class="ds-alerta ds-alerta--erro" role="alert">{{ erro }}</p>{% endif %}
+
+  <form id="form-estrategia" class="grid gap-4" method="post"
+        action="{{ '/admin/estrategias' if nova else '/admin/estrategias/' ~ estrategia.id }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+    <section class="ds-card grid gap-3">
+      <h2 class="ds-card__titulo">Identificação</h2>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="estrategia-nome">Nome <span aria-hidden="true">*</span></label>
+          <input class="ds-input" id="estrategia-nome" name="nome" value="{{ estrategia.nome }}"
+                 maxlength="80" required>
+        </div>
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="estrategia-descricao">Descrição</label>
+          <input class="ds-input" id="estrategia-descricao" name="descricao"
+                 value="{{ estrategia.descricao }}" maxlength="500"
+                 placeholder="Para que serve esta estratégia">
+        </div>
+      </div>
+      {% if estrategia.padrao %}
+      <p class="ds-dica">Esta é a estratégia padrão: toda conta nova nasce vinculada a ela.</p>
+      {% elif not nova %}
+      <p class="ds-dica">{{ estrategia.contas }} conta(s) usam esta estratégia hoje.</p>
+      {% endif %}
+    </section>
+
+    <details class="ds-card" open>
+      <summary class="ds-card__titulo">Termos e sites</summary>
+      <div class="mt-3 grid gap-3 sm:grid-cols-2">
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="estrategia-termos">Termos de vazamento</label>
+          <textarea class="ds-input" id="estrategia-termos" name="termos" rows="6">{{ estrategia.config.termos|join("\n") }}</textarea>
+          <p class="ds-dica">Um por linha (ou separados por vírgula). Máximo de 15.</p>
+        </div>
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="estrategia-sites">Sites de vazamento conhecidos</label>
+          <textarea class="ds-input" id="estrategia-sites" name="sites" rows="6">{{ estrategia.config.sites|join("\n") }}</textarea>
+          <p class="ds-dica">Domínios que já pontuam como vazamento. Máximo de 20.</p>
+        </div>
+      </div>
+    </details>
+
+    <details class="ds-card">
+      <summary class="ds-card__titulo">Modelos de consulta</summary>
+      <div class="mt-3 grid gap-2">
+        {% for codigo, rotulo in modelos_rotulos.items() %}
+        <label class="flex items-start gap-2">
+          <input type="checkbox" name="modelos" value="{{ codigo }}"
+                 class="mt-1 accent-primaria"
+                 {% if codigo in estrategia.config.modelos %}checked{% endif %}>
+          <span>
+            <span class="block text-sm font-semibold text-texto">{{ rotulo }}</span>
+            {% if codigo in ("M3", "M4", "M5") %}
+            <span class="ds-dica">Desligado por padrão: costuma repetir buscas ou gastar cota.</span>
+            {% endif %}
+          </span>
+        </label>
+        {% endfor %}
+      </div>
+      <div class="mt-4 grid gap-3 sm:grid-cols-2">
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="estrategia-maximo-m1">Termos por consulta no M1</label>
+          <input class="ds-input" id="estrategia-maximo-m1" name="maximo_termos_m1" type="number"
+                 min="1" max="{{ maximo_termos_m1 }}" value="{{ estrategia.config.maximo_termos_m1 }}">
+        </div>
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="estrategia-palavras-m3">Palavras do M3</label>
+          <input class="ds-input" id="estrategia-palavras-m3" name="palavras_m3"
+                 value="{{ estrategia.config.palavras_m3|join(', ') }}">
+          <p class="ds-dica">Separadas por vírgula. Usado só quando o M3 está ligado.</p>
+        </div>
+      </div>
+      <div class="mt-4 grid gap-2">
+        <label class="flex items-start gap-2">
+          <input type="checkbox" name="site_m4" value="1" class="mt-1 accent-primaria"
+                 {% if estrategia.config.site_m4 %}checked{% endif %}>
+          <span class="text-sm text-texto">Usar <code>site:</code> no M4 (experimental no TinyFish)</span>
+        </label>
+        <label class="flex items-start gap-2">
+          <input type="checkbox" name="usar_hosts_aprovados" value="1" class="mt-1 accent-primaria"
+                 {% if estrategia.config.usar_hosts_aprovados %}checked{% endif %}>
+          <span class="text-sm text-texto">Usar os hosts aprovados na revisão (M2 e M4)</span>
+        </label>
+        <label class="flex items-start gap-2">
+          <input type="checkbox" name="usar_focos" value="1" class="mt-1 accent-primaria"
+                 {% if estrategia.config.usar_focos %}checked{% endif %}>
+          <span class="text-sm text-texto">Incluir os domínios de foco do operador primeiro</span>
+        </label>
+      </div>
+    </details>
+
+    <details class="ds-card">
+      <summary class="ds-card__titulo">Volume e provedor</summary>
+      <div class="mt-3 grid gap-3 sm:grid-cols-2">
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="estrategia-maximo-consultas">Máximo de consultas por busca</label>
+          <input class="ds-input" id="estrategia-maximo-consultas" name="maximo_consultas"
+                 type="number" min="1" max="{{ maximo_consultas }}"
+                 value="{{ estrategia.config.maximo_consultas }}">
+          <p class="ds-dica">Entre 1 e {{ maximo_consultas }}. Cada consulta consome cota do provedor.</p>
+        </div>
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="estrategia-provedor">Provedor</label>
+          <select class="ds-input" id="estrategia-provedor" name="provedor">
+            {% for valor, rotulo in provedores.items() %}
+            <option value="{{ valor }}"{% if valor == estrategia.config.provedor %} selected{% endif %}>{{ rotulo }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="estrategia-mecanismo">Mecanismo</label>
+          <select class="ds-input" id="estrategia-mecanismo" name="mecanismo">
+            {% for valor, rotulo in mecanismos.items() %}
+            <option value="{{ valor }}"{% if valor == estrategia.config.mecanismo %} selected{% endif %}>{{ rotulo }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="estrategia-periodo">Período</label>
+          <select class="ds-input" id="estrategia-periodo" name="periodo">
+            {% for valor, rotulo in periodos.items() %}
+            <option value="{{ valor }}"{% if valor == estrategia.config.periodo %} selected{% endif %}>{{ rotulo }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="estrategia-pais">País (gl)</label>
+          <input class="ds-input" id="estrategia-pais" name="pais" maxlength="2"
+                 value="{{ estrategia.config.pais }}" autocapitalize="none">
+        </div>
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="estrategia-idioma">Idioma (hl)</label>
+          <input class="ds-input" id="estrategia-idioma" name="idioma" maxlength="2"
+                 value="{{ estrategia.config.idioma }}" autocapitalize="none">
+        </div>
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="estrategia-safe">Safe search</label>
+          <select class="ds-input" id="estrategia-safe" name="safe">
+            {% for valor, rotulo in safe_opcoes.items() %}
+            <option value="{{ valor }}"{% if valor == estrategia.config.safe %} selected{% endif %}>{{ rotulo }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+    </details>
+
+    <details class="ds-card">
+      <summary class="ds-card__titulo">Busca por imagem</summary>
+      <div class="mt-3 grid gap-3 sm:grid-cols-2">
+        <label class="flex items-start gap-2">
+          <input type="checkbox" name="busca_imagem" value="1" class="mt-1 accent-primaria"
+                 {% if estrategia.config.busca_imagem %}checked{% endif %}>
+          <span class="text-sm text-texto">Usar a busca por imagem (Google Lens, só com SerpAPI)</span>
+        </label>
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="estrategia-lens">Imagens por busca</label>
+          <input class="ds-input" id="estrategia-lens" name="busca_imagem_limite" type="number"
+                 min="0" max="{{ maximo_lens }}" value="{{ estrategia.config.busca_imagem_limite }}">
+          <p class="ds-dica">0 desliga a busca por imagem; cada chamada consome cota.</p>
+        </div>
+      </div>
+    </details>
+
+    <details class="ds-card">
+      <summary class="ds-card__titulo">Pontuação</summary>
+      <div class="mt-3 grid gap-3 sm:grid-cols-2">
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="estrategia-revisao">Nota mínima para revisão</label>
+          <input class="ds-input" id="estrategia-revisao" name="limiar_revisao" type="number"
+                 min="0" max="100" value="{{ estrategia.config.limiar_revisao }}">
+        </div>
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="estrategia-vazamento">Nota de provável vazamento</label>
+          <input class="ds-input" id="estrategia-vazamento" name="limiar_vazamento" type="number"
+                 min="0" max="100" value="{{ estrategia.config.limiar_vazamento }}">
+          <p class="ds-dica">Os pesos internos da pontuação continuam fixos.</p>
+        </div>
+      </div>
+    </details>
+
+    <details class="ds-card">
+      <summary class="ds-card__titulo">Pós-busca</summary>
+      <p class="ds-card__texto mt-2">
+        O que roda depois de reunir os resultados. Desligar um passo economiza
+        processamento e não apaga nada do que já foi salvo.
+      </p>
+      <div class="mt-3 grid gap-2">
+        <label class="flex items-start gap-2">
+          <input type="checkbox" name="pos_busca_imagens" value="1" class="mt-1 accent-primaria"
+                 {% if estrategia.config.pos_busca_imagens %}checked{% endif %}>
+          <span>
+            <span class="block text-sm font-semibold text-texto">Enfileirar as imagens dos candidatos</span>
+            <span class="ds-dica">Baixa miniaturas e prepara a comparação por imagem.</span>
+          </span>
+        </label>
+        <label class="flex items-start gap-2">
+          <input type="checkbox" name="pos_busca_validacao" value="1" class="mt-1 accent-primaria"
+                 {% if estrategia.config.pos_busca_validacao %}checked{% endif %}>
+          <span>
+            <span class="block text-sm font-semibold text-texto">Validar as imagens</span>
+            <span class="ds-dica">Calcula a faixa de semelhança de quem ainda não tem avaliação.</span>
+          </span>
+        </label>
+        <label class="flex items-start gap-2">
+          <input type="checkbox" name="pos_busca_reuploads" value="1" class="mt-1 accent-primaria"
+                 {% if estrategia.config.pos_busca_reuploads %}checked{% endif %}>
+          <span>
+            <span class="block text-sm font-semibold text-texto">Detectar possíveis reuploads</span>
+            <span class="ds-dica">Compara metadados com os itens já confirmados da criadora.</span>
+          </span>
+        </label>
+      </div>
+    </details>
+
+    <section class="ds-card grid gap-3" aria-labelledby="previa-titulo">
+      <header class="ds-card__cabecalho">
+        <div class="min-w-0">
+          <h2 class="ds-card__titulo" id="previa-titulo">Prévia das consultas</h2>
+          <p class="ds-card__texto">
+            Gerada com um @ de exemplo, sem salvar. Atualiza sozinha quando você
+            muda um campo.
+          </p>
+        </div>
+        <button type="button" id="previa-atualizar" class="ds-btn ds-btn--secundario ds-btn--pequeno">
+          Atualizar prévia
+        </button>
+      </header>
+
+      <div class="grid gap-3 sm:grid-cols-2">
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="previa-arroba">@ de exemplo</label>
+          <input class="ds-input" id="previa-arroba" name="amostra_arroba" value="exemplo"
+                 maxlength="31" autocapitalize="none">
+        </div>
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="previa-nome">Nome de exemplo</label>
+          <input class="ds-input" id="previa-nome" name="amostra_nome" value="Exemplo" maxlength="80">
+        </div>
+      </div>
+
+      <p class="ds-card__texto" id="previa-total" role="status">
+        {{ previa|length }} consulta(s) para o exemplo.
+      </p>
+      <ol class="ds-lista m-0 p-0" id="previa-lista">
+        {% for plano in previa %}
+        <li class="ds-lista__item">
+          <div class="min-w-0">
+            <code class="break-all">{{ plano.consulta }}</code>
+          </div>
+          <span class="ds-badge ds-badge--neutro">{{ plano.modelo }}</span>
+        </li>
+        {% endfor %}
+      </ol>
+    </section>
+
+    <div class="flex flex-wrap gap-2">
+      <button type="submit" class="ds-btn ds-btn--primario ds-btn--pequeno">
+        {{ "Criar estratégia" if nova else "Salvar estratégia" }}
+      </button>
+      <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/admin/estrategias">Cancelar</a>
+    </div>
+  </form>
+</div>
+<script src="/static/js/estrategia.js" defer></script>
+{% endblock %}

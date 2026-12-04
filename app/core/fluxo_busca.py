@@ -9,6 +9,7 @@ from app.core import (
     busca_provedores,
     consultas_vazamento,
     dominios_suspeitos,
+    estrategias_busca,
     instagram,
     perfis_monitorados,
     pontuacao,
@@ -147,6 +148,7 @@ def executar(
     parametros: dict | None = None,
     consultas=None,
     execucao_id: int | None = None,
+    estrategia: dict | None = None,
     progresso=None,
 ) -> dict:
     """Executa a busca completa e devolve o resumo final da execucao.
@@ -159,7 +161,17 @@ def executar(
     # SQLite devolve sqlite3.Row (sem .get); o fluxo usa dicionario.
     criadora = dict(criadora)
     criadora_id = criadora["id"]
-    total_consultas = _consultas_por_execucao(limite)
+    config = estrategias_busca.normalizar_config(estrategia) if estrategia else None
+    if config:
+        termos = config["termos"]
+        sites = config["sites"]
+        total_consultas = config["maximo_consultas"]
+        limiar_revisao = config["limiar_revisao"]
+        limiar_vazamento = config["limiar_vazamento"]
+    else:
+        total_consultas = _consultas_por_execucao(limite)
+        limiar_revisao = pontuacao.limiar_revisao()
+        limiar_vazamento = pontuacao.limiar_vazamento()
     if execucao_id is None:
         execucao_id = db.criar_busca_execucao(criadora_id, provedor, termos)
 
@@ -178,14 +190,17 @@ def executar(
     arrobas, variantes, paginas_oficiais = dados_do_perfil(criadora)
     nome_base = variantes_nome.nome_base(arrobas)
     if consultas is None:
-        planos = consultas_vazamento.gerar_consultas_priorizadas(
-            arrobas,
-            termos,
-            sites,
-            total_consultas,
-            nome=nome,
-            focos=db.dominios_foco(),
-        )
+        if config:
+            planos = estrategias_busca.gerar_planos(config, arrobas, nome)
+        else:
+            planos = consultas_vazamento.gerar_consultas_priorizadas(
+                arrobas,
+                termos,
+                sites,
+                total_consultas,
+                nome=nome,
+                focos=db.dominios_foco(),
+            )
     else:
         planos = [
             {"modelo": "manual", "consulta": consulta, "parametros": {}}
@@ -194,9 +209,14 @@ def executar(
     # Busca por imagem: onde as fotos dela já apareceram. Só a SerpApi tem
     # Lens; com o TinyFish a etapa é pulada, sem afetar o texto.
     planos_imagem = []
-    if provedor == "serpapi":
+    if provedor == "serpapi" and (not config or config["busca_imagem"]):
         try:
-            planos_imagem = busca_imagem.planos(criadora_id)
+            if config:
+                planos_imagem = busca_imagem.planos(
+                    criadora_id, limite=config["busca_imagem_limite"]
+                )
+            else:
+                planos_imagem = busca_imagem.planos(criadora_id)
         except Exception:
             logger.exception("Falha ao montar a busca por imagem")
 
@@ -214,7 +234,7 @@ def executar(
         "descartados": 0,
         "oficiais": 0,
         "duplicados": 0,
-        "nota_minima": pontuacao.limiar_revisao(),
+        "nota_minima": limiar_revisao,
         "erros": [],
         "por_consulta": [],
         "erro_instagram": erro_instagram,
@@ -338,6 +358,8 @@ def executar(
             origem_imagem=candidato.url in urls_de_imagem,
             tipo_fonte=fonte["tipo_fonte"],
             uso_misto=candidato.dominio in contexto_fonte["uso_misto"],
+            limiar_revisao=limiar_revisao,
+            limiar_vazamento=limiar_vazamento,
         )
         if avaliacao["classificacao"] == "oficial":
             resumo["oficiais"] += 1
@@ -377,42 +399,53 @@ def executar(
     resumo["atualizados"] = atualizados
 
     # V2: o texto reuniu; agora a imagem de cada candidato entra na fila. Só
-    # processa quando o coletor está ligado e a criadora consentiu.
-    try:
-        from app.core import candidatos_imagem
-
-        resumo["imagens_enfileiradas"] = candidatos_imagem.enfileirar_da_execucao(
-            criadora_id, execucao_id
-        )
-        resumo["imagens_processadas"] = candidatos_imagem.processar_pendentes(
-            criadora_id
-        )["processados"]
-    except Exception:
-        logger.exception("Falha ao enfileirar as imagens dos candidatos")
+    # processa quando o coletor está ligado, a criadora consentiu e a estratégia
+    # mantém o pós-busca ligado.
+    if config and not config["pos_busca_imagens"]:
         resumo["imagens_enfileiradas"] = 0
         resumo["imagens_processadas"] = 0
+    else:
+        try:
+            from app.core import candidatos_imagem
+
+            resumo["imagens_enfileiradas"] = candidatos_imagem.enfileirar_da_execucao(
+                criadora_id, execucao_id
+            )
+            resumo["imagens_processadas"] = candidatos_imagem.processar_pendentes(
+                criadora_id
+            )["processados"]
+        except Exception:
+            logger.exception("Falha ao enfileirar as imagens dos candidatos")
+            resumo["imagens_enfileiradas"] = 0
+            resumo["imagens_processadas"] = 0
 
     # V3: texto reúne, imagem valida. Calcula a faixa de quem ainda não tem.
-    try:
-        from app.core import validacao_imagem
-
-        resumo["avaliacoes_imagem"] = validacao_imagem.avaliar_pendentes(
-            criadora_id
-        )["avaliados"]
-    except Exception:
-        logger.exception("Falha ao avaliar as imagens dos candidatos")
+    if config and not config["pos_busca_validacao"]:
         resumo["avaliacoes_imagem"] = 0
+    else:
+        try:
+            from app.core import validacao_imagem
+
+            resumo["avaliacoes_imagem"] = validacao_imagem.avaliar_pendentes(
+                criadora_id
+            )["avaliados"]
+        except Exception:
+            logger.exception("Falha ao avaliar as imagens dos candidatos")
+            resumo["avaliacoes_imagem"] = 0
 
     # Fase 5D: gera a impressao de metadados e compara os candidatos novos com
     # os itens ja confirmados/removidos da mesma criadora. Nada e enviado.
-    try:
-        from app.core import reupload
-
-        reupload.garantir_impressoes(criadora_id, execucao_id=execucao_id)
-        resumo["possiveis_reuploads"] = reupload.detectar_reuploads(execucao_id)
-    except Exception:
-        logger.exception("Falha ao detectar possiveis reuploads")
+    if config and not config["pos_busca_reuploads"]:
         resumo["possiveis_reuploads"] = 0
+    else:
+        try:
+            from app.core import reupload
+
+            reupload.garantir_impressoes(criadora_id, execucao_id=execucao_id)
+            resumo["possiveis_reuploads"] = reupload.detectar_reuploads(execucao_id)
+        except Exception:
+            logger.exception("Falha ao detectar possiveis reuploads")
+            resumo["possiveis_reuploads"] = 0
 
     # Sugere dominios novos para revisao humana; nunca aprova sozinho.
     try:

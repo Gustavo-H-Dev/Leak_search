@@ -175,6 +175,7 @@ def iniciar_banco():
         _migrar_validacao_imagem()
         _migrar_rosto()
         _migrar_perfil_resolucao()
+        _migrar_estrategia_busca()
         _criar_tabelas_fase_r()
         _migrar_fase_r()
         _semear_planos()
@@ -687,6 +688,7 @@ def iniciar_banco():
     _migrar_validacao_imagem()
     _migrar_rosto()
     _migrar_perfil_resolucao()
+    _migrar_estrategia_busca()
 
     _criar_tabelas_fase_r()
     _migrar_fase_r()
@@ -2822,7 +2824,9 @@ def criar_usuario(
             """,
             (username, email, password_hash, public_name, public_handle),
         )
-        return cur.fetchone()["id"]
+        user_id = cur.fetchone()["id"]
+        _vincular_estrategia_padrao_na_conexao(conn, user_id)
+        return user_id
 
 
 def obter_usuario_por_login(login):
@@ -2862,7 +2866,9 @@ def criar_usuario_sem_senha(username, email, public_name=None):
             """,
             (username, email, public_name),
         )
-        return cur.fetchone()["id"]
+        user_id = cur.fetchone()["id"]
+        _vincular_estrategia_padrao_na_conexao(conn, user_id)
+        return user_id
 
 
 def obter_identidade_externa(provedor, provedor_user_id):
@@ -5729,6 +5735,12 @@ ACAO_AUDITORIA = {
     "perfil_removido": "Perfil monitorado removido",
     "plataforma_perfil_ajustada": "Estratégias de plataforma de perfil alteradas",
     "usuario_excluido": "Usuário excluído pelo admin",
+    "estrategia_criada": "Estratégia de busca criada",
+    "estrategia_alterada": "Estratégia de busca alterada",
+    "estrategia_excluida": "Estratégia de busca excluída",
+    "estrategia_padrao": "Estratégia de busca padrão alterada",
+    "estrategia_duplicada": "Estratégia de busca duplicada",
+    "usuario_estrategia": "Estratégia de busca da conta alterada",
 }
 
 
@@ -10603,3 +10615,370 @@ def fechar_referencia_jobs_presos(horas=2):
             " OR (status = 'pendente' AND criado_em < ?)",
             (agora, agora, corte),
         )
+
+
+# ------------------------------------------------------- estrategia de busca
+
+
+def _migrar_estrategia_busca():
+    """Tabela das estratégias, vínculo por conta e a estratégia padrão.
+
+    Toda conta sem vínculo passa a apontar para a padrão. A padrão nasce com a
+    configuração que a busca já usava, então instalar isto não muda nenhuma
+    consulta até o admin editar a estratégia.
+    """
+    from app.core import estrategias_busca
+
+    pk = (
+        "BIGSERIAL PRIMARY KEY"
+        if usando_postgresql()
+        else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    )
+    with conexao() as conn:
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS estrategia_busca (
+                id {pk},
+                nome TEXT NOT NULL,
+                descricao TEXT NOT NULL DEFAULT '',
+                padrao INTEGER NOT NULL DEFAULT 0,
+                config_json TEXT NOT NULL DEFAULT '{{}}',
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        # Só uma padrão por vez, garantido pelo próprio banco.
+        conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS estrategia_busca_padrao"
+            " ON estrategia_busca (padrao) WHERE padrao = 1"
+        )
+        if usando_postgresql():
+            conn.execute(
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS estrategia_busca_id"
+                " BIGINT REFERENCES estrategia_busca(id) ON DELETE SET NULL"
+            )
+        else:
+            existentes = {
+                coluna["name"] for coluna in conn.execute("PRAGMA table_info(users)")
+            }
+            if "estrategia_busca_id" not in existentes:
+                conn.execute(
+                    "ALTER TABLE users ADD COLUMN estrategia_busca_id INTEGER"
+                    " REFERENCES estrategia_busca(id) ON DELETE SET NULL"
+                )
+        padrao = conn.execute(
+            "SELECT id FROM estrategia_busca WHERE padrao = 1 ORDER BY id LIMIT 1"
+        ).fetchone()
+        if not padrao:
+            existente = conn.execute(
+                "SELECT id FROM estrategia_busca ORDER BY id LIMIT 1"
+            ).fetchone()
+            if existente:
+                conn.execute(
+                    "UPDATE estrategia_busca SET padrao = 1 WHERE id = ?",
+                    (existente["id"],),
+                )
+                padrao = existente
+            else:
+                agora = _agora_utc()
+                cur = conn.execute(
+                    """
+                    INSERT INTO estrategia_busca
+                        (nome, descricao, padrao, config_json, criado_em, atualizado_em)
+                    VALUES (?, ?, 1, ?, ?, ?)
+                    RETURNING id
+                    """,
+                    (
+                        estrategias_busca.PADRAO_NOME,
+                        estrategias_busca.PADRAO_DESCRICAO,
+                        json.dumps(
+                            estrategias_busca.config_padrao(), ensure_ascii=False
+                        ),
+                        agora,
+                        agora,
+                    ),
+                )
+                padrao = cur.fetchone()
+        conn.execute(
+            "UPDATE users SET estrategia_busca_id = ?"
+            " WHERE estrategia_busca_id IS NULL",
+            (padrao["id"],),
+        )
+
+
+def _id_estrategia_padrao(conn):
+    linha = conn.execute(
+        "SELECT id FROM estrategia_busca WHERE padrao = 1 ORDER BY id LIMIT 1"
+    ).fetchone()
+    return linha["id"] if linha else None
+
+
+def _vincular_estrategia_padrao_na_conexao(conn, user_id) -> None:
+    """Conta nova nasce na estratégia padrão, como pede a regra do produto."""
+    padrao = _id_estrategia_padrao(conn)
+    if not padrao:
+        return
+    conn.execute(
+        "UPDATE users SET estrategia_busca_id = ?"
+        " WHERE id = ? AND estrategia_busca_id IS NULL",
+        (padrao, user_id),
+    )
+
+
+def _linha_estrategia(linha) -> dict | None:
+    if not linha:
+        return None
+    from app.core import estrategias_busca
+
+    registro = dict(linha)
+    config = registro.get("config_json")
+    if not isinstance(config, dict):
+        try:
+            config = json.loads(config or "{}")
+        except (TypeError, ValueError):
+            config = {}
+    registro["config"] = estrategias_busca.normalizar_config(config)
+    registro["contas"] = int(registro.get("contas") or 0)
+    registro["padrao"] = int(registro.get("padrao") or 0)
+    return registro
+
+
+def listar_estrategias_busca() -> list[dict]:
+    with conexao() as conn:
+        linhas = conn.execute(
+            """
+            SELECT e.id, e.nome, e.descricao, e.padrao, e.config_json,
+                   e.criado_em, e.atualizado_em,
+                   (SELECT COUNT(*) FROM users u
+                    WHERE u.estrategia_busca_id = e.id) AS contas
+            FROM estrategia_busca e
+            ORDER BY e.padrao DESC, lower(e.nome), e.id
+            """
+        ).fetchall()
+    return [_linha_estrategia(linha) for linha in linhas]
+
+
+def obter_estrategia_busca(estrategia_id) -> dict | None:
+    with conexao() as conn:
+        linha = conn.execute(
+            """
+            SELECT e.id, e.nome, e.descricao, e.padrao, e.config_json,
+                   e.criado_em, e.atualizado_em,
+                   (SELECT COUNT(*) FROM users u
+                    WHERE u.estrategia_busca_id = e.id) AS contas
+            FROM estrategia_busca e WHERE e.id = ?
+            """,
+            (int(estrategia_id),),
+        ).fetchone()
+    return _linha_estrategia(linha)
+
+
+def estrategia_padrao_busca() -> dict | None:
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT id, nome, descricao, padrao, config_json, criado_em, atualizado_em"
+            " FROM estrategia_busca WHERE padrao = 1 ORDER BY id LIMIT 1"
+        ).fetchone()
+    return _linha_estrategia(linha)
+
+
+def resolver_estrategia_busca(user_id=None) -> dict:
+    """Estratégia da conta; sem vínculo, a padrão; sem tabela, a de fábrica."""
+    from app.core import estrategias_busca
+
+    try:
+        with conexao() as conn:
+            linha = None
+            if user_id:
+                linha = conn.execute(
+                    """
+                    SELECT e.id, e.nome, e.descricao, e.padrao, e.config_json,
+                           e.criado_em, e.atualizado_em
+                    FROM users u
+                    JOIN estrategia_busca e ON e.id = u.estrategia_busca_id
+                    WHERE u.id = ?
+                    """,
+                    (int(user_id),),
+                ).fetchone()
+            if not linha:
+                linha = conn.execute(
+                    "SELECT id, nome, descricao, padrao, config_json, criado_em,"
+                    " atualizado_em FROM estrategia_busca"
+                    " WHERE padrao = 1 ORDER BY id LIMIT 1"
+                ).fetchone()
+        registro = _linha_estrategia(linha)
+        if registro:
+            return registro
+    except Exception:
+        logger.warning(
+            "Estratégia de busca indisponível; usando a configuração padrão",
+            exc_info=True,
+        )
+    return {
+        "id": 0,
+        "nome": estrategias_busca.PADRAO_NOME,
+        "descricao": estrategias_busca.PADRAO_DESCRICAO,
+        "padrao": 1,
+        "contas": 0,
+        "config": estrategias_busca.config_padrao(),
+    }
+
+
+def obter_estrategia_do_usuario(user_id):
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT estrategia_busca_id FROM users WHERE id = ?", (int(user_id),)
+        ).fetchone()
+    if not linha or not linha["estrategia_busca_id"]:
+        return None
+    return int(linha["estrategia_busca_id"])
+
+
+def _validar_nome_estrategia(nome: str) -> str:
+    nome = " ".join((nome or "").split())
+    if not nome:
+        raise ValueError("Dê um nome para a estratégia.")
+    if len(nome) > 80:
+        raise ValueError("O nome da estratégia deve ter até 80 caracteres.")
+    return nome
+
+
+def criar_estrategia_busca(nome, descricao="", config=None) -> int:
+    from app.core import estrategias_busca as core
+
+    nome = _validar_nome_estrategia(nome)
+    config = core.normalizar_config(config or core.config_padrao())
+    agora = _agora_utc()
+    with conexao() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO estrategia_busca
+                (nome, descricao, padrao, config_json, criado_em, atualizado_em)
+            VALUES (?, ?, 0, ?, ?, ?)
+            RETURNING id
+            """,
+            (
+                nome,
+                " ".join((descricao or "").split())[:500],
+                json.dumps(config, ensure_ascii=False),
+                agora,
+                agora,
+            ),
+        )
+        return cur.fetchone()["id"]
+
+
+def atualizar_estrategia_busca(estrategia_id, nome, descricao="", config=None) -> bool:
+    from app.core import estrategias_busca as core
+
+    nome = _validar_nome_estrategia(nome)
+    config = core.normalizar_config(config or core.config_padrao())
+    with conexao() as conn:
+        cur = conn.execute(
+            """
+            UPDATE estrategia_busca
+            SET nome = ?, descricao = ?, config_json = ?, atualizado_em = ?
+            WHERE id = ?
+            """,
+            (
+                nome,
+                " ".join((descricao or "").split())[:500],
+                json.dumps(config, ensure_ascii=False),
+                _agora_utc(),
+                int(estrategia_id),
+            ),
+        )
+        return cur.rowcount > 0
+
+
+def definir_estrategia_padrao(estrategia_id) -> None:
+    estrategia_id = int(estrategia_id)
+    with conexao() as conn:
+        if not conn.execute(
+            "SELECT id FROM estrategia_busca WHERE id = ?", (estrategia_id,)
+        ).fetchone():
+            raise ValueError("Estratégia não encontrada.")
+        conn.execute("UPDATE estrategia_busca SET padrao = 0 WHERE padrao = 1")
+        conn.execute(
+            "UPDATE estrategia_busca SET padrao = 1, atualizado_em = ? WHERE id = ?",
+            (_agora_utc(), estrategia_id),
+        )
+
+
+def duplicar_estrategia_busca(estrategia_id, nome=None) -> int:
+    original = obter_estrategia_busca(estrategia_id)
+    if original is None:
+        raise ValueError("Estratégia não encontrada.")
+    nome = nome or f"{original['nome']} (cópia)"
+    return criar_estrategia_busca(
+        nome, original.get("descricao", ""), original.get("config")
+    )
+
+
+def contar_contas_na_estrategia(estrategia_id) -> int:
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT COUNT(*) AS total FROM users WHERE estrategia_busca_id = ?",
+            (int(estrategia_id),),
+        ).fetchone()
+    return int((linha["total"] if linha else 0) or 0)
+
+
+def excluir_estrategia_busca(estrategia_id) -> None:
+    estrategia_id = int(estrategia_id)
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT id, nome, padrao FROM estrategia_busca WHERE id = ?",
+            (estrategia_id,),
+        ).fetchone()
+        if not linha:
+            raise ValueError("Estratégia não encontrada.")
+        if linha["padrao"]:
+            raise ValueError(
+                "A estratégia padrão não pode ser excluída. Defina outra como "
+                "padrão antes."
+            )
+        contas = conn.execute(
+            "SELECT COUNT(*) AS total FROM users WHERE estrategia_busca_id = ?",
+            (estrategia_id,),
+        ).fetchone()
+        total = int((contas["total"] if contas else 0) or 0)
+        if total:
+            raise ValueError(
+                f"{total} conta(s) usam esta estratégia. Troque a estratégia "
+                "dessas contas antes de excluir."
+            )
+        conn.execute("DELETE FROM estrategia_busca WHERE id = ?", (estrategia_id,))
+
+
+def definir_estrategia_do_usuario(user_id, estrategia_id) -> None:
+    user_id = int(user_id)
+    estrategia_id = int(estrategia_id or 0)
+    with conexao() as conn:
+        if not conn.execute("SELECT id FROM users WHERE id = ?", (user_id,)).fetchone():
+            raise ValueError("Usuário não encontrado.")
+        if estrategia_id:
+            if not conn.execute(
+                "SELECT id FROM estrategia_busca WHERE id = ?", (estrategia_id,)
+            ).fetchone():
+                raise ValueError("Estratégia de busca não encontrada.")
+        else:
+            estrategia_id = _id_estrategia_padrao(conn)
+        conn.execute(
+            "UPDATE users SET estrategia_busca_id = ? WHERE id = ?",
+            (estrategia_id, user_id),
+        )
+
+
+def vincular_estrategia_padrao(user_id) -> bool:
+    with conexao() as conn:
+        padrao = _id_estrategia_padrao(conn)
+        if not padrao:
+            return False
+        conn.execute(
+            "UPDATE users SET estrategia_busca_id = ?"
+            " WHERE id = ? AND estrategia_busca_id IS NULL",
+            (padrao, int(user_id)),
+        )
+        return True

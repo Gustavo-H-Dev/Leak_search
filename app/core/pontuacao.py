@@ -320,6 +320,8 @@ def avaliar(
     origem_imagem: bool = False,
     tipo_fonte: str = "",
     uso_misto: bool = False,
+    limiar_revisao: int | None = None,
+    limiar_vazamento: int | None = None,
 ) -> dict:
     """Nota 0-100, motivos e classificacao de um candidato.
 
@@ -460,15 +462,27 @@ def avaliar(
         motivos.append("termos suspeitos: " + ", ".join(encontradas[:4]))
 
     nota = max(0, min(100, nota))
-    if nota >= limiar_vazamento() and not sinal_identidade:
+    # O parâmetro tem o mesmo nome da função de ambiente: quando ele vem
+    # nulo, o valor sai do ambiente direto.
+    revisao = (
+        _env_int("PONTUACAO_LIMIAR_REVISAO", 30)
+        if limiar_revisao is None
+        else int(limiar_revisao)
+    )
+    vazamento = (
+        _env_int("PONTUACAO_LIMIAR_VAZAMENTO", 60)
+        if limiar_vazamento is None
+        else int(limiar_vazamento)
+    )
+    if nota >= vazamento and not sinal_identidade:
         # Nota alta sem nome, @ ou imagem nao prova que o conteudo e dela.
         classificacao = "indefinido"
         motivos.append(
             "sem nome, @ ou imagem da criadora no resultado: fica como indefinido"
         )
-    elif nota >= limiar_vazamento():
+    elif nota >= vazamento:
         classificacao = "provavel_vazamento"
-    elif nota >= limiar_revisao():
+    elif nota >= revisao:
         classificacao = "indefinido"
     else:
         classificacao = "falso_positivo"

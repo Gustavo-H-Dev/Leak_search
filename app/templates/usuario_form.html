@@ -26,6 +26,18 @@
 
       {{ campo("usuario-nome-publico", "Nome público", "nome_publico", obrigatorio=true, attrs="maxlength='80'") }}
 
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="usuario-estrategia">Estratégia de busca</label>
+        <select class="ds-input" id="usuario-estrategia" name="estrategia_busca_id">
+          {% for estrategia in estrategias %}
+          <option value="{{ estrategia.id }}"{% if estrategia.id == estrategia_padrao_id %} selected{% endif %}>
+            {{ estrategia.nome }}{% if estrategia.padrao %} (padrão){% endif %}
+          </option>
+          {% endfor %}
+        </select>
+        <p class="ds-dica">Contas novas já nascem na estratégia padrão; a troca pode ser feita depois na edição do usuário.</p>
+      </div>
+
       <div class="grid gap-4 sm:grid-cols-2">
         {{ campo("usuario-senha", "Senha inicial (mínimo 12 caracteres)", "senha", tipo="password", obrigatorio=true, autocomplete="new-password", attrs="minlength='12' maxlength='128'") }}
         {{ campo("usuario-confirmar", "Confirme a senha", "confirmar_senha", tipo="password", obrigatorio=true, autocomplete="new-password", attrs="minlength='12' maxlength='128'") }}

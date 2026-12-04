@@ -160,6 +160,8 @@ def gerar_consultas_priorizadas(
     site_ativo=None,
     modelos=None,
     focos=None,
+    maximo_termos_m1=None,
+    palavras_m3=None,
 ) -> list[dict]:
     """Consultas em modelos, na ordem de prioridade M1, M2, M3, M4, M5.
 
@@ -209,9 +211,14 @@ def gerar_consultas_priorizadas(
 
     # M1: o arroba completo citado por inteiro costuma ser o unico jeito de
     # achar paginas que usam o @ como titulo. O OR junta as grafias conhecidas.
+    teto_m1 = (
+        MAXIMO_MODELOS_M1
+        if maximo_termos_m1 is None
+        else max(1, int(maximo_termos_m1))
+    )
     if "M1" in ativos and arrobas:
         grupo = " OR ".join(arrobas)
-        for termo in termos_limpos[:MAXIMO_MODELOS_M1]:
+        for termo in termos_limpos[:teto_m1]:
             adicionar(
                 "M1",
                 f"{grupo} {termo}",
@@ -254,7 +261,12 @@ def gerar_consultas_priorizadas(
 
     # M3: variacoes simples do tipo de conteudo do album.
     if "M3" in ativos and base:
-        for palavra in PALAVRAS_NOME_BASE:
+        palavras = (
+            PALAVRAS_NOME_BASE
+            if palavras_m3 is None
+            else [str(item).strip() for item in palavras_m3 if str(item).strip()]
+        )
+        for palavra in palavras:
             adicionar(
                 "M3",
                 f"{base} {palavra}",
@@ -326,13 +338,34 @@ def _adicionar_complementares(adicionar, arrobas, termos, sites, nome) -> None:
 
 
 def gerar_consultas_busca(
-    arrobas, termos, sites, limite: int = 18, nome: str = "", *, modelos=None
+    arrobas,
+    termos,
+    sites,
+    limite: int = 18,
+    nome: str = "",
+    *,
+    modelos=None,
+    hosts=None,
+    site_ativo=None,
+    focos=None,
+    maximo_termos_m1=None,
+    palavras_m3=None,
 ):
     """Lista de consultas (texto) na ordem priorizada dos modelos."""
     return [
         plano["consulta"]
         for plano in gerar_consultas_priorizadas(
-            arrobas, termos, sites, limite, nome=nome, modelos=modelos
+            arrobas,
+            termos,
+            sites,
+            limite,
+            nome=nome,
+            hosts=hosts,
+            site_ativo=site_ativo,
+            modelos=modelos,
+            focos=focos,
+            maximo_termos_m1=maximo_termos_m1,
+            palavras_m3=palavras_m3,
         )
     ]
 

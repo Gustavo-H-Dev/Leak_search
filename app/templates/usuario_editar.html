@@ -31,6 +31,15 @@
       </option>
       {% endfor %}
     </select>
+    <label class="field-label" for="estrategia-busca">Estratégia de busca</label>
+    <select id="estrategia-busca" name="estrategia_busca_id">
+      {% for estrategia in estrategias %}
+      <option value="{{ estrategia.id }}"{% if estrategia.id == estrategia_atual_id %} selected{% endif %}>
+        {{ estrategia.nome }}{% if estrategia.padrao %} (padrão){% endif %}
+      </option>
+      {% endfor %}
+    </select>
+    <p>Define como a busca desta conta é montada. O admin edita os detalhes em <a href="/admin/estrategias">Estratégias de busca</a>.</p>
     <label class="field-label" for="senha">Nova senha (opcional, mínimo 12 caracteres)</label>
     <input id="senha" name="senha" type="password" minlength="12" maxlength="128" autocomplete="new-password">
     <label class="field-label" for="confirmar-senha">Confirme a nova senha</label>

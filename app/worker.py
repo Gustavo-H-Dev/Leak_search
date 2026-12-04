@@ -11,29 +11,9 @@ import os
 import time
 
 from app import db
-from app.core import agendamento, avisos, consultas_vazamento, fluxo_busca
+from app.core import agendamento, avisos, estrategias_busca, fluxo_busca
 
 logger = logging.getLogger(__name__)
-
-
-def _termos_e_sites() -> tuple[list[str], list[str]]:
-    termos = db.obter_configuracao(
-        "vazamento_termos", "\n".join(consultas_vazamento.TERMOS_PADRAO)
-    )
-    sites = db.obter_configuracao(
-        "vazamento_sites", "\n".join(consultas_vazamento.SITES_PADRAO)
-    )
-    return (
-        consultas_vazamento.limpar_termos(termos),
-        consultas_vazamento.limpar_sites(sites),
-    )
-
-
-def _limite_consultas() -> int:
-    try:
-        return max(1, int(db.obter_configuracao("busca_maxima_consultas", "18")))
-    except (TypeError, ValueError):
-        return 18
 
 
 def classificar_falha(resumo: dict, erro: str = "") -> str:
@@ -77,15 +57,20 @@ def executar_busca_agendada(criadora_id: int, execucao_id: int, provedor: str = 
         )
         return {"execucao_id": execucao_id, "erro": "conta ausente"}
 
-    provedor = provedor or agendamento.provedor_padrao()
-    termos, sites = _termos_e_sites()
+    # A estratégia da conta manda na busca agendada, como na busca da web.
+    estrategia = db.resolver_estrategia_busca(criadora_id)
+    config = estrategia["config"]
+    provedor = provedor or config["provedor"] or agendamento.provedor_padrao()
     try:
         resumo = fluxo_busca.executar(
             alvo,
             provedor,
-            termos=termos,
-            sites=sites,
-            limite=_limite_consultas(),
+            termos=config["termos"],
+            sites=config["sites"],
+            limite=config["maximo_consultas"],
+            engine=config["mecanismo"],
+            parametros=estrategias_busca.parametros_busca(config),
+            estrategia=config,
             execucao_id=execucao_id,
         )
     except Exception as erro:
