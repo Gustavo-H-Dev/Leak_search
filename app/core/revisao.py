@@ -33,7 +33,25 @@ ACOES = (
 FEEDBACK = {"leaked": (1, 0), "not_me": (0, 1), "official": (0, 1)}
 LIMITE_IGNORAR = 3
 POR_PAGINA = 10
-ORDENS = {"nota": "Maior nota", "recentes": "Mais recentes"}
+ORDENS = {
+    "prioridade": "Ordem sugerida",
+    "nota": "Maior nota",
+    "recentes": "Mais recentes",
+}
+# Faixas da ordem sugerida: da pista mais forte para a mais fraca.
+FAIXAS_PRIORIDADE = {
+    0: "Pode ser sua página",
+    1: "Nome e imagem parecidos",
+    2: "Nome parecido, imagem diferente",
+    3: "Outros sinais",
+}
+# Motivos que a pontuação grava quando o nome ou o @ da criadora aparece.
+SINAIS_DE_NOME = (
+    "aparece no título ou na URL",
+    "nome público",
+    "variante do nome",
+    "nome-base",
+)
 DIAS_FILTRO = ((0, "Qualquer data"), (7, "Últimos 7 dias"), (30, "Últimos 30 dias"), (90, "Últimos 90 dias"))
 
 
@@ -62,15 +80,68 @@ def decodificar_item(linha) -> dict:
     )
     item["pergunta"] = tipo_fonte_core.pergunta(item["tipo_fonte"])
     item["eh_perfil"] = item["tipo_fonte"] == "rede_social"
+    item["imagem_faixa"] = item.get("imagem_faixa") or ""
+    item["nota_imagem"] = item.get("nota_imagem")
+    item["prioridade_faixa"] = faixa_de_prioridade(item)
+    item["prioridade_rotulo"] = FAIXAS_PRIORIDADE[item["prioridade_faixa"]]
     return item
 
 
-def agrupar(candidatos) -> list[dict]:
-    """Um card por `chave_grupo`; os demais viram "outros" dentro do card."""
+def _tem_sinal_de_nome(item) -> bool:
+    """A pontuação já registra em `motivos` quando o nome/@ apareceu."""
+    texto = " ".join(item.get("motivos") or ())
+    return any(sinal in texto for sinal in SINAIS_DE_NOME)
+
+
+def _imagem_parecida(item) -> bool:
+    """Imagem que confirma a referência ou que ficou na faixa intermediária."""
+    from app.core import validacao_imagem
+
+    faixa = item.get("imagem_faixa") or ""
+    if faixa == "validado":
+        return True
+    if faixa != "duvida":
+        return False
+    nota = item.get("nota_imagem")
+    return nota is not None and int(nota) >= validacao_imagem.limite_improvavel()
+
+
+def faixa_de_prioridade(item) -> int:
+    """0 página que pode ser sua; 1 nome e imagem; 2 só nome; 3 outros."""
+    if (
+        (item.get("tipo_fonte") or "") == "rede_social"
+        and (item.get("relacao_perfil") or "") in {"igual", "parecido"}
+    ):
+        return 0
+    if _tem_sinal_de_nome(item):
+        return 1 if _imagem_parecida(item) else 2
+    return 3
+
+
+def _chave_prioridade(item) -> tuple:
+    faixa = int(item.get("prioridade_faixa") or 0)
+    # Perfil com o @ exato vem antes do parecido dentro da primeira faixa.
+    exato = 0 if item.get("relacao_perfil") == "igual" else 1
+    return (
+        faixa,
+        exato if faixa == 0 else 0,
+        -int(item.get("nota_imagem") or 0),
+        -int(item.get("nota") or 0),
+    )
+
+
+def agrupar(candidatos, *, prioridade: bool = False) -> list[dict]:
+    """Um card por `chave_grupo`; os demais viram "outros" dentro do card.
+
+    Com `prioridade`, a lista é reordenada antes do agrupamento para que o
+    card fique com o resultado mais forte do grupo como principal.
+    """
+    itens = [decodificar_item(linha) for linha in candidatos]
+    if prioridade:
+        itens.sort(key=_chave_prioridade)
     grupos = []
     por_chave: dict[str, dict] = {}
-    for linha in candidatos:
-        item = decodificar_item(linha)
+    for item in itens:
         chave = item.get("chave_grupo") or ""
         if chave and chave in por_chave:
             por_chave[chave]["outros"].append(item)

@@ -55,6 +55,7 @@ def _semear(criadora_id, itens):
                 "motivos": item.get("motivos") or ["nome aparece no título"],
                 "classificacao": "provavel_vazamento",
                 "chave_grupo": item.get("chave_grupo") or "",
+                "tipo_fonte": item.get("tipo_fonte"),
                 "resposta_bruta": {},
             }
             for item in itens
@@ -433,3 +434,53 @@ def test_link_externo_so_aparece_com_aviso(ambiente):
     assert pagina.index("pode conter conteúdo adulto") < pagina.index(
         'href="https://site-vazado.com/1"'
     )
+
+
+def test_ordem_sugerida_poe_pagina_parecida_e_imagem_primeiro(ambiente):
+    _semear(
+        ambiente.ana,
+        [
+            {
+                "url": "https://site-vazado.com/sem-imagem",
+                "titulo": "Ana sem imagem",
+                "nota": 95,
+                "motivos": ['nome público "Ana" aparece no resultado'],
+            },
+            {
+                "url": "https://site-vazado.com/com-imagem",
+                "titulo": "Ana com imagem",
+                "nota": 60,
+                "motivos": ['nome público "Ana" aparece no resultado'],
+            },
+            {
+                "url": "https://instagram.com/ana_anax",
+                "titulo": "Ana Anax",
+                "nota": 50,
+                "motivos": ["@anaanax aparece no título ou na URL"],
+                "tipo_fonte": {
+                    "tipo_fonte": "rede_social",
+                    "plataforma": "instagram",
+                    "perfil_arroba": "ana_anax",
+                    "tipo_pagina": "perfil",
+                    "relacao_perfil": "parecido",
+                },
+            },
+        ],
+    )
+    com_imagem = _ids(ambiente.ana)["https://site-vazado.com/com-imagem"]
+    db.salvar_avaliacao_candidato(
+        com_imagem,
+        ambiente.ana,
+        nota_texto=60,
+        nota_imagem=90,
+        nota_final=85,
+        faixa="validado",
+        decisao_maquina="validado",
+    )
+
+    pagina = ambiente.cliente.get("/revisao").text
+    parecida = pagina.index("https://instagram.com/ana_anax")
+    imagem = pagina.index("https://site-vazado.com/com-imagem")
+    sem_imagem = pagina.index("https://site-vazado.com/sem-imagem")
+    assert parecida < imagem < sem_imagem
+    assert "Pode ser sua página" in pagina

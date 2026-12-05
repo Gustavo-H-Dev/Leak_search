@@ -296,8 +296,11 @@ a chave e monitore os custos.
    `indefinido`) ficam em `search_candidates`. Só entram na fila candidatos com
    nota a partir de `PONTUACAO_LIMIAR_REVISAO` (padrão 30).
 5. `/revisao` (a antiga Valida, que agora redireciona para cá) lista os
-   candidatos por nota, com os motivos em texto simples, um card por
-   `chave_grupo` e filtros de provedor, site, nota, data e ordem. As ações são
+   candidatos na ordem sugerida — primeiro páginas que podem ser suas e ainda
+   não estão cadastradas, depois nome com imagem parecida e por último só o
+   nome —, com os motivos em texto simples, um card por `chave_grupo` e filtros
+   de provedor, site, nota, data e ordem (também há “Maior nota” e “Mais
+   recentes”). As ações são
    **Vazado** (`leaked`), **Minha página** (`official`), **Outra pessoa**
    (`not_me`) e **Não sei** (`unsure`), com desfazer por 8 segundos. O painel `/` mostra os contadores da criadora e o
    botão "Revisar N novos". Rodar a busca de novo atualiza `ultima_vez_em` e

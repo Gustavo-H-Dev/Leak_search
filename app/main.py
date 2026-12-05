@@ -2891,7 +2891,7 @@ def revisao(
     nota: str = "",
     abaixo: str = "",
     dias: str = "0",
-    ordem: str = "nota",
+    ordem: str = "prioridade",
     pagina: str = "1",
     mensagem: str = "",
     aba: str = "",
@@ -2904,7 +2904,7 @@ def revisao(
     if status not in STATUS_FILA:
         status = "pending"
     if ordem not in revisao_core.ORDENS:
-        ordem = "nota"
+        ordem = "prioridade"
     limiar = pontuacao.limiar_revisao()
     filtro_abaixo = status == "pending" and bool((abaixo or "").strip())
     nota_maxima = None
@@ -2933,7 +2933,7 @@ def revisao(
         ordem=ordem,
         tipo_fonte=aba_atual,
     )
-    grupos = revisao_core.agrupar(linhas)
+    grupos = revisao_core.agrupar(linhas, prioridade=(ordem == "prioridade"))
     total_paginas = max(1, -(-len(grupos) // revisao_core.POR_PAGINA))
     pagina_atual = min(max(1, _inteiro(pagina, 1)), total_paginas)
     inicio = (pagina_atual - 1) * revisao_core.POR_PAGINA

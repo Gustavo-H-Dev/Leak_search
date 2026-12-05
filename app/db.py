@@ -4278,25 +4278,30 @@ def listar_candidatos_revisao_filtrada(
     )
     if ordem == "recentes":
         ordenacao = (
-            " ORDER BY COALESCE(ultima_vez_em, created_at) DESC, nota DESC, id DESC"
+            " ORDER BY COALESCE(ultima_vez_em, created_at) DESC, nota DESC,"
+            " search_candidates.id DESC"
         )
     else:
         ordenacao = (
             " ORDER BY nota DESC, novo_para_criadora DESC,"
-            " COALESCE(ultima_vez_em, created_at) DESC, id DESC"
+            " COALESCE(ultima_vez_em, created_at) DESC, search_candidates.id DESC"
         )
     consulta = f"""
-        SELECT id, user_id, url, title, source, snippet, thumbnail, engine,
-               phash, status, created_at, execucao_id, url_normalizada, dominio,
-               nota, motivos_json, classificacao, primeira_vez_em, ultima_vez_em,
+        SELECT search_candidates.id, user_id, url, title, source, snippet,
+               thumbnail, engine, phash, status, created_at, execucao_id,
+               url_normalizada, dominio, nota, search_candidates.motivos_json,
+               classificacao, primeira_vez_em, ultima_vez_em,
                novo_para_criadora, chave_grupo, consulta_log_id, posicao_busca,
                nota_criadora, tipo_fonte, plataforma, perfil_arroba,
                tipo_pagina, relacao_perfil,
+               av.faixa AS imagem_faixa, av.nota_imagem,
                (SELECT modelo FROM consulta_log
                  WHERE id = search_candidates.consulta_log_id) AS consulta_modelo,
                (SELECT consulta_exata FROM consulta_log
                  WHERE id = search_candidates.consulta_log_id) AS consulta_texto
         FROM search_candidates
+        LEFT JOIN avaliacao_candidato av
+               ON av.candidato_id = search_candidates.id
         WHERE {where}
         {ordenacao}
         LIMIT ?

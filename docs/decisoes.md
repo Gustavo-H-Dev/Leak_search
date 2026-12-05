@@ -1695,3 +1695,24 @@ foto do site…” pela imagem inteira. Se o site não publica imagem, o aviso m
 o motivo e o botão de tentar de novo aparece. O botão “Atualizar foto do site”
 continua nos cards que já têm prévia. A coleta segue as mesmas regras do V2
 (consentimento, coletor ligado e limites por domínio); nada é baixado sem isso.
+
+### D131 — Ordem sugerida: página sua, nome com imagem, só nome
+
+A fila de revisão ganhou a ordenação **Ordem sugerida**, que passou a ser o
+padrão; “Maior nota” e “Mais recentes” continuam disponíveis. Ela usa o que a
+busca e a validação por imagem já gravaram, sem baixar nada:
+
+1. **Pode ser sua página** — perfil de rede social com o @ da criadora (`igual`)
+   ou parecido (`parecido`): uma página que talvez seja dela e ainda não esteja
+   cadastrada. O @ exato vem antes do parecido.
+2. **Nome e imagem parecidos** — resultado com sinal do nome/@ nos motivos e
+   imagem na faixa “validado” ou “dúvida” com nota acima do limite de
+   improvável.
+3. **Nome parecido, imagem diferente** — o nome/@ aparece, mas a imagem é
+   improvável ou ainda não foi coletada.
+4. **Outros sinais** — o restante, por último.
+
+Dentro de cada faixa vale a similaridade da imagem e depois a nota do texto. A
+ordenação acontece antes do agrupamento por álbum, então o card mostra como
+principal o resultado mais forte do grupo. Com essa ordem ativa, o card ganha
+um selo com a faixa e a explicação aparece junto do filtro.

@@ -214,6 +214,13 @@
           <option value="{{ valor }}"{% if filtros.ordem == valor %} selected{% endif %}>{{ texto }}</option>
           {% endfor %}
         </select>
+        {% if filtros.ordem == "prioridade" %}
+        <p class="ds-dica m-0">
+          Primeiro as páginas que podem ser suas e ainda não estão cadastradas,
+          depois o que tem o seu nome com uma imagem parecida e, por último, o
+          que tem só o nome.
+        </p>
+        {% endif %}
       </div>
     </div>
     <div class="flex flex-wrap gap-2">
@@ -392,6 +399,9 @@
         </p>
         <p class="mt-1">
           <span class="ds-badge ds-badge--info">{{ candidato.tipo_rotulo }}</span>
+          {% if filtros.ordem == "prioridade" %}
+          <span class="ds-badge ds-badge--neutro">{{ candidato.prioridade_rotulo }}</span>
+          {% endif %}
           {% if candidato.tipo_fonte == "forum" %}
           <span class="ds-badge ds-badge--alerta">pode demorar a sair</span>
           {% endif %}
