@@ -1716,3 +1716,34 @@ Dentro de cada faixa vale a similaridade da imagem e depois a nota do texto. A
 ordenação acontece antes do agrupamento por álbum, então o card mostra como
 principal o resultado mais forte do grupo. Com essa ordem ativa, o card ganha
 um selo com a faixa e a explicação aparece junto do filtro.
+
+### D132 — A fila mostra, filtra e decide por faixa, sem cortar a pista forte
+
+A ordem sugerida ganhou o resto do caminho:
+
+- **A pista forte não some pelo corte de nota.** Com a ordem sugerida e sem
+  nota escolhida à mão, a consulta inclui perfil com @ igual/parecido e
+  resultado com o nome/@ nos motivos mesmo abaixo do limiar, e os traz antes
+  do limite de 2.000 (`revisao.sinais_fortes_condicao`). “Maior nota” e “Mais
+  recentes” continuam respeitando o corte.
+- **Contadores e filtro por faixa.** A tela mostra quantos resultados há em
+  cada faixa e deixa ver só uma delas; os links de status e de aba passaram a
+  levar junto os filtros e a ordem escolhidos.
+- **Oficiais visível.** A aba “Oficiais” saiu de trás do código: mostra a
+  contagem e o card avisa que aquela página já está cadastrada como da
+  criadora.
+- **Explicação da imagem no card.** A avaliação já gravava `explicacao`; ela
+  agora aparece no card para a equipe.
+- **A foto coletada reordena o card.** O POST de `/revisao/{id}/foto` devolve a
+  faixa atualizada e o JS sobe o card para o lugar certo e troca o selo, sem
+  recarregar a fila.
+- **Domínios repetidos diluídos.** Dois cards seguidos do mesmo site só ficam
+  juntos quando não há outro domínio disponível (`revisao.diluir_dominios`).
+- **Decisão em lote.** Um checkbox por card (com todos os ids do grupo) e uma
+  barra com as quatro decisões; o endpoint passou a abrir `grupos` separados
+  por vírgula.
+- **Como cada faixa está acertando.** Para a equipe, um resumo por faixa com
+  vazados, descartados e em aberto; a taxa usa só o que já foi decidido.
+
+Nada aqui muda o que a criadora vê além do necessário: os cards continuam
+iguais, só mais bem ordenados.

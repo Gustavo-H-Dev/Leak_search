@@ -2871,7 +2871,7 @@ def valida_legado(request: Request):
     return RedirectResponse(destino, status_code=307)
 
 
-STATUS_FILA = ("pending", "unsure", "leaked", "not_me")
+STATUS_FILA = ("pending", "unsure", "leaked", "not_me", "official")
 
 
 def _inteiro(valor, padrao: int) -> int:
@@ -2895,6 +2895,7 @@ def revisao(
     pagina: str = "1",
     mensagem: str = "",
     aba: str = "",
+    faixa: str = "",
     pagina_url: str = "",
     pagina_ids: str = "",
 ):
@@ -2915,6 +2916,11 @@ def revisao(
         nota_minima = max(0, _inteiro(nota, limiar))
     else:
         nota_minima = limiar if status == "pending" else None
+    # Na ordem sugerida, a pista mais forte (perfil parecido ou nome/@) entra
+    # mesmo abaixo da nota mínima; a consulta também a traz antes do limite.
+    sinais_fortes = None
+    if ordem == "prioridade" and nota_minima is not None and not (nota or "").strip():
+        sinais_fortes = revisao_core.sinais_fortes_condicao()
     dias_filtro = max(0, _inteiro(dias, 0))
     desde_iso = (
         (datetime.now(timezone.utc) - timedelta(days=dias_filtro)).isoformat()
@@ -2932,8 +2938,17 @@ def revisao(
         desde_iso=desde_iso,
         ordem=ordem,
         tipo_fonte=aba_atual,
+        sinais_fortes=sinais_fortes,
     )
+    faixa_atual = _inteiro(faixa, -1) if (faixa or "").strip() else None
+    if faixa_atual not in revisao_core.FAIXAS_PRIORIDADE:
+        faixa_atual = None
+    faixas_contagem = revisao_core.contar_faixas(linhas)
+    if faixa_atual is not None:
+        linhas = revisao_core.filtrar_faixa(linhas, faixa_atual)
     grupos = revisao_core.agrupar(linhas, prioridade=(ordem == "prioridade"))
+    if ordem == "prioridade":
+        grupos = revisao_core.diluir_dominios(grupos)
     total_paginas = max(1, -(-len(grupos) // revisao_core.POR_PAGINA))
     pagina_atual = min(max(1, _inteiro(pagina, 1)), total_paginas)
     inicio = (pagina_atual - 1) * revisao_core.POR_PAGINA
@@ -2952,7 +2967,13 @@ def revisao(
         "unsure": contadores["nao_sei"],
         "leaked": contadores["no_ar"],
         "not_me": contadores["nao_e"],
+        "official": contadores["oficiais"],
     }
+    conversao_faixas = (
+        revisao_core.resumo_conversao(db.candidatos_para_conversao(alvo["id"]))
+        if request.state.user["role"] != "cliente"
+        else []
+    )
     return templates.TemplateResponse(
         request,
         "revisao.html",
@@ -2982,6 +3003,10 @@ def revisao(
             },
             "provedores": busca_provedores.PROVEDORES_NOMES,
             "ordens": revisao_core.ORDENS,
+            "faixa_atual": faixa_atual,
+            "faixas_contagem": faixas_contagem,
+            "faixas_rotulos": revisao_core.FAIXAS_PRIORIDADE,
+            "conversao_faixas": conversao_faixas,
             "dias_filtro": revisao_core.DIAS_FILTRO,
             "nota_minima": limiar,
             "mensagem": mensagem,
@@ -3075,12 +3100,29 @@ async def buscar_foto_do_candidato(
         texto = "O site não publica uma foto que possamos trazer."
     else:
         texto = resultado.get("motivo") or "Não foi possível trazer a foto do site."
+    # A coleta pode mudar a faixa da imagem; a fila usa isso para reposicionar
+    # o card sem recarregar a página.
+    avaliacao = (
+        db.obter_avaliacao_candidato(
+            int(candidato_id), int(candidato.get("user_id") or 0)
+        )
+        or {}
+    )
+    atualizado = revisao_core.decodificar_item(
+        {
+            **dict(candidato),
+            "imagem_faixa": avaliacao.get("faixa") or "",
+            "nota_imagem": avaliacao.get("nota_imagem"),
+        }
+    )
     if "application/json" in request.headers.get("accept", ""):
         return JSONResponse(
             {
                 "ok": estado == "ok",
                 "estado": estado,
                 "mensagem": texto,
+                "prioridade_faixa": atualizado["prioridade_faixa"],
+                "prioridade_rotulo": atualizado["prioridade_rotulo"],
                 "imagem_url": (
                     f"/imagens-candidatos/{int(candidato_id)}/miniatura"
                     if estado == "ok"
@@ -3104,15 +3146,34 @@ def _resposta_revisao(request: Request, dados: dict, destino: str):
 def acao_de_revisao(
     request: Request,
     ids: list[int] = Form([]),
+    grupos: list[str] = Form([]),
     status: str = Form(...),
     observacao: str = Form(""),
     target_user_id: int = Form(0),
 ):
-    """Aplica "Vazado", "Minha página", "Outra pessoa" ou "Não sei" no card."""
+    """Aplica "Vazado", "Minha página", "Outra pessoa" ou "Não sei" no card.
+
+    A decisão em lote manda um checkbox por card com os ids do grupo separados
+    por vírgula; aqui eles são abertos e juntados aos ids do card individual.
+    """
     alvo = _usuario_alvo_busca(request, target_user_id)
+    selecionados = list(ids)
+    # Chamada direta (fora do FastAPI) pode trazer o marcador Form no lugar.
+    if not isinstance(grupos, (list, tuple)):
+        grupos = []
+    for valor in grupos:
+        for parte in str(valor or "").split(","):
+            parte = parte.strip()
+            if parte.isdigit():
+                selecionados.append(int(parte))
+    selecionados = list(dict.fromkeys(selecionados))
     try:
         resultado = revisao_core.aplicar(
-            alvo["id"], ids, status, request.state.user["id"], observacao=observacao
+            alvo["id"],
+            selecionados,
+            status,
+            request.state.user["id"],
+            observacao=observacao,
         )
     except ValueError as falha:
         if "application/json" in request.headers.get("accept", ""):
@@ -3130,7 +3191,7 @@ def acao_de_revisao(
         request,
         {
             "mensagem": mensagem,
-            "grupo": {str(item): status for item in ids},
+            "grupo": {str(item): status for item in selecionados},
             **resultado,
         },
         f"/revisao?target_user_id={alvo['id']}&mensagem={quote(mensagem)}",

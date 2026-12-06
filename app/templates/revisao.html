@@ -1,10 +1,12 @@
 {% extends "base.html" %}
 {% block titulo %}Revisão{% endblock %}
 {% block conteudo %}
-{% set consulta_base = "target_user_id=" ~ target_user_id ~ "&status=" ~ status_atual
-  ~ "&engine=" ~ filtros.engine ~ "&dominio=" ~ filtros.dominio
-  ~ "&nota=" ~ filtros.nota ~ "&dias=" ~ filtros.dias ~ "&ordem=" ~ filtros.ordem
-  ~ "&aba=" ~ aba_atual %}
+{% set filtros_consulta = "engine=" ~ (filtros.engine or "") ~ "&dominio=" ~ (filtros.dominio or "")
+  ~ "&nota=" ~ (filtros.nota or "") ~ "&dias=" ~ filtros.dias ~ "&ordem=" ~ filtros.ordem %}
+{% set faixa_q = faixa_atual if faixa_atual is not none else "" %}
+{% set consulta_sem_faixa = "target_user_id=" ~ target_user_id ~ "&status=" ~ status_atual
+  ~ "&" ~ filtros_consulta ~ "&aba=" ~ aba_atual %}
+{% set consulta_base = consulta_sem_faixa ~ "&faixa=" ~ faixa_q %}
 <div class="mx-auto grid w-full max-w-3xl gap-4 py-2">
 
   <header>
@@ -148,28 +150,58 @@
 
   <nav class="flex flex-wrap gap-2" aria-label="Estado dos candidatos">
     {% for chave, nome in status_nomes.items() %}
-    {% if chave != "official" %}
     <a class="ds-btn ds-btn--pequeno {% if chave == status_atual %}ds-btn--primario{% else %}ds-btn--fantasma{% endif %}"
-       href="/revisao?target_user_id={{ target_user_id }}&status={{ chave }}"
+       href="/revisao?target_user_id={{ target_user_id }}&status={{ chave }}&{{ filtros_consulta }}"
        {% if chave == status_atual %}aria-current="page"{% endif %}>
       {{ nome }} ({{ contagens.get(chave, 0) }})
     </a>
-    {% endif %}
     {% endfor %}
   </nav>
 
   <nav class="flex flex-wrap gap-2" aria-label="Tipo de resultado">
     <a class="ds-btn ds-btn--pequeno {% if not aba_atual %}ds-btn--primario{% else %}ds-btn--fantasma{% endif %}"
-       href="/revisao?target_user_id={{ target_user_id }}&status={{ status_atual }}">Tudo</a>
+       href="/revisao?target_user_id={{ target_user_id }}&status={{ status_atual }}&{{ filtros_consulta }}">Tudo</a>
     <a class="ds-btn ds-btn--pequeno {% if aba_atual == 'conteudo' %}ds-btn--primario{% else %}ds-btn--fantasma{% endif %}"
-       href="/revisao?target_user_id={{ target_user_id }}&status={{ status_atual }}&aba=conteudo">
+       href="/revisao?target_user_id={{ target_user_id }}&status={{ status_atual }}&aba=conteudo&{{ filtros_consulta }}">
       Para você ver ({{ (contagens_tipo.values()|sum) - contagens_tipo.get("rede_social", 0) }})
     </a>
     <a class="ds-btn ds-btn--pequeno {% if aba_atual == 'perfis' %}ds-btn--primario{% else %}ds-btn--fantasma{% endif %}"
-       href="/revisao?target_user_id={{ target_user_id }}&status={{ status_atual }}&aba=perfis">
+       href="/revisao?target_user_id={{ target_user_id }}&status={{ status_atual }}&aba=perfis&{{ filtros_consulta }}">
       Perfis parecidos ({{ contagens_tipo.get("rede_social", 0) }})
     </a>
   </nav>
+
+  {% if filtros.ordem == "prioridade" %}
+  <nav class="flex flex-wrap gap-2" aria-label="Faixa da ordem sugerida">
+    <a class="ds-btn ds-btn--pequeno {% if faixa_atual is none %}ds-btn--primario{% else %}ds-btn--fantasma{% endif %}"
+       href="/revisao?{{ consulta_sem_faixa }}">
+      Todas ({{ faixas_contagem.values()|sum }})
+    </a>
+    {% for chave, rotulo in faixas_rotulos.items() %}
+    <a class="ds-btn ds-btn--pequeno {% if faixa_atual == chave %}ds-btn--primario{% else %}ds-btn--fantasma{% endif %}"
+       href="/revisao?{{ consulta_sem_faixa }}&faixa={{ chave }}">
+      {{ rotulo }} ({{ faixas_contagem.get(chave, 0) }})
+    </a>
+    {% endfor %}
+  </nav>
+  {% endif %}
+
+  {% if status_atual == "pending" and grupos %}
+  <form id="revisao-lote" class="ds-card ds-form" method="post" action="/revisao/acao">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
+    <div class="flex flex-wrap items-center gap-2">
+      <p class="ds-card__texto m-0 grow">Marque os cards e decida de uma vez.</p>
+      <span class="text-sm text-texto-suave" id="revisao-lote-contagem" role="status">Nenhum selecionado</span>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      {% for valor, rotulo, variante in acoes %}
+      <button type="submit" name="status" value="{{ valor }}" data-lote disabled
+              class="ds-btn ds-btn--{{ variante }} ds-btn--pequeno">{{ rotulo }}</button>
+      {% endfor %}
+    </div>
+  </form>
+  {% endif %}
 
   {% if current_user.role != "cliente" %}
   <form class="ds-card ds-form" method="get" action="/revisao" aria-label="Filtros da revisão">
@@ -386,9 +418,35 @@
     </form>
   </details>
 
+  {% if conversao_faixas and (conversao_faixas|sum(attribute="total")) %}
+  <details class="ds-card">
+    <summary class="cursor-pointer text-sm font-semibold text-primaria-clara">
+      Como cada faixa está acertando
+    </summary>
+    <p class="ds-card__texto mt-2">
+      A taxa conta só os resultados que você já decidiu; o que está em aberto
+      aparece à parte e não entra na conta.
+    </p>
+    <ul class="m-0 grid list-none gap-2 pl-0">
+      {% for linha in conversao_faixas %}
+      <li class="rounded-lg border border-borda p-2">
+        <p class="m-0 text-sm font-semibold text-texto">{{ linha.rotulo }}</p>
+        <p class="ds-dica m-0">
+          {{ linha.total }} resultado(s) · {{ linha.vazados }} vazado(s) ·
+          {{ linha.descartados }} descartado(s){% if linha.em_aberto %} ·
+          {{ linha.em_aberto }} em aberto{% endif %}{% if linha.taxa is not none %} ·
+          {{ linha.taxa }}% de acerto entre os decididos{% endif %}
+        </p>
+      </li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+
   {% for grupo in grupos %}
   {% set candidato = grupo.principal %}
-  <article class="ds-card min-w-0" data-card-revisao aria-labelledby="candidato-{{ candidato.id }}">
+  <article class="ds-card min-w-0" data-card-revisao data-faixa="{{ candidato.prioridade_faixa }}"
+           aria-labelledby="candidato-{{ candidato.id }}">
     <header class="ds-card__cabecalho">
       <div class="min-w-0">
         <p class="ds-lista__texto m-0 break-words">
@@ -400,12 +458,22 @@
         <p class="mt-1">
           <span class="ds-badge ds-badge--info">{{ candidato.tipo_rotulo }}</span>
           {% if filtros.ordem == "prioridade" %}
-          <span class="ds-badge ds-badge--neutro">{{ candidato.prioridade_rotulo }}</span>
+          <span class="ds-badge ds-badge--neutro" data-faixa-selo>{{ candidato.prioridade_rotulo }}</span>
           {% endif %}
           {% if candidato.tipo_fonte == "forum" %}
           <span class="ds-badge ds-badge--alerta">pode demorar a sair</span>
           {% endif %}
         </p>
+        {% if current_user.role != "cliente" and candidato.imagem_explicacao %}
+        <p class="ds-dica mt-1 mb-0">{{ candidato.imagem_explicacao }}</p>
+        {% endif %}
+        {% if status_atual == "pending" %}
+        <label class="ds-dica mt-1 flex items-center gap-1">
+          <input type="checkbox" name="grupos" value="{{ grupo.ids|join(',') }}"
+                 form="revisao-lote" data-lote-check>
+          Selecionar este card
+        </label>
+        {% endif %}
         <h2 class="ds-card__titulo mt-1 break-words" id="candidato-{{ candidato.id }}">
           {{ candidato.title|truncate(140) }}
         </h2>
@@ -503,6 +571,10 @@
       </div>
       <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Atualizar</button>
     </form>
+    {% elif status_atual == "official" %}
+    <p class="ds-card__texto mt-4">
+      Esta página já está cadastrada como sua. Ela não volta nas próximas buscas.
+    </p>
     {% else %}
     {% if candidato.eh_perfil %}
     <form class="mt-4 grid gap-2" method="post" action="/revisao/perfil-falso">
@@ -579,6 +651,11 @@
     <p class="ds-card__texto">
       Nenhum vazamento confirmado ainda. Marque "Vazado" na fila de revisão e
       ele entra aqui para acompanhar a remoção.
+    </p>
+    {% elif status_atual == "official" %}
+    <p class="ds-card__texto">
+      Nenhuma página cadastrada como sua por enquanto. Quando você marcar uma
+      página como “Minha página”, ela aparece aqui.
     </p>
     {% else %}
     <p class="ds-card__texto">Nada nesta lista com os filtros atuais.</p>

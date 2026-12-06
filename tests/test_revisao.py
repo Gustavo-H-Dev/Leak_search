@@ -484,3 +484,238 @@ def test_ordem_sugerida_poe_pagina_parecida_e_imagem_primeiro(ambiente):
     sem_imagem = pagina.index("https://site-vazado.com/sem-imagem")
     assert parecida < imagem < sem_imagem
     assert "Pode ser sua página" in pagina
+
+
+def test_sinal_forte_nao_some_abaixo_da_nota_minima(ambiente):
+    """A ordem sugerida não perde a pista forte só porque a nota é baixa."""
+    _semear(
+        ambiente.ana,
+        [
+            {
+                "url": "https://instagram.com/ana_anax",
+                "nota": 5,
+                "motivos": [],
+                "tipo_fonte": {
+                    "tipo_fonte": "rede_social",
+                    "plataforma": "instagram",
+                    "perfil_arroba": "ana_anax",
+                    "tipo_pagina": "perfil",
+                    "relacao_perfil": "parecido",
+                },
+            },
+            {
+                "url": "https://site-vazado.com/nome-baixo",
+                "titulo": "Ana no site",
+                "nota": 5,
+                "motivos": ['nome público "Ana" aparece no resultado'],
+            },
+        ],
+    )
+
+    sugerida = ambiente.cliente.get("/revisao").text
+    assert "https://instagram.com/ana_anax" in sugerida
+    assert "https://site-vazado.com/nome-baixo" in sugerida
+    assert "Pode ser sua página" in sugerida
+
+    por_nota = ambiente.cliente.get("/revisao?ordem=nota").text
+    assert "https://instagram.com/ana_anax" not in por_nota
+    assert "https://site-vazado.com/nome-baixo" not in por_nota
+
+
+def test_faixas_contam_e_filtram_a_fila(ambiente):
+    _semear(
+        ambiente.ana,
+        [
+            {
+                "url": "https://instagram.com/ana_anax",
+                "nota": 5,
+                "motivos": [],
+                "tipo_fonte": {
+                    "tipo_fonte": "rede_social",
+                    "plataforma": "instagram",
+                    "perfil_arroba": "ana_anax",
+                    "tipo_pagina": "perfil",
+                    "relacao_perfil": "parecido",
+                },
+            },
+            {
+                "url": "https://site-vazado.com/nome-imagem",
+                "nota": 70,
+                "motivos": ['nome público "Ana" aparece no resultado'],
+            },
+            {
+                "url": "https://site-vazado.com/so-nome",
+                "nota": 70,
+                "motivos": ['nome público "Ana" aparece no resultado'],
+            },
+        ],
+    )
+    ids = _ids(ambiente.ana)
+    db.salvar_avaliacao_candidato(
+        ids["https://site-vazado.com/nome-imagem"],
+        ambiente.ana,
+        nota_texto=70,
+        nota_imagem=90,
+        nota_final=85,
+        faixa="validado",
+    )
+
+    pagina = ambiente.cliente.get("/revisao").text
+    assert "Pode ser sua página (1)" in pagina
+    assert "Nome e imagem parecidos (1)" in pagina
+    assert "Nome parecido, imagem diferente (1)" in pagina
+
+    so_faixa_2 = ambiente.cliente.get("/revisao?faixa=2").text
+    assert "https://site-vazado.com/so-nome" in so_faixa_2
+    assert "https://site-vazado.com/nome-imagem" not in so_faixa_2
+    assert "https://instagram.com/ana_anax" not in so_faixa_2
+
+    so_faixa_0 = ambiente.cliente.get("/revisao?faixa=0").text
+    assert "https://instagram.com/ana_anax" in so_faixa_0
+    assert "https://site-vazado.com/so-nome" not in so_faixa_0
+
+
+def test_aba_oficiais_mostra_paginas_cadastradas(ambiente):
+    _semear(
+        ambiente.ana,
+        [
+            {
+                "url": "https://instagram.com/anaanax",
+                "titulo": "Ana Anax",
+                "nota": 80,
+                "tipo_fonte": {
+                    "tipo_fonte": "rede_social",
+                    "plataforma": "instagram",
+                    "perfil_arroba": "anaanax",
+                    "tipo_pagina": "perfil",
+                    "relacao_perfil": "igual",
+                },
+            }
+        ],
+    )
+
+    pagina = ambiente.cliente.get("/revisao").text
+    assert "Oficiais (1)" in pagina
+
+    oficiais = ambiente.cliente.get("/revisao?status=official").text
+    assert "Esta página já está cadastrada como sua" in oficiais
+    assert 'name="status" value="leaked"' not in oficiais
+
+
+def test_decisao_em_lote_abre_os_ids_do_card(ambiente):
+    _semear(
+        ambiente.ana,
+        [
+            {"url": "https://site-vazado.com/a", "nota": 90},
+            {"url": "https://site-vazado.com/b", "nota": 90},
+        ],
+    )
+    ids = _ids(ambiente.ana)
+    pagina = ambiente.cliente.get("/revisao").text
+    assert 'id="revisao-lote"' in pagina
+    assert 'form="revisao-lote"' in pagina
+
+    token = _csrf(pagina)
+    resposta = ambiente.cliente.post(
+        "/revisao/acao",
+        data={
+            "csrf_token": token,
+            "target_user_id": ambiente.ana,
+            "status": "leaked",
+            "grupos": [
+                f"{ids['https://site-vazado.com/a']},"
+                f"{ids['https://site-vazado.com/b']}"
+            ],
+        },
+        follow_redirects=False,
+    )
+    assert resposta.status_code == 303
+
+    status = {linha["url"]: linha["status"] for linha in db.listar_candidatos(ambiente.ana)}
+    assert status["https://site-vazado.com/a"] == "leaked"
+    assert status["https://site-vazado.com/b"] == "leaked"
+
+
+def test_diluir_dominios_nao_repete_o_mesmo_site_seguido():
+    from app.core import revisao as revisao_core
+
+    grupos = [
+        {"principal": {"dominio": dominio}, "outros": [], "ids": []}
+        for dominio in ("a.com", "a.com", "b.com", "c.com")
+    ]
+    ordem = [grupo["principal"]["dominio"] for grupo in revisao_core.diluir_dominios(grupos)]
+    assert ordem[0] == "a.com"
+    assert all(ordem[i] != ordem[i + 1] for i in range(len(ordem) - 1))
+
+
+def test_resumo_de_conversao_conta_so_o_que_foi_decidido():
+    from app.core import revisao as revisao_core
+
+    motivos = json.dumps(['nome público "Ana" aparece no resultado'])
+    linhas = [
+        {"status": "leaked", "motivos_json": motivos, "imagem_faixa": "sem_imagem"},
+        {"status": "not_me", "motivos_json": motivos, "imagem_faixa": "sem_imagem"},
+        {"status": "pending", "motivos_json": motivos, "imagem_faixa": "sem_imagem"},
+        {
+            "status": "pending",
+            "motivos_json": "[]",
+            "tipo_fonte": "rede_social",
+            "relacao_perfil": "parecido",
+        },
+    ]
+    resumo = {item["faixa"]: item for item in revisao_core.resumo_conversao(linhas)}
+    assert resumo[2]["vazados"] == 1
+    assert resumo[2]["descartados"] == 1
+    assert resumo[2]["em_aberto"] == 1
+    assert resumo[2]["taxa"] == 50
+    assert resumo[0]["em_aberto"] == 1
+    assert resumo[0]["taxa"] is None
+
+
+def test_card_mostra_explicacao_da_imagem_e_resumo_por_faixa(ambiente):
+    _semear(
+        ambiente.ana,
+        [
+            {
+                "url": "https://site-vazado.com/1",
+                "nota": 90,
+                "motivos": ['nome público "Ana" aparece no resultado'],
+            },
+            {
+                "url": "https://site-vazado.com/2",
+                "nota": 90,
+                "motivos": ['nome público "Ana" aparece no resultado'],
+            },
+        ],
+    )
+    ids = _ids(ambiente.ana)
+    db.salvar_avaliacao_candidato(
+        ids["https://site-vazado.com/1"],
+        ambiente.ana,
+        nota_texto=90,
+        nota_imagem=90,
+        nota_final=90,
+        faixa="validado",
+        explicacao="a imagem combina com a sua referência",
+    )
+    db.atualizar_perfil_usuario(ambiente.ana, "admin")
+    _entrar(ambiente.cliente, "ana_revisao")
+
+    pagina = ambiente.cliente.get("/revisao").text
+    assert "a imagem combina com a sua referência" in pagina
+
+    _acao(
+        ambiente.cliente,
+        [ids["https://site-vazado.com/1"]],
+        "leaked",
+    )
+    _acao(
+        ambiente.cliente,
+        [ids["https://site-vazado.com/2"]],
+        "not_me",
+    )
+    resumo = ambiente.cliente.get("/revisao").text
+    assert "Como cada faixa está acertando" in resumo
+    assert "1 vazado(s)" in resumo
+    assert "1 descartado(s)" in resumo
+    assert "100% de acerto entre os decididos" in resumo

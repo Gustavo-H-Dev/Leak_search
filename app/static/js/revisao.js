@@ -53,6 +53,31 @@
     });
   }
 
+  // A coleta da foto também pode mudar a faixa do card (imagem parecida ou
+  // não). Com a ordem sugerida ativa, o card atualiza o selo e sobe para o
+  // lugar certo sem recarregar a fila.
+  function reposicionarPorFaixa(card, resultado) {
+    if (!card || typeof resultado.prioridade_faixa !== "number") return;
+    var selo = card.querySelector("[data-faixa-selo]");
+    if (!selo) return;
+    var faixa = resultado.prioridade_faixa;
+    card.dataset.faixa = String(faixa);
+    if (resultado.prioridade_rotulo) selo.textContent = resultado.prioridade_rotulo;
+    var cards = Array.prototype.slice.call(
+      document.querySelectorAll("[data-card-revisao]")
+    );
+    for (var i = 0; i < cards.length; i++) {
+      if (cards[i] !== card && Number(cards[i].dataset.faixa) > faixa) {
+        cards[i].parentElement.insertBefore(card, cards[i]);
+        return;
+      }
+    }
+    var ultimo = cards[cards.length - 1];
+    if (ultimo && ultimo !== card) {
+      ultimo.parentElement.insertBefore(card, ultimo.nextSibling);
+    }
+  }
+
   // A foto do resultado aparece sozinha: o card sem prévia pede a coleta
   // assim que a fila abre e troca o aviso pela imagem. Se o site não publicar
   // imagem, o aviso explica e o botão de tentar de novo aparece.
@@ -73,6 +98,7 @@
           img.src = resultado.imagem_url + "?t=" + Date.now();
           if (figura) figura.style.display = "";
           if (estado) estado.style.display = "none";
+          reposicionarPorFaixa(bloco.closest("[data-card-revisao]"), resultado);
           return;
         }
         if (estado) {
@@ -88,6 +114,28 @@
   }
 
   document.querySelectorAll("[data-previa]").forEach(carregarPrevia);
+
+  // Decisão em lote: o checkbox de cada card fica fora do formulário (cards
+  // têm formulários próprios) e usa o atributo form="revisao-lote".
+  var lote = document.getElementById("revisao-lote");
+  if (lote) {
+    var contagem = document.getElementById("revisao-lote-contagem");
+    var botoesLote = lote.querySelectorAll("button[data-lote]");
+    var caixas = document.querySelectorAll("[data-lote-check]");
+    var atualizarLote = function () {
+      var total = document.querySelectorAll("[data-lote-check]:checked").length;
+      if (contagem) {
+        contagem.textContent = total
+          ? total + " card(s) selecionado(s)"
+          : "Nenhum selecionado";
+      }
+      botoesLote.forEach(function (botao) { botao.disabled = !total; });
+    };
+    caixas.forEach(function (caixa) {
+      caixa.addEventListener("change", atualizarLote);
+    });
+    atualizarLote();
+  }
 
   document.querySelectorAll("form[data-revisao]").forEach(function (form) {
     // FormData nao inclui o botao que submeteu; guardamos o valor do "status".

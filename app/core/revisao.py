@@ -82,6 +82,7 @@ def decodificar_item(linha) -> dict:
     item["eh_perfil"] = item["tipo_fonte"] == "rede_social"
     item["imagem_faixa"] = item.get("imagem_faixa") or ""
     item["nota_imagem"] = item.get("nota_imagem")
+    item["imagem_explicacao"] = item.get("imagem_explicacao") or ""
     item["prioridade_faixa"] = faixa_de_prioridade(item)
     item["prioridade_rotulo"] = FAIXAS_PRIORIDADE[item["prioridade_faixa"]]
     return item
@@ -118,6 +119,79 @@ def faixa_de_prioridade(item) -> int:
     return 3
 
 
+def sinais_fortes_condicao() -> tuple[str, list[str]]:
+    """Sinais que não podem sumir só porque a nota ficou abaixo do corte.
+
+    É a mesma pista que dá a faixa 0 (perfil com @ igual/parecido) ou a faixa
+    1/2 (nome/@ nos motivos). Devolve a condição SQL e os parâmetros dela, para
+    a consulta incluir esses itens mesmo com a nota mínima ativa e trazê-los
+    antes dos demais dentro do limite da fila.
+    """
+    condicoes = [
+        "(COALESCE(search_candidates.tipo_fonte, '') = 'rede_social'"
+        " AND COALESCE(search_candidates.relacao_perfil, '')"
+        " IN ('igual', 'parecido'))"
+    ]
+    parametros = []
+    for sinal in SINAIS_DE_NOME:
+        condicoes.append("COALESCE(search_candidates.motivos_json, '') LIKE ?")
+        parametros.append(f"%{sinal}%")
+    return "(" + " OR ".join(condicoes) + ")", parametros
+
+
+def contar_faixas(candidatos) -> dict[int, int]:
+    """Quantos resultados da consulta caem em cada faixa da ordem sugerida."""
+    contagem = {faixa: 0 for faixa in FAIXAS_PRIORIDADE}
+    for linha in candidatos:
+        contagem[faixa_de_prioridade(decodificar_item(linha))] += 1
+    return contagem
+
+
+def filtrar_faixa(candidatos, faixa: int):
+    """Mantém só os resultados da faixa escolhida no filtro da tela."""
+    return [
+        linha
+        for linha in candidatos
+        if faixa_de_prioridade(decodificar_item(linha)) == int(faixa)
+    ]
+
+
+def resumo_conversao(candidatos) -> list[dict]:
+    """Acerto por faixa: vazado x descartado, só entre o que já foi decidido.
+
+    Resultados ainda em aberto aparecem à parte e não entram na taxa, para não
+    parecer que uma faixa erra mais só porque tem mais itens sem revisão.
+    """
+    resumo = {
+        faixa: {
+            "faixa": faixa,
+            "rotulo": rotulo,
+            "total": 0,
+            "vazados": 0,
+            "descartados": 0,
+            "em_aberto": 0,
+            "taxa": None,
+        }
+        for faixa, rotulo in FAIXAS_PRIORIDADE.items()
+    }
+    for linha in candidatos:
+        item = decodificar_item(linha)
+        dados = resumo[item["prioridade_faixa"]]
+        dados["total"] += 1
+        status = item.get("status") or ""
+        if status == "leaked":
+            dados["vazados"] += 1
+        elif status in {"not_me", "official"}:
+            dados["descartados"] += 1
+        else:
+            dados["em_aberto"] += 1
+    for dados in resumo.values():
+        decididos = dados["vazados"] + dados["descartados"]
+        if decididos:
+            dados["taxa"] = round(100 * dados["vazados"] / decididos)
+    return [resumo[faixa] for faixa in sorted(resumo)]
+
+
 def _chave_prioridade(item) -> tuple:
     faixa = int(item.get("prioridade_faixa") or 0)
     # Perfil com o @ exato vem antes do parecido dentro da primeira faixa.
@@ -152,6 +226,30 @@ def agrupar(candidatos, *, prioridade: bool = False) -> list[dict]:
             por_chave[chave] = grupo
         grupos.append(grupo)
     return grupos
+
+
+def diluir_dominios(grupos) -> list[dict]:
+    """Evita dois cards seguidos do mesmo site, sem perder a ordem geral.
+
+    Só troca a posição quando existe outro domínio disponível; se todos os
+    restantes são do mesmo site, mantém a ordem original.
+    """
+    restantes = list(grupos)
+    resultado = []
+    anterior = None
+    while restantes:
+        escolhido = None
+        for indice, grupo in enumerate(restantes):
+            dominio = grupo["principal"].get("dominio") or ""
+            if dominio and dominio != anterior:
+                escolhido = indice
+                break
+        if escolhido is None:
+            escolhido = 0
+        grupo = restantes.pop(escolhido)
+        resultado.append(grupo)
+        anterior = grupo["principal"].get("dominio") or ""
+    return resultado
 
 
 def _ajustar_feedback(url: str, status: str, sinal: int) -> None:

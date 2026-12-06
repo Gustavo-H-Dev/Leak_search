@@ -4209,6 +4209,7 @@ def _filtros_revisao(
     desde_iso="",
     tipo_fonte="",
     incluir_descartados=False,
+    sinais_fortes=None,
 ):
     condicoes = ["user_id = ?"]
     parametros = [user_id]
@@ -4216,8 +4217,16 @@ def _filtros_revisao(
         condicoes.append("status = ?")
         parametros.append(status)
     if nota_minima is not None:
-        condicoes.append("COALESCE(nota, 0) >= ?")
-        parametros.append(int(nota_minima))
+        if sinais_fortes:
+            # A pista mais forte da fila não pode sumir só porque a nota ficou
+            # abaixo do corte.
+            condicao_forte, extras_fortes = sinais_fortes
+            condicoes.append(f"(COALESCE(nota, 0) >= ? OR {condicao_forte})")
+            parametros.append(int(nota_minima))
+            parametros.extend(extras_fortes)
+        else:
+            condicoes.append("COALESCE(nota, 0) >= ?")
+            parametros.append(int(nota_minima))
     if nota_maxima is not None:
         condicoes.append("COALESCE(nota, 0) <= ?")
         parametros.append(int(nota_maxima))
@@ -4259,6 +4268,7 @@ def listar_candidatos_revisao_filtrada(
     limite=2000,
     tipo_fonte="",
     incluir_descartados=False,
+    sinais_fortes=None,
 ):
     """Fila de revisao com os filtros da tela (sempre por criadora).
 
@@ -4275,11 +4285,21 @@ def listar_candidatos_revisao_filtrada(
         desde_iso=desde_iso,
         tipo_fonte=tipo_fonte,
         incluir_descartados=incluir_descartados,
+        sinais_fortes=sinais_fortes,
     )
+    parametros_ordem = []
     if ordem == "recentes":
         ordenacao = (
             " ORDER BY COALESCE(ultima_vez_em, created_at) DESC, nota DESC,"
             " search_candidates.id DESC"
+        )
+    elif ordem == "prioridade" and sinais_fortes:
+        # Traz os sinais fortes primeiro para o limite não cortá-los.
+        condicao_forte, parametros_ordem = sinais_fortes
+        ordenacao = (
+            f" ORDER BY CASE WHEN {condicao_forte} THEN 0 ELSE 1 END,"
+            " nota DESC, novo_para_criadora DESC,"
+            " COALESCE(ultima_vez_em, created_at) DESC, search_candidates.id DESC"
         )
     else:
         ordenacao = (
@@ -4295,6 +4315,7 @@ def listar_candidatos_revisao_filtrada(
                nota_criadora, tipo_fonte, plataforma, perfil_arroba,
                tipo_pagina, relacao_perfil,
                av.faixa AS imagem_faixa, av.nota_imagem,
+               av.explicacao AS imagem_explicacao,
                (SELECT modelo FROM consulta_log
                  WHERE id = search_candidates.consulta_log_id) AS consulta_modelo,
                (SELECT consulta_exata FROM consulta_log
@@ -4308,7 +4329,8 @@ def listar_candidatos_revisao_filtrada(
     """
     with conexao() as conn:
         return conn.execute(
-            consulta, tuple(parametros) + (int(limite),)
+            consulta,
+            tuple(parametros) + tuple(parametros_ordem) + (int(limite),),
         ).fetchall()
 
 
@@ -4323,6 +4345,7 @@ def contar_candidatos_revisao_filtrada(
     desde_iso="",
     tipo_fonte="",
     incluir_descartados=False,
+    sinais_fortes=None,
 ):
     where, parametros = _filtros_revisao(
         user_id,
@@ -4334,6 +4357,7 @@ def contar_candidatos_revisao_filtrada(
         desde_iso=desde_iso,
         tipo_fonte=tipo_fonte,
         incluir_descartados=incluir_descartados,
+        sinais_fortes=sinais_fortes,
     )
     with conexao() as conn:
         linha = conn.execute(
@@ -4398,6 +4422,25 @@ def contar_painel_revisao(user_id, limiar):
         "em_remocao": situacoes.get("em_remocao", 0),
         "removidos": situacoes.get("removido", 0),
     }
+
+
+def candidatos_para_conversao(user_id, limite=5000):
+    """Amostra recente da criadora para o resumo de acerto por faixa."""
+    with conexao() as conn:
+        return conn.execute(
+            """
+            SELECT search_candidates.status, tipo_fonte, relacao_perfil,
+                   search_candidates.motivos_json,
+                   av.faixa AS imagem_faixa, av.nota_imagem
+            FROM search_candidates
+            LEFT JOIN avaliacao_candidato av
+                   ON av.candidato_id = search_candidates.id
+            WHERE search_candidates.user_id = ?
+            ORDER BY search_candidates.id DESC
+            LIMIT ?
+            """,
+            (int(user_id), int(limite)),
+        ).fetchall()
 
 
 def situacoes_leaks(user_id):
