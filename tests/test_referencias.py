@@ -455,6 +455,22 @@ def test_foto_publica_guarda_so_uma_previa_pequena(ambiente):
     assert db.listar_miniaturas_referencia(ambiente["criadora"])
 
 
+def test_reler_o_perfil_preenche_a_previa_de_uma_base_antiga(ambiente):
+    _consentir(ambiente)
+    conteudo = _imagem_bytes()
+    # Base antiga: a linha existe sem prévia (antes do D136).
+    _adicionar(ambiente, conteudo, origem="perfil_publico", midia_origem="post-antigo")
+    with db.conexao() as conn:
+        conn.execute("UPDATE referencia_imagem SET miniatura = ''")
+    assert db.listar_miniaturas_referencia(ambiente["criadora"]) == {}
+
+    # Reler o perfil não duplica a foto, mas completa a prévia.
+    resultado = _adicionar(ambiente, conteudo, origem="perfil_publico", midia_origem="post-antigo")
+    assert resultado["duplicada"] is True
+    assert db.contar_referencias_imagem(ambiente["criadora"])["fotos"] == 1
+    assert db.listar_miniaturas_referencia(ambiente["criadora"])
+
+
 def test_upload_nao_ganha_previa_e_a_tela_mostra_a_foto_publica(ambiente):
     _consentir(ambiente)
     _adicionar(ambiente)

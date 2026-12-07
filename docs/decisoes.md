@@ -1838,3 +1838,8 @@ então a exceção ficou do lado do que já é público:
   — a foto enviada aparece pelo desenho, como antes.
 - **Apagar continua apagando.** `apagar_referencia` e `apagar_tudo` removem a
   linha inteira, prévia incluída; nada de prévia órfã.
+- **Base antiga ganha prévia sem duplicar.** A dedup por pHash impede
+  reimportar a mesma foto pública, então reler o perfil não criaria a prévia
+  nas linhas que já existiam. Quando o hash já está na base,
+  `atualizar_miniatura_referencia` preenche a prévia dessa linha se ela ainda
+  estiver vazia; a contagem de imagens não muda.

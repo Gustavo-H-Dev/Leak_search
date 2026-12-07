@@ -9791,6 +9791,30 @@ def listar_referencias_imagem(criadora_id, incluir_inativas=False, limite=200):
         ]
 
 
+def atualizar_miniatura_referencia(criadora_id, *, tipo, midia_origem, impressao, miniatura):
+    """Preenche a prévia de uma linha que já existia sem ela (D136).
+
+    A dedup impede reimportar a foto pública; reler o perfil só renova a prévia
+    das linhas antigas que nunca tiveram uma. Devolve True quando atualizou.
+    """
+    if not miniatura:
+        return False
+    with conexao() as conn:
+        cur = conn.execute(
+            "UPDATE referencia_imagem SET miniatura = ?"
+            " WHERE criadora_id = ? AND tipo = ? AND midia_origem = ?"
+            " AND impressao = ? AND (miniatura IS NULL OR miniatura = '')",
+            (
+                miniatura,
+                int(criadora_id),
+                (tipo or "foto")[:20],
+                (midia_origem or "")[:200],
+                (impressao or "")[:40],
+            ),
+        )
+        return cur.rowcount > 0
+
+
 def listar_miniaturas_referencia(criadora_id, limite=60):
     """Prévias das fotos públicas guardadas, por id de referência.
 

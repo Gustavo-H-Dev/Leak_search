@@ -360,6 +360,15 @@ def adicionar_imagem(
         consentimento_id=registro_consentimento.get("id"),
     )
     if referencia_id is None:
+        # Já estava na base: se for foto pública de uma base antiga, ganha a
+        # prévia agora, sem duplicar a linha.
+        db.atualizar_miniatura_referencia(
+            criadora_id,
+            tipo="foto",
+            midia_origem=(midia_origem or "")[:200],
+            impressao=hashes["phash"][0],
+            miniatura=miniatura,
+        )
         return {"ok": True, "duplicada": True, "id": None, "hashes": len(hashes["phash"])}
     _guardar_rosto_da_referencia(criadora_id, imagem)
     db.registrar_auditoria(
