@@ -1744,6 +1744,10 @@ A ordem sugerida ganhou o resto do caminho:
   por vírgula.
 - **Como cada faixa está acertando.** Para a equipe, um resumo por faixa com
   vazados, descartados e em aberto; a taxa usa só o que já foi decidido.
+- **`motivos_json` é JSONB em produção.** Comparar a coluna direto com o texto
+  do motivo quebrava no PostgreSQL (`invalid input syntax for type json`) e
+  derrubava a fila; a condição passou a comparar o texto tirado de
+  `CAST(... AS TEXT)`, em minúsculas, que vale nos dois bancos.
 
 Nada aqui muda o que a criadora vê além do necessário: os cards continuam
 iguais, só mais bem ordenados.

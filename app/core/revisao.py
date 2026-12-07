@@ -134,8 +134,13 @@ def sinais_fortes_condicao() -> tuple[str, list[str]]:
     ]
     parametros = []
     for sinal in SINAIS_DE_NOME:
-        condicoes.append("COALESCE(search_candidates.motivos_json, '') LIKE ?")
-        parametros.append(f"%{sinal}%")
+        # motivos_json vira JSONB no PostgreSQL: comparar a coluna direto com
+        # texto faz o banco recusar a consulta, então o texto vem do CAST.
+        condicoes.append(
+            "LOWER(COALESCE(CAST(search_candidates.motivos_json AS TEXT), ''))"
+            " LIKE ?"
+        )
+        parametros.append(f"%{sinal.lower()}%")
     return "(" + " OR ".join(condicoes) + ")", parametros
 
 
