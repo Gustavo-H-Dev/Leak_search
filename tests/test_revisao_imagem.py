@@ -8,6 +8,7 @@ auditoria é registrada, o toque no site original é auditado e tudo filtra por
 criadora_id / atribuição.
 """
 
+import json
 import re
 from types import SimpleNamespace
 
@@ -80,8 +81,11 @@ def _avaliar(
     faixa: str,
     hashes: str = "abcabcabcabcabca",
     chave_grupo: str = "",
+    nota: int = 80,
 ):
-    candidato_id = _candidato(criadora_id, url, chave_grupo=chave_grupo)
+    candidato_id = _candidato(
+        criadora_id, url, nota=nota, chave_grupo=chave_grupo
+    )
     db.salvar_candidato_imagem(
         candidato_id,
         criadora_id,
@@ -224,7 +228,7 @@ def test_fila_e_por_criadora(ambiente):
     assert dados["fila"][0]["criadora_id"] == ambiente.ana
 
 
-def test_criadora_nao_ve_numeros_nem_faixas_tecnicas(ambiente):
+def test_tela_unica_da_criadora_mostra_a_imagem_em_duvida(ambiente):
     candidato = _avaliar(ambiente.ana, "https://a.example/olhar", "duvida")
     cliente = TestClient(app)
     token = re.search(r'name="csrf-token" content="([^"]+)"', cliente.get("/login").text).group(1)
@@ -235,10 +239,16 @@ def test_criadora_nao_ve_numeros_nem_faixas_tecnicas(ambiente):
     )
     assert resposta.status_code == 303
 
-    pagina = cliente.get("/revisao/imagem")
+    # A tela separada virou um redirecionamento para a fila única.
+    antiga = cliente.get("/revisao/imagem", follow_redirects=False)
+    assert antiga.status_code == 303
+    assert antiga.headers["location"] == "/revisao"
+
+    pagina = cliente.get("/revisao")
     assert pagina.status_code == 200
-    assert "Isto é você?" in pagina.text
-    assert "Toque para ver o endereço" in pagina.text
+    assert "imagem em dúvida" in pagina.text
+    assert "É meu" in pagina.text
+    assert "É outra pessoa com o mesmo nome" in pagina.text
     assert "nota final" not in pagina.text.lower()
     assert "concordância" not in pagina.text.lower()
     assert "validado" not in pagina.text.lower()
@@ -253,6 +263,59 @@ def test_criadora_nao_ve_numeros_nem_faixas_tecnicas(ambiente):
     aberto = cliente.get(f"/revisao/imagem/{candidato}/abrir", follow_redirects=False)
     assert aberto.status_code == 303
     assert aberto.headers["location"] == "https://a.example/olhar"
+
+
+def test_item_em_duvida_abaixo_do_corte_entra_na_fila_unica(ambiente):
+    candidato = _avaliar(
+        ambiente.ana, "https://a.example/corte", "duvida", nota=1
+    )
+    cliente = TestClient(app)
+    token = re.search(r'name="csrf-token" content="([^"]+)"', cliente.get("/login").text).group(1)
+    cliente.post(
+        "/login",
+        data={"csrf_token": token, "username": "ana_v5", "senha": SENHA, "next": "/"},
+        follow_redirects=False,
+    )
+
+    pagina = cliente.get("/revisao")
+    assert pagina.status_code == 200
+    # A nota de texto ficou abaixo do corte (30), mas a imagem deixou dúvida.
+    assert f"candidato-{candidato}" in pagina.text
+    assert "imagem em dúvida" in pagina.text
+
+
+def test_desfazer_pela_fila_unica_restaura_a_rejeicao(ambiente):
+    candidato = _avaliar(
+        ambiente.ana, "https://a.example/desfazer", "duvida", "4444444444444444"
+    )
+    resultado = revisao_imagem.decidir(
+        ambiente.ana, [candidato], "outra_pessoa", ambiente.ana
+    )
+    cliente = TestClient(app)
+    token = re.search(r'name="csrf-token" content="([^"]+)"', cliente.get("/login").text).group(1)
+    cliente.post(
+        "/login",
+        data={"csrf_token": token, "username": "ana_v5", "senha": SENHA, "next": "/"},
+        follow_redirects=False,
+    )
+    pagina = cliente.get("/revisao")
+    csrf = re.search(r'name="csrf_token" value="([^"]+)"', pagina.text).group(1)
+
+    resposta = cliente.post(
+        "/revisao/desfazer",
+        data={
+            "csrf_token": csrf,
+            "target_user_id": str(ambiente.ana),
+            "anteriores": json.dumps(resultado["anteriores"]),
+            "rejeicoes": json.dumps(resultado["rejeicoes"]),
+            "faixas_anteriores": json.dumps(resultado["faixas_anteriores"]),
+            "imagem": "1",
+        },
+        follow_redirects=False,
+    )
+    assert resposta.status_code == 303
+    assert db.obter_candidato(candidato, ambiente.ana)["status"] == "pending"
+    assert db.listar_rejeicoes_hash(ambiente.ana) == []
 
 
 def test_reclassificar_grupo_e_listar_ignorados(ambiente):

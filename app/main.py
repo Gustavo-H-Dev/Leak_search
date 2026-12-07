@@ -2921,6 +2921,10 @@ def revisao(
     sinais_fortes = None
     if ordem == "prioridade" and nota_minima is not None and not (nota or "").strip():
         sinais_fortes = revisao_core.sinais_fortes_condicao()
+    # A revisão com imagem deixou de ser uma tela à parte: o que a imagem deixou
+    # em dúvida entra nesta mesma fila, mesmo com a nota de texto abaixo do
+    # corte.
+    incluir_imagem_em_duvida = status == "pending" and nota_minima is not None
     dias_filtro = max(0, _inteiro(dias, 0))
     desde_iso = (
         (datetime.now(timezone.utc) - timedelta(days=dias_filtro)).isoformat()
@@ -2939,6 +2943,7 @@ def revisao(
         ordem=ordem,
         tipo_fonte=aba_atual,
         sinais_fortes=sinais_fortes,
+        incluir_imagem_em_duvida=incluir_imagem_em_duvida,
     )
     faixa_atual = _inteiro(faixa, -1) if (faixa or "").strip() else None
     if faixa_atual not in revisao_core.FAIXAS_PRIORIDADE:
@@ -2973,6 +2978,12 @@ def revisao(
         revisao_core.resumo_conversao(db.candidatos_para_conversao(alvo["id"]))
         if request.state.user["role"] != "cliente"
         else []
+    )
+    # "O que já identificamos" e o reconhecimento facial são da própria
+    # criadora; o operador e o admin não decidem por ela.
+    eh_minha_revisao = int(alvo["id"]) == int(request.state.user["id"])
+    fila_imagem = (
+        revisao_imagem_core.fila_criadora(alvo["id"]) if eh_minha_revisao else {}
     )
     return templates.TemplateResponse(
         request,
@@ -3035,6 +3046,11 @@ def revisao(
             ),
             "pagina_url": pagina_url,
             "pagina_ids": pagina_ids,
+            "eh_minha_revisao": eh_minha_revisao,
+            "identificados": fila_imagem.get("identificados", []),
+            "rosto": (
+                rosto_core.resumo(alvo["id"]) if eh_minha_revisao else {}
+            ),
         },
     )
 
@@ -3204,6 +3220,9 @@ def desfazer_revisao(
     anteriores: str = Form("{}"),
     leaks_criados: str = Form("[]"),
     paginas_criadas: str = Form("[]"),
+    rejeicoes: str = Form("[]"),
+    faixas_anteriores: str = Form("{}"),
+    imagem: str = Form(""),
     target_user_id: int = Form(0),
 ):
     alvo = _usuario_alvo_busca(request, target_user_id)
@@ -3211,13 +3230,34 @@ def desfazer_revisao(
         mapa = json.loads(anteriores or "{}")
         leaks = json.loads(leaks_criados or "[]")
         paginas = json.loads(paginas_criadas or "[]")
+        rejeicoes_ids = json.loads(rejeicoes or "[]")
+        faixas = json.loads(faixas_anteriores or "{}")
     except (TypeError, ValueError):
         raise HTTPException(status_code=400, detail="Desfazer inválido.")
-    if not isinstance(mapa, dict) or not isinstance(leaks, list) or not isinstance(paginas, list):
+    if (
+        not isinstance(mapa, dict)
+        or not isinstance(leaks, list)
+        or not isinstance(paginas, list)
+        or not isinstance(rejeicoes_ids, list)
+        or not isinstance(faixas, dict)
+    ):
         raise HTTPException(status_code=400, detail="Desfazer inválido.")
-    revertidos = revisao_core.desfazer(
-        alvo["id"], mapa, leaks or (), paginas or ()
-    )
+    if imagem:
+        # Decisão tomada no card com imagem: além do status, desfaz as rejeições
+        # por hash e o arquivamento em cascata dos parecidos.
+        resultado = revisao_imagem_core.desfazer(
+            alvo["id"],
+            mapa,
+            rejeicoes=rejeicoes_ids,
+            faixas_anteriores=faixas,
+            leaks_criados=leaks,
+            paginas_criadas=paginas,
+        )
+        revertidos = resultado["revertidos"]
+    else:
+        revertidos = revisao_core.desfazer(
+            alvo["id"], mapa, leaks or (), paginas or ()
+        )
     return _resposta_revisao(
         request,
         {"mensagem": f"{revertidos} item(ns) restaurado(s).", "revertidos": revertidos},
@@ -3257,29 +3297,20 @@ def miniatura_do_candidato(request: Request, candidato_id: int):
     )
 
 
-@app.get("/revisao/imagem", response_class=HTMLResponse)
+@app.get("/revisao/imagem")
 def revisao_com_imagem(
-    request: Request, inicio: int = 0, mensagem: str = "", erro: str = ""
+    request: Request, mensagem: str = "", erro: str = ""
 ):
-    """Fila da criadora: dúvida e sem imagem em lotes de 10."""
-    usuario = request.state.user
-    if usuario["role"] == "operador":
-        return RedirectResponse("/operador/imagens", status_code=303)
-    dados = revisao_imagem_core.fila_criadora(
-        usuario["id"], inicio=max(0, int(inicio))
-    )
-    return templates.TemplateResponse(
-        request,
-        "revisao_imagem.html",
-        {
-            "titulo": "Revisar com imagem",
-            **dados,
-            "validacao": validacao_imagem_core.resumo(usuario["id"]),
-            "rosto": rosto_core.resumo(usuario["id"]),
-            "mensagem": mensagem,
-            "erro": erro,
-        },
-    )
+    """A revisão com imagem virou parte da fila de revisão.
+
+    A criadora trabalha numa tela só; links e favoritos antigos continuam
+    funcionando, sem uma segunda tela para ela cuidar.
+    """
+    destino = "/revisao"
+    aviso = mensagem or erro
+    if aviso:
+        destino = f"{destino}?mensagem={quote(aviso)}"
+    return RedirectResponse(destino, status_code=303)
 
 
 def _resposta_revisao_imagem(request: Request, dados: dict, destino: str):
@@ -3293,31 +3324,37 @@ def acao_de_revisao_imagem(
     request: Request,
     ids: list[int] = Form([]),
     decisao: str = Form(...),
-    inicio: int = Form(0),
+    observacao: str = Form(""),
 ):
-    """A criadora confirma "É meu", "É outra pessoa" ou "Não sei" (até 10)."""
+    """A criadora confirma "É meu", "É outra pessoa" ou "Não sei" (até 10).
+
+    É o mesmo caminho da fila única: grava o status, os hashes e o arquivamento
+    em cascata dos parecidos, e volta para `/revisao`.
+    """
     usuario = request.state.user
     if usuario["role"] == "operador":
         raise HTTPException(status_code=403, detail="Use o console do operador.")
     try:
         resultado = revisao_imagem_core.decidir(
-            usuario["id"], ids, decisao, usuario["id"]
+            usuario["id"], ids, decisao, usuario["id"], observacao=observacao
         )
     except ValueError as falha:
         if "application/json" in request.headers.get("accept", ""):
             return JSONResponse({"ok": False, "erro": str(falha)}, status_code=400)
         return RedirectResponse(
-            f"/revisao/imagem?erro={quote(str(falha))}", status_code=303
+            f"/revisao?mensagem={quote(str(falha))}", status_code=303
         )
     except LookupError:
         raise HTTPException(status_code=404, detail="Item não encontrado.")
     mensagem = "Revisão salva."
+    if resultado.get("observacao_salva"):
+        mensagem = "Revisão salva. Sua mensagem foi enviada para a equipe."
     if resultado.get("arquivados"):
         mensagem += f" {resultado['arquivados']} parecido(s) arquivado(s)."
     return _resposta_revisao_imagem(
         request,
         {"mensagem": mensagem, **resultado},
-        f"/revisao/imagem?inicio={max(0, int(inicio))}&mensagem={quote(mensagem)}",
+        f"/revisao?mensagem={quote(mensagem)}",
     )
 
 
@@ -3345,7 +3382,7 @@ def desfazer_revisao_imagem(
     return _resposta_revisao_imagem(
         request,
         {"mensagem": "Revisão desfeita.", **resultado},
-        f"/revisao/imagem?mensagem={quote('Revisão desfeita.')}",
+        f"/revisao?mensagem={quote('Revisão desfeita.')}",
     )
 
 
@@ -3359,7 +3396,7 @@ def contestar_avaliacao(request: Request, candidato_id: int):
     except LookupError:
         raise HTTPException(status_code=404, detail="Item não encontrado.")
     return RedirectResponse(
-        f"/revisao/imagem?mensagem={quote('Obrigado. O item voltou para a revisão.')}",
+        f"/revisao?mensagem={quote('Obrigado. O item voltou para a revisão.')}",
         status_code=303,
     )
 

@@ -1751,3 +1751,27 @@ A ordem sugerida ganhou o resto do caminho:
 
 Nada aqui muda o que a criadora vê além do necessário: os cards continuam
 iguais, só mais bem ordenados.
+
+### D133 — A criadora passa a trabalhar numa tela só
+
+A revisão com imagem era uma segunda fila, com o mesmo item pendente aparecendo
+duas vezes e vocabulários diferentes (“Vazado” × “É meu”). A tela separada foi
+unificada em `/revisao`:
+
+- **Tudo na mesma ordem.** Resultado com `duvida` ou `sem_imagem` entra na fila
+  principal, misturado na ordem sugerida, mesmo com a nota de texto abaixo do
+  corte (`_IMAGEM_EM_DUVIDA`, um `EXISTS` em `avaliacao_candidato`). O selo diz
+  “imagem em dúvida” ou “sem imagem para comparar” e a explicação da imagem
+  aparece para a criadora.
+- **Uma decisão por card.** No card da própria criadora, os botões são “É meu”,
+  “É outra pessoa com o mesmo nome” e “Não sei”, que gravam o status, a rejeição
+  por hash e o arquivamento em cascata dos parecidos — o mesmo caminho de antes.
+  “É uma página minha” continua disponível. O operador e o admin seguem com o
+  vocabulário de operação.
+- **Desfazer único.** O painel de desfazer da fila passou a aceitar as rejeições
+  e as faixas arquivadas; `/revisao/desfazer` chama o desfazer da imagem quando
+  a decisão veio do card com imagem, inclusive removendo o vazamento criado.
+- **Sem tela extra.** “O que já identificamos para você” (com “Contestar”) e o
+  “Reconhecimento facial” ficaram recolhidos no fim da fila, visíveis só para a
+  própria criadora. `/revisao/imagem` redireciona para `/revisao` (links e
+  favoritos antigos continuam valendo) e o template `revisao_imagem.html` saiu.

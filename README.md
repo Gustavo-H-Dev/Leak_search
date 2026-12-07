@@ -774,16 +774,18 @@ consentimento de biometria ativo. Os embeddings da criadora ficam cifrados em
 `referencia_rosto` (`ROSTO_CHAVE`); os embeddings dos candidatos são calculados
 na memória, comparados e descartados — o banco guarda apenas a nota, o número de
 rostos e a data. Revogar apaga tudo e deixa comprovante; o botão “Apagar meus
-dados faciais” está na revisão com imagem. O modelo e `onnxruntime`/`numpy` não
+dados faciais” está na revisão, em “Reconhecimento facial”. O modelo e `onnxruntime`/`numpy` não
 vêm no repositório: sem `ROSTO_MODELO_ONNX`, o motor se declara indisponível.
 Confira a licença comercial dos pesos antes de ligar em produção. Isto não é
 aconselhamento jurídico: dado biométrico deve ser validado com advogado (LGPD).
 
-Revisão com imagem (V5): em `/revisao/imagem` a criadora vê `duvida` e
-`sem_imagem` em lotes de 10, com a prévia legível da imagem, “Toque para ver o
-endereço” (registrado), “É meu”, “É outra pessoa com o mesmo nome”, “Não sei” e
-desfazer por 5 segundos. `validado` aparece em “O que já identificamos para você”, com
-“Contestar”; `improvavel` não aparece. Em `/operador/imagens` o operador vê os
-números, reclassifica faixas, confere a amostra de auditoria e acompanha a
-calibração. Nada aqui mostra a imagem em tamanho original: só a prévia de até
-800 px guardada no V2 e o link para o site original, sempre com toque registrado.
+Revisão com imagem (V5): a criadora trabalha numa tela só, `/revisao`. O que a
+imagem deixou em `duvida` ou `sem_imagem` entra na mesma fila, misturado na
+ordem sugerida e mesmo com a nota de texto abaixo do corte, com o selo da
+imagem, a prévia legível, “É meu”, “É outra pessoa com o mesmo nome”, “Não sei”
+e desfazer por 5 segundos. `validado` fica recolhido em “O que já identificamos
+para você”, com “Contestar”; `improvavel` não aparece. `/revisao/imagem` só
+redireciona para a fila. Em `/operador/imagens` o operador vê os números,
+reclassifica faixas, confere a amostra de auditoria e acompanha a calibração.
+Nada aqui mostra a imagem em tamanho original: só a prévia de até 800 px
+guardada no V2 e o link para o site original, sempre com toque registrado.

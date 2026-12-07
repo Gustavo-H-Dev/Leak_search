@@ -4198,6 +4198,16 @@ def contar_candidatos_abaixo_do_limiar(user_id, limiar):
     return int((linha["total"] if linha else 0) or 0)
 
 
+# Item que a imagem deixou em dúvida entra na fila mesmo com a nota de texto
+# abaixo do corte: é o que a revisão com imagem mostrava na tela separada.
+_IMAGEM_EM_DUVIDA = (
+    "EXISTS (SELECT 1 FROM avaliacao_candidato av_img"
+    " WHERE av_img.candidato_id = search_candidates.id"
+    " AND av_img.criadora_id = search_candidates.user_id"
+    " AND av_img.faixa IN ('duvida', 'sem_imagem'))"
+)
+
+
 def _filtros_revisao(
     user_id,
     *,
@@ -4210,6 +4220,7 @@ def _filtros_revisao(
     tipo_fonte="",
     incluir_descartados=False,
     sinais_fortes=None,
+    incluir_imagem_em_duvida=False,
 ):
     condicoes = ["user_id = ?"]
     parametros = [user_id]
@@ -4217,13 +4228,22 @@ def _filtros_revisao(
         condicoes.append("status = ?")
         parametros.append(status)
     if nota_minima is not None:
+        extras = []
+        extras_parametros = []
         if sinais_fortes:
             # A pista mais forte da fila não pode sumir só porque a nota ficou
             # abaixo do corte.
             condicao_forte, extras_fortes = sinais_fortes
-            condicoes.append(f"(COALESCE(nota, 0) >= ? OR {condicao_forte})")
+            extras.append(condicao_forte)
+            extras_parametros.extend(extras_fortes)
+        if incluir_imagem_em_duvida:
+            extras.append(_IMAGEM_EM_DUVIDA)
+        if extras:
+            condicoes.append(
+                f"(COALESCE(nota, 0) >= ? OR {' OR '.join(extras)})"
+            )
             parametros.append(int(nota_minima))
-            parametros.extend(extras_fortes)
+            parametros.extend(extras_parametros)
         else:
             condicoes.append("COALESCE(nota, 0) >= ?")
             parametros.append(int(nota_minima))
@@ -4269,6 +4289,7 @@ def listar_candidatos_revisao_filtrada(
     tipo_fonte="",
     incluir_descartados=False,
     sinais_fortes=None,
+    incluir_imagem_em_duvida=False,
 ):
     """Fila de revisao com os filtros da tela (sempre por criadora).
 
@@ -4286,6 +4307,7 @@ def listar_candidatos_revisao_filtrada(
         tipo_fonte=tipo_fonte,
         incluir_descartados=incluir_descartados,
         sinais_fortes=sinais_fortes,
+        incluir_imagem_em_duvida=incluir_imagem_em_duvida,
     )
     parametros_ordem = []
     if ordem == "recentes":
@@ -4346,6 +4368,7 @@ def contar_candidatos_revisao_filtrada(
     tipo_fonte="",
     incluir_descartados=False,
     sinais_fortes=None,
+    incluir_imagem_em_duvida=False,
 ):
     where, parametros = _filtros_revisao(
         user_id,
@@ -4358,6 +4381,7 @@ def contar_candidatos_revisao_filtrada(
         tipo_fonte=tipo_fonte,
         incluir_descartados=incluir_descartados,
         sinais_fortes=sinais_fortes,
+        incluir_imagem_em_duvida=incluir_imagem_em_duvida,
     )
     with conexao() as conn:
         linha = conn.execute(

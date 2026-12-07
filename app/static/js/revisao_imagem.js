@@ -1,13 +1,15 @@
-/* Revisão com imagem: salva sem recarregar e oferece "Desfazer" por 5 segundos. */
+/* Decisão do card com imagem (na fila única): salva sem recarregar e usa o
+   mesmo "Desfazer" da revisão. */
 (function () {
   "use strict";
 
-  var barra = document.getElementById("revisao-imagem-desfazer");
-  var texto = document.getElementById("revisao-imagem-desfazer-texto");
-  var anteriores = document.getElementById("revisao-imagem-anteriores");
-  var rejeicoes = document.getElementById("revisao-imagem-rejeicoes");
-  var faixas = document.getElementById("revisao-imagem-faixas");
-  var fechar = document.getElementById("revisao-imagem-desfazer-fechar");
+  var barra = document.getElementById("revisao-desfazer");
+  var texto = document.getElementById("revisao-desfazer-texto");
+  var anteriores = document.getElementById("revisao-anteriores");
+  var rejeicoes = document.getElementById("revisao-rejeicoes");
+  var faixas = document.getElementById("revisao-faixas");
+  var imagemUndo = document.getElementById("revisao-imagem-undo");
+  var fechar = document.getElementById("revisao-desfazer-fechar");
   var temporizador = null;
 
   function esconder() {
@@ -24,6 +26,7 @@
     anteriores.value = JSON.stringify(dados.anteriores || {});
     rejeicoes.value = JSON.stringify(dados.rejeicoes || []);
     faixas.value = JSON.stringify(dados.faixas_anteriores || {});
+    if (imagemUndo) imagemUndo.value = "1";
     if (texto) {
       texto.textContent = dados.mensagem || "Revisão salva. Dá para desfazer por 5 segundos.";
     }
@@ -56,7 +59,7 @@
         }
         if (artigo) artigo.remove();
         mostrar(dados);
-        if (!document.querySelector("[data-item-imagem]")) {
+        if (!document.querySelector("[data-card-revisao]")) {
           window.setTimeout(function () { window.location.reload(); }, 600);
         }
       } catch (falha) {

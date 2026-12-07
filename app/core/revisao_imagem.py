@@ -216,9 +216,13 @@ def desfazer(
     *,
     rejeicoes=(),
     faixas_anteriores=None,
+    leaks_criados=(),
+    paginas_criadas=(),
 ) -> dict:
     """Desfaz a decisão, as rejeições criadas e os arquivamentos em cascata."""
-    revertidos = revisao.desfazer(criadora_id, anteriores or {})
+    revertidos = revisao.desfazer(
+        criadora_id, anteriores or {}, leaks_criados or (), paginas_criadas or ()
+    )
     removidas = db.remover_rejeicoes_hash(rejeicoes, criadora_id)
     for chave in (anteriores or {}):
         try:

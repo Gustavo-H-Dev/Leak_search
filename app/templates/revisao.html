@@ -110,14 +110,6 @@
   {% endif %}
   {% endif %}
 
-  <a class="ds-card flex items-center justify-between gap-3 no-underline" href="/revisao/imagem">
-    <span>
-      <span class="ds-card__titulo block">Revisar com imagem</span>
-      <span class="ds-card__texto">Isto é você? A imagem ajuda a separar você de outra pessoa com o mesmo nome.</span>
-    </span>
-    <span class="ds-btn ds-btn--secundario ds-btn--pequeno">Abrir</span>
-  </a>
-
   {% if mensagem %}<p class="ds-alerta ds-alerta--sucesso" role="status">{{ mensagem }}</p>{% endif %}
 
   {% if pagina_url and pagina_ids %}
@@ -385,6 +377,9 @@
       <input type="hidden" name="anteriores" id="revisao-anteriores" value="{}">
       <input type="hidden" name="leaks_criados" id="revisao-leaks" value="[]">
       <input type="hidden" name="paginas_criadas" id="revisao-paginas" value="[]">
+      <input type="hidden" name="rejeicoes" id="revisao-rejeicoes" value="[]">
+      <input type="hidden" name="faixas_anteriores" id="revisao-faixas" value="{}">
+      <input type="hidden" name="imagem" id="revisao-imagem-undo" value="">
       <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Desfazer</button>
       <button type="button" class="ds-btn ds-btn--fantasma ds-btn--pequeno" id="revisao-desfazer-fechar">Fechar</button>
     </form>
@@ -445,7 +440,11 @@
 
   {% for grupo in grupos %}
   {% set candidato = grupo.principal %}
+  {% set imagem_em_duvida = eh_minha_revisao and not candidato.eh_perfil
+    and status_atual == "pending"
+    and candidato.imagem_faixa in ("duvida", "sem_imagem") %}
   <article class="ds-card min-w-0" data-card-revisao data-faixa="{{ candidato.prioridade_faixa }}"
+           {%- if imagem_em_duvida %} data-item-imagem{% endif %}
            aria-labelledby="candidato-{{ candidato.id }}">
     <header class="ds-card__cabecalho">
       <div class="min-w-0">
@@ -460,14 +459,20 @@
           {% if filtros.ordem == "prioridade" %}
           <span class="ds-badge ds-badge--neutro" data-faixa-selo>{{ candidato.prioridade_rotulo }}</span>
           {% endif %}
+          {% if candidato.imagem_faixa == "duvida" %}
+          <span class="ds-badge ds-badge--alerta">imagem em dúvida</span>
+          {% elif candidato.imagem_faixa == "sem_imagem" %}
+          <span class="ds-badge ds-badge--neutro">sem imagem para comparar</span>
+          {% endif %}
           {% if candidato.tipo_fonte == "forum" %}
           <span class="ds-badge ds-badge--alerta">pode demorar a sair</span>
           {% endif %}
         </p>
-        {% if current_user.role != "cliente" and candidato.imagem_explicacao %}
+        {% if candidato.imagem_explicacao and (current_user.role != "cliente"
+            or candidato.imagem_faixa in ("duvida", "sem_imagem")) %}
         <p class="ds-dica mt-1 mb-0">{{ candidato.imagem_explicacao }}</p>
         {% endif %}
-        {% if status_atual == "pending" %}
+        {% if status_atual == "pending" and not imagem_em_duvida %}
         <label class="ds-dica mt-1 flex items-center gap-1">
           <input type="checkbox" name="grupos" value="{{ grupo.ids|join(',') }}"
                  form="revisao-lote" data-lote-check>
@@ -529,7 +534,8 @@
         Você está saindo do {{ produto }}. O site é externo, não é verificado
         por nós e pode mostrar conteúdo adulto.
       </p>
-      <a class="ds-btn ds-btn--secundario ds-btn--pequeno" href="{{ candidato.url }}"
+      <a class="ds-btn ds-btn--secundario ds-btn--pequeno"
+         href="{% if candidato.imagem_faixa in ('duvida', 'sem_imagem') %}/revisao/imagem/{{ candidato.id }}/abrir{% else %}{{ candidato.url }}{% endif %}"
          target="_blank" rel="noopener noreferrer nofollow">
         Abrir {{ candidato.dominio or "site" }} em nova aba
       </a>
@@ -590,6 +596,24 @@
               class="ds-btn ds-btn--fantasma ds-btn--pequeno">Não tem relação</button>
     </form>
     {% else %}
+    {% if imagem_em_duvida %}
+    <form class="mt-4 flex flex-wrap gap-2" method="post"
+          action="/revisao/imagem/acao" data-revisao-imagem>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="ids" value="{{ candidato.id }}">
+      <div class="ds-campo basis-full">
+        <label class="ds-rotulo" for="observacao-{{ candidato.id }}">Quer explicar para a equipe? (opcional)</label>
+        <textarea class="ds-input" id="observacao-{{ candidato.id }}" name="observacao" rows="2" maxlength="500"
+                  placeholder="Aparece só para a equipe, junto com o “não sei”."></textarea>
+      </div>
+      <button type="submit" name="decisao" value="meu"
+              class="ds-btn ds-btn--primario ds-btn--pequeno">É meu</button>
+      <button type="submit" name="decisao" value="outra_pessoa"
+              class="ds-btn ds-btn--secundario ds-btn--pequeno">É outra pessoa com o mesmo nome</button>
+      <button type="submit" name="decisao" value="nao_sei"
+              class="ds-btn ds-btn--fantasma ds-btn--pequeno">Não sei</button>
+    </form>
+    {% else %}
     <form class="mt-4 flex flex-wrap gap-2" method="post" action="/revisao/acao" data-revisao>
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
@@ -606,6 +630,7 @@
               class="ds-btn ds-btn--{{ variante }} ds-btn--pequeno">{{ rotulo }}</button>
       {% endfor %}
     </form>
+    {% endif %}
     {% if candidato.tipo_fonte == "forum" %}
     <p class="ds-dica mt-2">
       Estes links costumam demorar a sair; acompanhamos para você.
@@ -692,6 +717,79 @@
     <span></span>
     {% endif %}
   </nav>
+  {% endif %}
+
+  {% if eh_minha_revisao and identificados and status_atual == "pending"
+      and faixa_atual is none %}
+  <details class="ds-card">
+    <summary class="cursor-pointer text-sm font-semibold text-primaria-clara">
+      O que já identificamos para você ({{ identificados|length }})
+    </summary>
+    <p class="ds-card__texto mt-2">
+      A imagem destes resultados é muito parecida com uma das suas fotos. Se
+      algum não for seu, conteste: ele volta para a revisão.
+    </p>
+    <div class="mt-3 grid gap-3">
+      {% for item in identificados %}
+      <article class="rounded-lg border border-borda p-3">
+        <p class="ds-lista__texto m-0">
+          {{ item.dominio or "site" }} · {{ (item.avaliado_em|string)[:10] }}
+        </p>
+        <h3 class="ds-card__titulo mt-1 break-words">{{ item.title|truncate(140) }}</h3>
+        <p class="ds-card__texto">{{ item.explicacao }}</p>
+        {% if item.decisao_humana == "confirmado" %}
+        <p class="ds-badge ds-badge--sucesso">Você já confirmou este item.</p>
+        {% elif item.decisao_humana == "contestado" %}
+        <p class="ds-badge ds-badge--info">Você contestou; está em revisão.</p>
+        {% else %}
+        <form method="post" action="/revisao/imagem/{{ item.candidato_id }}/contestar" class="mt-2">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">
+            Contestar
+          </button>
+        </form>
+        {% endif %}
+      </article>
+      {% endfor %}
+    </div>
+  </details>
+  {% endif %}
+
+  {% if eh_minha_revisao and rosto %}
+  <details class="ds-card" aria-labelledby="rosto-titulo">
+    <summary class="cursor-pointer text-sm font-semibold text-primaria-clara">
+      Reconhecimento facial
+    </summary>
+    <h2 class="ds-card__titulo mt-2" id="rosto-titulo">Reconhecimento facial</h2>
+    <p class="ds-card__texto">
+      {% if rosto.consentimento.ok %}
+        {% if rosto.pronta %}
+        Sua referência facial está pronta ({{ rosto.total }} vetor(es) guardado(s),
+        sempre criptografados).
+        {% else %}
+        Sua referência facial ainda está sendo montada. Faltam
+        {{ rosto.minimo - rosto.total }} imagem(ns) sua(s).
+        {% endif %}
+      {% else %}
+      O reconhecimento facial está desligado. Você pode ligar em Autorização,
+      num consentimento separado.
+      {% endif %}
+    </p>
+    <p class="text-xs text-texto-suave">
+      O rosto sozinho nunca decide nada: sempre precisa da imagem ou de uma
+      pessoa confirmando. Luz, maquiagem, filtros e ângulo podem causar erro.
+      Nenhuma foto é guardada.
+    </p>
+    {% if rosto.total %}
+    <form method="post" action="/conta/rosto/apagar" class="mt-3"
+          onsubmit="return confirm('Apagar agora todos os seus dados faciais?');">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">
+        Apagar meus dados faciais
+      </button>
+    </form>
+    {% endif %}
+  </details>
   {% endif %}
 </div>
 {% endblock %}

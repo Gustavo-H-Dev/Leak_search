@@ -7,6 +7,9 @@
   var anteriores = document.getElementById("revisao-anteriores");
   var leaks = document.getElementById("revisao-leaks");
   var paginas = document.getElementById("revisao-paginas");
+  var rejeicoes = document.getElementById("revisao-rejeicoes");
+  var faixas = document.getElementById("revisao-faixas");
+  var imagemUndo = document.getElementById("revisao-imagem-undo");
   var fechar = document.getElementById("revisao-desfazer-fechar");
   var ignorar = document.getElementById("revisao-ignorar");
   var ignorarTexto = document.getElementById("revisao-ignorar-texto");
@@ -28,6 +31,11 @@
     anteriores.value = JSON.stringify(dados.anteriores || {});
     leaks.value = JSON.stringify(dados.leaks_criados || []);
     if (paginas) paginas.value = JSON.stringify(dados.paginas_criadas || []);
+    // Decisão comum não leva rejeições por hash nem faixas arquivadas; limpa o
+    // que o card com imagem tiver deixado no painel.
+    if (rejeicoes) rejeicoes.value = JSON.stringify(dados.rejeicoes || []);
+    if (faixas) faixas.value = JSON.stringify(dados.faixas_anteriores || {});
+    if (imagemUndo) imagemUndo.value = "";
     if (texto) texto.textContent = "Revisão salva. Dá para desfazer por alguns segundos.";
     barra.hidden = false;
     barra.scrollIntoView({ block: "nearest", behavior: "smooth" });
