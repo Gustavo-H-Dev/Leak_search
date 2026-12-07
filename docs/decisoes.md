@@ -1246,7 +1246,9 @@ guarda **só números** (`hashes` em JSON, com pHash, dHash e wHash), a origem, 
 tipo (`foto` ou `quadro_video`), o identificador da mídia de origem, a data, o
 estado ativo e o `consentimento_id` que autorizou a linha. Não existe coluna de
 pixels, nome de arquivo ou conteúdo: a foto é processada em memória e o vídeo
-usa um temporário apagado no `finally`, inclusive quando dá erro.
+usa um temporário apagado no `finally`, inclusive quando dá erro. (D136 abriu
+uma exceção: a foto do perfil público guarda uma prévia de 96 px em
+`miniatura`; upload continua sem pixel.)
 
 Cada imagem vira cinco variações — original normalizada, espelhada, recorte
 central de 94% e duas escalas (padrão 384 e 256 px, `REFERENCIA_ESCALAS`) — e
@@ -1808,9 +1810,31 @@ equipe, no console do operador. A fila de `/revisao` ganhou o botão
 - **Sem foto guardada.** Cada imagem aparece pela impressão digital de 64 pontos
   (o pHash da variação original) desenhada como um quadro 8x8. Nenhum pixel é
   gravado, então não existe foto para mostrar: mudar isso seria mudar a
-  promessa do card V1, e não foi feito aqui.
+  promessa do card V1, e não foi feito aqui. (Revisto em D136: a foto do perfil
+  público passou a mostrar uma prévia pequena.)
 - **Um vídeo é um item.** Os quadros de um mesmo vídeo aparecem juntos (“Vídeo ·
   data · N quadros”) em vez de ocupar a tela com dezenas de quadros.
 - **Só para a criadora.** Operador e admin continuam com a base no console do
   operador; a fila deles não muda. Nada de ids internos: origem, data e
   contagens, em linguagem de tela.
+
+### D136 — A foto pública do perfil guarda uma prévia; o upload continua sem pixel
+
+A criadora pediu para ver as fotos de comparação, não só a impressão digital
+(D135). Guardar a foto que ela envia mudaria a promessa do V1 (“nenhum pixel”),
+então a exceção ficou do lado do que já é público:
+
+- **Só `perfil_publico`.** A foto lida do @ do Instagram já está na internet.
+  Dela fica uma prévia de 96 px em JPEG (qualidade 70, `data:` URI em base64) na
+  coluna nova `referencia_imagem.miniatura`. A imagem chega sem EXIF
+  (`_abrir_imagem` reconstrói só os pixels), então a prévia também não leva
+  metadado.
+- **Upload nunca guarda pixel.** Foto de `upload_criadora` e `upload_operador`
+  continua só com hashes, e a coluna fica vazia. Quadro de vídeo também não
+  ganha prévia: vídeo só entra por upload.
+- **A listagem não engorda.** `listar_referencias_imagem` continua sem a coluna;
+  `listar_miniaturas_referencia` traz só id e prévia. O painel de `/revisao`
+  usa `<img>` quando há prévia e a impressão digital de 64 pontos quando não há
+  — a foto enviada aparece pelo desenho, como antes.
+- **Apagar continua apagando.** `apagar_referencia` e `apagar_tudo` removem a
+  linha inteira, prévia incluída; nada de prévia órfã.

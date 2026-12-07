@@ -1668,7 +1668,8 @@ def _migrar_consentimento():
 
 
 def _migrar_referencias():
-    """Base de referência da criadora (card V1): só hashes, nunca pixels."""
+    """Base de referência da criadora (card V1): hashes e, só para foto
+    pública, uma prévia pequena; upload nunca guarda pixel."""
     pg = usando_postgresql()
     id_tipo = "BIGINT" if pg else "INTEGER"
     pk = "BIGSERIAL PRIMARY KEY" if pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
@@ -1697,6 +1698,10 @@ def _migrar_referencias():
         conn.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS referencia_imagem_dedup"
             " ON referencia_imagem (criadora_id, tipo, midia_origem, impressao)"
+        )
+        # Prévia em data URI, só para a foto pública do perfil (ver D136).
+        _adicionar_colunas(
+            conn, "referencia_imagem", {"miniatura": "TEXT NOT NULL DEFAULT ''"}
         )
         conn.execute(
             f"""
@@ -9738,16 +9743,17 @@ def criar_referencia_imagem(
     midia_origem,
     hashes,
     impressao,
+    miniatura="",
     consentimento_id=None,
 ):
-    """Grava só hashes. Devolve None quando a deduplicação barra a linha."""
+    """Grava hashes e, na foto pública, a prévia; None se a dedup barrar."""
     with conexao() as conn:
         cur = conn.execute(
             """
             INSERT INTO referencia_imagem
                 (criadora_id, origem, tipo, midia_origem, hashes, impressao,
-                 criado_em, ativo, consentimento_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
+                 miniatura, criado_em, ativo, consentimento_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
             ON CONFLICT (criadora_id, tipo, midia_origem, impressao)
             DO NOTHING
             RETURNING id
@@ -9759,6 +9765,7 @@ def criar_referencia_imagem(
                 (midia_origem or "")[:200],
                 _valor_json(hashes or {}),
                 (impressao or "")[:40],
+                miniatura or "",
                 _agora_utc(),
                 consentimento_id or None,
             ),
@@ -9782,6 +9789,22 @@ def listar_referencias_imagem(criadora_id, incluir_inativas=False, limite=200):
                 sql, (int(criadora_id), max(1, int(limite)))
             ).fetchall()
         ]
+
+
+def listar_miniaturas_referencia(criadora_id, limite=60):
+    """Prévias das fotos públicas guardadas, por id de referência.
+
+    Só elas têm prévia; por isso a consulta separada: a listagem geral não
+    carrega imagem e continua leve.
+    """
+    with conexao() as conn:
+        linhas = conn.execute(
+            "SELECT id, miniatura FROM referencia_imagem"
+            " WHERE criadora_id = ? AND ativo = 1 AND miniatura <> ''"
+            " ORDER BY id DESC LIMIT ?",
+            (int(criadora_id), max(1, int(limite))),
+        ).fetchall()
+    return {int(linha["id"]): str(linha["miniatura"] or "") for linha in linhas}
 
 
 def contar_referencias_imagem(criadora_id):

@@ -64,9 +64,12 @@ somente pela rota legada de administrador.
 
 O texto da busca reúne candidatos; a imagem é o que confirma que o resultado é
 dela. A base de comparação fica na tabela `referencia_imagem` e guarda **só
-hashes** (pHash, dHash e wHash) — nunca a foto, o quadro ou o vídeo. Cada
-imagem entra em cinco variações (original, espelhada, recorte central e duas
-escalas) para resistir a espelhamento, recorte e redimensionamento.
+hashes** (pHash, dHash e wHash) — nunca a foto, o quadro ou o vídeo que ela
+envia. A exceção é a foto lida do perfil público: como ela já é pública, fica
+também uma prévia de 96 px para a criadora reconhecer a base em `/revisao`
+(D136). Cada imagem entra em cinco variações (original, espelhada, recorte
+central e duas escalas) para resistir a espelhamento, recorte e
+redimensionamento.
 
 - A criadora adiciona em **Minha conta > Imagens**; o operador faz o mesmo no
   console, em **Base de referência**, e ainda pode ler até

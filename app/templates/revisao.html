@@ -28,9 +28,9 @@
     </summary>
     <p class="ds-card__texto mt-2">
       Estas são as imagens base que o app usa para reconhecer o que é seu.
-      A sua foto não fica guardada: o que ficou foi a impressão digital dela,
-      os 64 pontos que aparecem em cada quadro abaixo — é isso que a comparação
-      usa.
+      Das fotos do seu perfil público fica uma prévia pequena, porque elas já
+      são públicas. Fotos e vídeos que você envia não ficam guardados: deles
+      sobra só a impressão digital, os 64 pontos de cada quadro.
     </p>
     <p class="ds-dica m-0">
       {{ base_comparacao.total.fotos }} foto(s) e
@@ -66,12 +66,18 @@
       {% for item in grupo.itens %}
       <li class="rounded-lg border border-borda p-2">
         <figure class="m-0 flex flex-col items-start gap-1">
+          {% if item.miniatura %}
+          <img src="{{ item.miniatura }}" alt="{{ item.legenda }}"
+               class="rounded border border-borda object-cover"
+               style="width:3.5rem;height:3.5rem" loading="lazy">
+          {% else %}
           <svg viewBox="0 0 8 8" class="rounded border border-borda"
                style="width:3.5rem;height:3.5rem;background:var(--surface-inset);color:var(--primary)"
                shape-rendering="crispEdges" role="img"
                aria-label="Impressão digital de uma imagem base">
             <path fill="currentColor" d="{{ item.caminho }}"/>
           </svg>
+          {% endif %}
           <figcaption class="ds-dica m-0">{{ item.legenda }}</figcaption>
         </figure>
       </li>

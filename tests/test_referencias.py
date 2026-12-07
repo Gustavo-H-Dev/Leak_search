@@ -2,11 +2,13 @@
 
 Sem rede e sem mídia real: as imagens são desenhadas no teste e o vídeo é
 gerado pelo FFmpeg do imageio-ffmpeg. O que se verifica é o contrato do card:
-nada de pixels guardados, original descartado mesmo com erro, hashes que
-resistem a espelhar/recortar/redimensionar, limites, EXIF, dedup, consentimento
-e filtro por criadora_id.
+nada de pixels guardados no upload (a foto pública guarda só uma prévia
+pequena), original descartado mesmo com erro, hashes que resistem a
+espelhar/recortar/redimensionar, limites, EXIF, dedup, consentimento e filtro
+por criadora_id.
 """
 
+import base64
 import io
 import os
 import re
@@ -182,14 +184,20 @@ def test_original_nao_e_guardado_e_o_temporario_some(ambiente):
     _consentir(ambiente)
     assert _adicionar(ambiente)["ok"] is True
 
-    # Nenhum pixel no banco: a tabela só tem hashes/contadores.
+    # Upload não deixa pixel: a tabela guarda hashes e, no máximo, a prévia da
+    # foto pública (vazia aqui).
     with db.conexao() as conn:
         colunas = [
             linha[1]
             for linha in conn.execute("PRAGMA table_info(referencia_imagem)").fetchall()
         ]
+        linha = conn.execute(
+            "SELECT miniatura FROM referencia_imagem WHERE criadora_id = ?",
+            (ambiente["criadora"],),
+        ).fetchone()
     assert "hashes" in colunas
     assert not {"pixels", "conteudo", "arquivo", "bytes"} & set(colunas)
+    assert linha["miniatura"] == ""
     assert ambiente["temporarios"].exists() is False or not any(
         ambiente["temporarios"].iterdir()
     )
@@ -426,6 +434,46 @@ def test_base_de_comparacao_lista_so_o_que_a_comparacao_usa(ambiente):
     outra = referencias.base_para_comparacao(ambiente["outra"])
     assert outra["grupos"] == []
     assert outra["total"]["total"] == 0
+
+
+def test_foto_publica_guarda_so_uma_previa_pequena(ambiente):
+    _consentir(ambiente)
+    resultado = _adicionar(ambiente, origem="perfil_publico", midia_origem="abc123")
+    assert resultado["ok"] is True
+
+    base = referencias.base_para_comparacao(ambiente["criadora"])
+    item = base["grupos"][0]["itens"][0]
+    assert item["miniatura"].startswith("data:image/jpeg;base64,")
+    dados = base64.b64decode(item["miniatura"].split(",", 1)[1])
+    assert len(dados) < 30_000
+    previa = Image.open(io.BytesIO(dados))
+    assert max(previa.size) <= referencias.LADO_MINIATURA
+    assert not previa.getexif()
+
+    # A listagem geral continua sem imagem; só a consulta de prévias a traz.
+    assert not db.listar_referencias_imagem(ambiente["criadora"])[0].get("miniatura")
+    assert db.listar_miniaturas_referencia(ambiente["criadora"])
+
+
+def test_upload_nao_ganha_previa_e_a_tela_mostra_a_foto_publica(ambiente):
+    _consentir(ambiente)
+    _adicionar(ambiente)
+    base = referencias.base_para_comparacao(ambiente["criadora"])
+    assert base["grupos"][0]["itens"][0]["miniatura"] == ""
+    assert db.listar_miniaturas_referencia(ambiente["criadora"]) == {}
+
+    _adicionar(
+        ambiente,
+        _imagem_bytes(deslocamento=25),
+        origem="perfil_publico",
+        midia_origem="post-1",
+    )
+    cliente = TestClient(app)
+    _entrar(cliente, "criadora_v1")
+    pagina = cliente.get("/revisao")
+    assert pagina.status_code == 200
+    assert "Do seu perfil público" in pagina.text
+    assert "data:image/jpeg;base64," in pagina.text
 
 
 def test_base_de_comparacao_sem_consentimento_e_vazia(ambiente):

@@ -10,7 +10,10 @@ Regras que valem aqui e não podem ser quebradas:
 
 1. A foto e o vídeo originais nunca são guardados. A imagem é processada na
    memória; o vídeo usa um arquivo temporário apagado no fim, inclusive quando
-   dá erro. Só hashes e contagens ficam no banco.
+   dá erro. Só hashes e contagens ficam no banco — com uma exceção: a foto lida
+   do perfil público deixa uma prévia de 96 px, porque ela já é pública e é
+   assim que a criadora reconhece a própria base na revisão. Upload nunca
+   guarda pixel.
 2. Nada roda sem o consentimento de imagem ativo (``consentimento`` é a única
    porta). Sem ele, a função levanta ``SemConsentimento`` e nada é gravado.
 3. Cada imagem gera pHash, dHash e wHash em cinco variações (original,
@@ -26,6 +29,7 @@ rodar, então dois processos não processam o mesmo vídeo.
 
 from __future__ import annotations
 
+import base64
 import io
 import json
 import logging
@@ -238,6 +242,22 @@ def _abrir_imagem(conteudo: bytes) -> Image.Image:
     return _sem_metadados(imagem)
 
 
+LADO_MINIATURA = 96
+
+
+def _miniatura(imagem: Image.Image) -> str:
+    """Prévia pequena em JPEG (data URI) de uma foto que já é pública.
+
+    A imagem chega aqui sem EXIF (``_abrir_imagem`` reconstrói só os pixels),
+    então a prévia também não carrega metadado nenhum.
+    """
+    copia = imagem.copy()
+    copia.thumbnail((LADO_MINIATURA, LADO_MINIATURA), Image.LANCZOS)
+    saida = io.BytesIO()
+    copia.convert("RGB").save(saida, format="JPEG", quality=70, optimize=True)
+    return "data:image/jpeg;base64," + base64.b64encode(saida.getvalue()).decode("ascii")
+
+
 def remover_exif(conteudo: bytes) -> bytes:
     """Devolve a imagem sem EXIF, já reescrita em PNG (só para teste/uso interno)."""
     imagem = _abrir_imagem(conteudo)
@@ -325,6 +345,10 @@ def adicionar_imagem(
 
     imagem = _abrir_imagem(conteudo)
     hashes = hashes_da_imagem(imagem)
+    # Só a foto do perfil público ganha prévia: ela já está na internet, então
+    # mostrá-la não expõe nada novo. O que ela manda por upload continua sem
+    # nenhum pixel guardado.
+    miniatura = _miniatura(imagem) if origem == "perfil_publico" else ""
     referencia_id = db.criar_referencia_imagem(
         criadora_id,
         origem=origem,
@@ -332,6 +356,7 @@ def adicionar_imagem(
         midia_origem=(midia_origem or "")[:200],
         hashes=hashes,
         impressao=hashes["phash"][0],
+        miniatura=miniatura,
         consentimento_id=registro_consentimento.get("id"),
     )
     if referencia_id is None:
@@ -342,7 +367,14 @@ def adicionar_imagem(
         actor=ator,
         alvo_tipo="referencia_imagem",
         alvo_id=referencia_id,
-        detalhe=f"Origem {origem}; {len(hashes['phash'])} variação(ões) de hash. Nenhum pixel guardado.",
+        detalhe=(
+            f"Origem {origem}; {len(hashes['phash'])} variação(ões) de hash. "
+            + (
+                "Prévia pequena da foto pública guardada."
+                if miniatura
+                else "Nenhum pixel guardado."
+            )
+        ),
         em_nome_de=em_nome_de or criadora_id,
     )
     return {"ok": True, "duplicada": False, "id": referencia_id, "hashes": len(hashes["phash"])}
@@ -742,7 +774,7 @@ GRUPOS_BASE = (
     (
         "perfil_publico",
         "Do seu perfil público",
-        "Fotos públicas lidas do @ do Instagram que você cadastrou.",
+        "Fotos públicas lidas do @ do Instagram que você cadastrou; delas fica uma prévia pequena.",
     ),
 )
 LIMITE_BASE_TELA = 60
@@ -752,7 +784,8 @@ def _impressao(hashes) -> str:
     """Desenho de 64 pontos a partir do pHash guardado (8x8, valor bem baixo).
 
     Não é a foto: é a marca que sobrou dela. Serve para a criadora ver que cada
-    imagem da base é uma linha diferente, sem que nenhum pixel seja guardado.
+    imagem da base é uma linha diferente mesmo quando a foto original não fica
+    guardada.
     """
     if isinstance(hashes, str):
         try:
@@ -776,15 +809,16 @@ def _impressao(hashes) -> str:
 def base_para_comparacao(criadora_id: int, limite: int = LIMITE_BASE_TELA) -> dict:
     """O que a criadora tem como imagem base, em linguagem de tela (card V1).
 
-    A foto não é guardada em lugar nenhum: cada imagem aparece pela impressão
-    digital (64 pontos) que a comparação usa. O painel responde o que antes
-    ficava implícito: quantas imagens são a base, de onde vieram, quando e se
-    ainda estão ativas.
+    Cada imagem aparece pela impressão digital (64 pontos) que a comparação usa
+    e, quando é uma foto do perfil público, também pela prévia pequena guardada
+    com ela. O painel responde o que antes ficava implícito: quantas imagens são
+    a base, de onde vieram, quando e se ainda estão ativas.
     """
     avaliacao = consentimento.avaliar(criadora_id, "imagem")
     contagem = db.contar_referencias_imagem(criadora_id)
     limite = max(1, min(200, int(limite)))
     linhas = db.listar_referencias_imagem(criadora_id, limite=limite)
+    miniaturas = db.listar_miniaturas_referencia(criadora_id, limite=limite)
     grupos = [
         {"chave": chave, "rotulo": rotulo, "ajuda": ajuda, "itens": []}
         for chave, rotulo, ajuda in GRUPOS_BASE
@@ -806,6 +840,7 @@ def base_para_comparacao(criadora_id: int, limite: int = LIMITE_BASE_TELA) -> di
                     "quando": quando,
                     "legenda": f"Vídeo · {quando}",
                     "caminho": _impressao(linha.get("hashes")),
+                    "miniatura": miniaturas.get(int(linha.get("id") or 0), ""),
                     "quadros": 0,
                 }
                 videos[chave] = item
@@ -817,6 +852,7 @@ def base_para_comparacao(criadora_id: int, limite: int = LIMITE_BASE_TELA) -> di
                 "quando": quando,
                 "legenda": f"Foto · {quando}",
                 "caminho": _impressao(linha.get("hashes")),
+                "miniatura": miniaturas.get(int(linha.get("id") or 0), ""),
                 "quadros": 1,
             }
         )
