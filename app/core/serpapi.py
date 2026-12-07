@@ -105,10 +105,11 @@ def obter_status_conta() -> dict:
 
 def normalizar_resultados(dados: dict, engine: str) -> list[dict[str, str]]:
     # Busca textual (engine=google) e busca por imagem (engine=google_lens).
-    # Na Lens os mesmos campos chegam em exact_matches e visual_matches.
+    # Na Lens só entra a correspondência exata: visual_matches são imagens
+    # apenas parecidas (foto de loja, manequim) e não provam que a foto é dela.
     chaves = {
         "google": ("organic_results",),
-        "google_lens": ("exact_matches", "visual_matches", "organic_results"),
+        "google_lens": ("exact_matches",),
     }
     resultados = []
     links_vistos = set()

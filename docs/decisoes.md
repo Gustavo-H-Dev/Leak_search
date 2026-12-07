@@ -1775,3 +1775,18 @@ unificada em `/revisao`:
   “Reconhecimento facial” ficaram recolhidos no fim da fila, visíveis só para a
   própria criadora. `/revisao/imagem` redireciona para `/revisao` (links e
   favoritos antigos continuam valendo) e o template `revisao_imagem.html` saiu.
+
+### D134 — Lens só com a mesma foto, e sem os +35
+
+As lojas que apareciam na fila (produto de meia-calça em manequim) vinham dos
+`visual_matches` do Google Lens: imagens apenas parecidas com a foto de
+referência, lidas junto com `exact_matches`. O Lens continua ligado, mas só
+`exact_matches` viram candidato.
+
+- **Sem bônus.** O resultado vindo da imagem deixou de ganhar 35 pontos em
+  `pontuacao.avaliar`; ele continua contando como sinal de identidade
+  (`sinal_identidade`), mas a nota é só a do texto.
+- **Mesma fila.** Como a imagem não empurra mais o item para cima do corte, a
+  foto igual entra na validação mesmo com nota de texto abaixo de 30 — e segue
+  na fila única de `/revisao`, sem tela ou lista separada. A faixa (`validado`,
+  `duvida`, `sem_imagem`, `improvavel`) decide onde ela aparece.

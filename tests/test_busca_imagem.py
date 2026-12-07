@@ -1,7 +1,7 @@
 from app.core import busca_imagem, reupload, serpapi
 
 
-def test_lens_normaliza_exact_e_visual_matches():
+def test_lens_normaliza_somente_exact_matches():
     dados = {
         "exact_matches": [
             {
@@ -12,17 +12,15 @@ def test_lens_normaliza_exact_e_visual_matches():
             }
         ],
         "visual_matches": [
-            {"link": "https://site-b.example/post", "title": "album", "source": "site-b"},
+            {"link": "https://loja-b.example/meia-calca", "title": "produto", "source": "loja-b"},
             {"title": "sem link"},
         ],
     }
 
     itens = serpapi.normalizar_resultados(dados, "google_lens")
 
-    assert [item["link"] for item in itens] == [
-        "https://site-a.example/a/1",
-        "https://site-b.example/post",
-    ]
+    # Imagem só parecida não entra: loja/manequim deixa de virar candidato.
+    assert [item["link"] for item in itens] == ["https://site-a.example/a/1"]
     assert itens[0]["miniatura"] == "https://img.example/1.jpg"
 
 

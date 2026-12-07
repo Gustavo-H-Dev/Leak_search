@@ -454,7 +454,13 @@ def executar(
         if avaliacao["classificacao"] == "oficial":
             resumo["oficiais"] += 1
             continue
-        if avaliacao["nota"] < resumo["nota_minima"]:
+        # A mesma foto achada pelo Lens entra mesmo com a nota do texto abaixo
+        # do corte: sem os +35, quem decide é a validação por imagem, e o item
+        # vai para a mesma fila (nada de fila separada).
+        if (
+            avaliacao["nota"] < resumo["nota_minima"]
+            and candidato.url not in urls_de_imagem
+        ):
             resumo["descartados"] += 1
             continue
         log_id, posicao = origem_consulta.get(candidato.url, (None, 0))

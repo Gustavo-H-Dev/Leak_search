@@ -69,6 +69,20 @@ class AvaliacaoTest(unittest.TestCase):
         self.assertEqual(resultado["classificacao"], "falso_positivo")
         self.assertEqual(resultado["nota"], 0)
 
+    def test_origem_imagem_nao_soma_nota(self):
+        # A mesma foto achada pelo Lens é sinal de identidade, mas não ganha
+        # pontos: só o texto pontua e a validação por imagem decide a faixa.
+        resultado = pontuacao.avaliar(
+            "https://loja.example/produto/1",
+            "Meia-calça em manequim",
+            "",
+            origem_imagem=True,
+        )
+        self.assertEqual(resultado["nota"], 0)
+        self.assertTrue(
+            any("imagem das suas fotos" in motivo for motivo in resultado["motivos"])
+        )
+
     def test_espelho_de_perfil(self):
         resultado = pontuacao.avaliar(
             "https://espelho.example/ana",

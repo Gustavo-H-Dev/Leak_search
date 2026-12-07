@@ -443,7 +443,8 @@ def avaliar(
             )
 
     if origem_imagem:
-        nota += 35
+        # A foto igual achada pelo Lens já conta como sinal de identidade, mas
+        # não soma nota: o texto vale por si e a imagem decide na validação.
         motivos.append("apareceu na busca pela imagem das suas fotos")
 
     if dominio_vazamento and tipo_fonte == "rede_social":

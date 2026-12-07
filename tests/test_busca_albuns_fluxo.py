@@ -178,6 +178,9 @@ def test_fluxo_usa_imagem_e_registra_modelo_l1(monkeypatch):
     }
     assert imagem_url in candidatos
     assert "imagem das suas fotos" in candidatos[imagem_url]["motivos_json"]
+    # A foto igual entra sem ganhar pontos: o texto fica em zero e a validação
+    # por imagem é quem decide, na mesma fila.
+    assert candidatos[imagem_url]["nota"] == 0
 
 
 def test_busca_segue_quando_o_instagram_nao_encontra_o_perfil(monkeypatch):

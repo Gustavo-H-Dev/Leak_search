@@ -48,9 +48,11 @@ na mão.
 
 Com `SERPAPI_API_KEY` configurada, cada execução faz também até
 `BUSCA_IMAGEM_LIMITE` consultas de **Google Lens** (padrão 2; 0 desliga) usando
-as miniaturas públicas das postagens do Instagram como referência. Achar a
-própria imagem numa página é sinal de identidade: o resultado entra como
-indefinido ou provável conforme o resto dos sinais, mesmo quando o título não
+as miniaturas públicas das postagens do Instagram como referência. Só entram as
+correspondências exatas — a mesma foto numa página; imagens apenas parecidas
+(produto de loja, manequim) ficam de fora. Achar a própria imagem vale como
+sinal de identidade, mas não soma nota: o resultado entra na fila única de
+`/revisao` e a validação por imagem decide a faixa, mesmo quando o título não
 repete o nome. Falha da Lens não derruba a busca por texto.
 
 As variáveis `BRAVE_SEARCH_API_KEY`, `TINEYE_API_KEY`, `DATAFORSEO_LOGIN`,
