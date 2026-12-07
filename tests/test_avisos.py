@@ -131,6 +131,15 @@ def test_preferencias_ligam_e_desligam(ambiente):
     assert 'name="resumo_diario" value="1"' in trecho
 
 
+def test_link_da_fila_usa_o_padrao_do_projeto(ambiente, monkeypatch):
+    monkeypatch.delenv("APP_BASE_URL", raising=False)
+    assert avisos.url_da_fila() == "http://localhost:8000/revisao"
+    assert avisos.url_do_acompanhamento() == "http://localhost:8000/acompanhar"
+    monkeypatch.setenv("APP_BASE_URL", "https://exemplo.test/")
+    assert avisos.url_da_fila() == "https://exemplo.test/revisao"
+    assert avisos.url_do_acompanhamento() == "https://exemplo.test/acompanhar"
+
+
 def test_email_de_novos_leva_so_dominio_titulo_e_link_seguro(ambiente):
     usuario = _usuario(ambiente["criadora"])
     top = db.candidatos_novos_da_execucao(ambiente["execucao"], 30)
@@ -221,6 +230,114 @@ def test_resumo_diario_nao_repete_no_mesmo_dia(ambiente):
         assert avisos.processar_resumos(base=base) == []
     tipos = [item["tipo"] for item in db.listar_avisos_usuario(ambiente["criadora"])]
     assert tipos.count("resumo_diario") == 1
+
+
+def _criar_acao_enviada(ambiente):
+    pedido_id = db.criar_pedido_remocao(
+        ambiente["criadora"],
+        "site-exemplo.example",
+        "pt",
+        "texto",
+        "",
+        "",
+        "tinyfish",
+        [{"url": URL_A, "titulo": "Ana album 1"}],
+    )
+    acao_id = db.criar_acao_remocao(
+        ambiente["criadora"],
+        pedido_id,
+        "site-exemplo.example",
+        "site",
+        "site",
+        url=URL_A,
+        destino="abuso@site-exemplo.example",
+        prazo_dias=4,
+        proximo_passo_em="2026-12-01",
+    )
+    db.atualizar_status_acao(ambiente["criadora"], acao_id, "enviado")
+    return acao_id
+
+
+def test_remocao_gera_um_aviso_so(ambiente):
+    with patch.object(avisos, "enviar_pendentes", return_value={}) as envio:
+        acao_id = _criar_acao_enviada(ambiente)
+        removida = db.atualizar_status_acao(
+            ambiente["criadora"], acao_id, "removido"
+        )
+    assert removida["status"] == "removido"
+    assert envio.call_count == 1
+    avisos_usuario = db.listar_avisos_usuario(ambiente["criadora"])
+    assert [item["tipo"] for item in avisos_usuario] == ["removido"]
+    assert "saiu do ar" in avisos_usuario[0]["assunto"]
+
+    # A chave por ação impede o mesmo aviso duas vezes.
+    assert avisos.notificar_remocao(ambiente["criadora"], acao_id) == 0
+    assert len(db.listar_avisos_usuario(ambiente["criadora"])) == 1
+
+
+def test_email_de_remocao_so_leva_site_contagem_e_link(ambiente):
+    usuario = _usuario(ambiente["criadora"])
+    assunto, texto, corpo_html = avisos.montar_email_remocao(
+        usuario,
+        [
+            {"dominio": "site-exemplo.example"},
+            {"dominio": "site-exemplo.example"},
+        ],
+    )
+    assert assunto == "2 conteúdos saíram do ar"
+    assert "site-exemplo.example (2)" in texto
+    link = avisos.url_do_acompanhamento()
+    assert link.endswith("/acompanhar")
+    assert "?" not in link
+    assert link in texto and link in corpo_html
+    assert SEGREDO not in texto and SEGREDO not in corpo_html
+    assert "<img" not in corpo_html
+
+
+def test_preferencia_de_remocao_desligada_nao_avisa(ambiente):
+    db.salvar_preferencia_aviso(
+        ambiente["criadora"], True, False, False, False, True
+    )
+    with patch.object(avisos, "enviar_pendentes", return_value={}) as envio:
+        acao_id = _criar_acao_enviada(ambiente)
+        db.atualizar_status_acao(ambiente["criadora"], acao_id, "removido")
+    assert envio.call_count == 0
+    assert db.listar_avisos_usuario(ambiente["criadora"]) == []
+
+
+def test_preferencia_de_retorno_desligada_nao_avisa_reupload(ambiente):
+    db.salvar_preferencia_aviso(
+        ambiente["criadora"], True, False, False, True, False
+    )
+    assert (
+        avisos.notificar_reuploads(
+            ambiente["criadora"],
+            [{"id": 1, "novo_dominio": "outro.example", "novo_titulo": "x"}],
+        )
+        == 0
+    )
+
+
+def test_preferencias_de_resultado_entram_ligadas_e_salvam(ambiente):
+    preferencias = db.obter_preferencia_aviso(ambiente["criadora"])
+    assert preferencias["email_removido"] == 1
+    assert preferencias["email_retorno"] == 1
+
+    cliente = TestClient(app)
+    _entrar(cliente, "criadora_avisos")
+    pagina = cliente.get("/configuracoes/perfis")
+    assert "Quando um conteúdo sair do ar" in pagina.text
+    assert "Quando ele voltar a aparecer" in pagina.text
+    token = _csrf(pagina.text)
+    resposta = cliente.post(
+        "/configuracoes/avisos",
+        data={"csrf_token": token, "email_removido": "1"},
+        follow_redirects=False,
+    )
+    assert resposta.status_code == 303
+    preferencias = db.obter_preferencia_aviso(ambiente["criadora"])
+    assert preferencias["email_removido"] == 1
+    assert preferencias["email_retorno"] == 0
 
 
 def test_linha_do_tempo_mostra_as_quatro_etapas(ambiente):

@@ -48,7 +48,7 @@
 ] %}
 {% set itens_operador = [
   {"nome": "Console do operador", "href": "/operador", "icone": "escudo", "ativo": caminho == "/operador"},
-  {"nome": "Revisão com imagem", "href": "/operador/imagens", "icone": "revisao", "ativo": caminho.startswith("/operador/imagens")},
+  {"nome": "Revisão", "href": "/revisao", "icone": "revisao", "ativo": caminho.startswith("/revisao") and not em_remocoes},
   {"nome": "Links persistentes", "href": "/admin/links-persistentes", "icone": "historico", "ativo": caminho.startswith("/admin/links-persistentes")},
   {"nome": "Atribuições", "href": "/admin/atribuicoes", "icone": "usuarios", "ativo": caminho.startswith("/admin/atribuicoes")},
   {"nome": "Minha conta", "href": "/configuracoes/conta", "icone": "usuarios", "ativo": caminho.startswith("/configuracoes/conta")}

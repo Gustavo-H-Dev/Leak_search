@@ -175,10 +175,15 @@ cp .env.example .env
 - Configure `SMTP_USER` e `SMTP_PASSWORD` com uma senha de app do Gmail, além
   de `SMTP_FROM` se o remetente precisar ser diferente. Nunca coloque a senha
   SMTP no código ou no chat.
-- `APP_BASE_URL` determina o domínio usado nos links de confirmação e
-  recuperação. Para uso somente no computador local, mantenha
-  `http://localhost:8000`. Em rede local ou produção, configure o endereço que
-  os usuários realmente conseguem acessar.
+- `APP_BASE_URL` determina o domínio usado nos links de confirmação,
+  recuperação e dos avisos por e-mail (a fila de revisão e o acompanhamento).
+  Para uso somente no computador local, mantenha `http://localhost:8000`. Em
+  rede local ou produção, configure o endereço que os usuários realmente
+  conseguem acessar; sem a variável, o app registra um aviso no log ao iniciar e
+  os e-mails apontam para o endereço local.
+- `WHATSAPP_EQUIPE` é o contato da equipe nos botões de suporte da home, da
+  conta e do acompanhamento. Aceita o link completo (`https://wa.me/...`) ou só
+  o número com DDI; sem a variável, usa o número atual.
 - `APP_NOME` define o nome do produto no título das páginas, no cabeçalho, no
   rodapé da landing e nos avisos de saída para sites externos. Sem a variável,
   o app usa **Monitoramento**.
@@ -789,8 +794,7 @@ imagem deixou em `duvida` ou `sem_imagem` entra na mesma fila, misturado na
 ordem sugerida e mesmo com a nota de texto abaixo do corte, com o selo da
 imagem, a prévia legível, “É meu”, “É outra pessoa com o mesmo nome”, “Não sei”
 e desfazer por 5 segundos. `validado` fica recolhido em “O que já identificamos
-para você”, com “Contestar”; `improvavel` não aparece. `/revisao/imagem` só
-redireciona para a fila. Em `/operador/imagens` o operador vê os números,
-reclassifica faixas, confere a amostra de auditoria e acompanha a calibração.
+para você”, com “Contestar”; `improvavel` não aparece. `/revisao/imagem` e `/operador/imagens` só
+redirecionam para a fila: a revisão com imagem é a fila única de `/revisao`.
 Nada aqui mostra a imagem em tamanho original: só a prévia de até 800 px
 guardada no V2 e o link para o site original, sempre com toque registrado.

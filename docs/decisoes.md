@@ -1843,3 +1843,47 @@ então a exceção ficou do lado do que já é público:
   nas linhas que já existiam. Quando o hash já está na base,
   `atualizar_miniatura_referencia` preenche a prévia dessa linha se ela ainda
   estiver vazia; a contagem de imagens não muda.
+
+### D137 — Base limpa: link do e-mail, WhatsApp e uma revisão só
+
+Três consertos pequenos que atrapalhavam as fases seguintes.
+
+- **Link do e-mail com o endereço certo.** `avisos.url_da_fila()` usava
+  `http://localhost:3000` como padrão; passou a usar `http://localhost:8000`,
+  o mesmo do compose, do OAuth e do README. Quando `APP_BASE_URL` está vazio no
+  boot, `avisos.avisar_base_url_ausente()` registra um aviso no log — sem isso,
+  todo e-mail aponta para a máquina de quem programou. Os links de
+  `/acompanhar` seguem a mesma variável.
+- **WhatsApp em variável.** O número da equipe saiu do código: `WHATSAPP_EQUIPE`
+  aceita o link completo ou só o número com DDI e tem o número atual como
+  padrão, então nada muda sem configuração. Os 7 pontos (home, conta,
+  acompanhamento) usam o mesmo helper.
+- **Uma revisão só.** `GET /operador/imagens` responde 303 para
+  `/revisao?target_user_id=...` e o menu do operador passou a ter um único item
+  de revisão, apontando para `/revisao` (antes ele só chegava à fila pela tela
+  duplicada). O redirecionamento mantém a checagem de atribuição: quem não tem
+  a criadora recebe 403 na fila. As rotas POST antigas continuam existindo para não
+  quebrar chamadas, mas a tela de calibração e amostra de auditoria ficou sem
+  entrada pelo menu; se voltar a ser necessária, entra dentro de `/revisao`.
+
+### D138 — A criadora é avisada quando o conteúdo sai do ar
+
+O único momento que o produto promete — o link sair do ar — não era comunicado.
+A criadora só descobria entrando em `/acompanhar`.
+
+- **Novo tipo `removido`.** E-mail curto com a contagem de links, os sites
+  (sem título, trecho ou imagem) e o link de `/acompanhar`. Assunto “1 conteúdo
+  saiu do ar” ou “N conteúdos saíram do ar”.
+- **Gatilho e idempotência.** `db.atualizar_status_acao` e
+  `db.marcar_acao_enviada_pelo_operador` chamam `avisos.notificar_remocao`
+  quando o status vira `removido`. A chave `removido:{criadora}:{ação}` faz
+  repetir o status não duplicar o e-mail; falha de SMTP não derruba a mudança
+  de status.
+- **Preferências novas na conta.** `preferencia_aviso` ganhou
+  `email_removido` e `email_retorno`, com padrão ligado (é o resultado que a
+  pessoa pagou para ter) e migração idempotente nos dois bancos. As caixas
+  aparecem em `/conta?secao=perfis`, junto dos avisos que já existiam.
+- **“Voltou a aparecer” com preferência própria.** `notificar_reuploads`
+  passou a respeitar `email_retorno` em vez de `email_scan`; o formato e a
+  linguagem do e-mail de reupload ficam para a próxima rodada (item 2 da fase),
+  assim como o envio por lote (item 4).

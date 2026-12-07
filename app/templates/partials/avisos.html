@@ -25,6 +25,16 @@
     <fieldset class="grid gap-2 border-0 p-0">
       <legend class="ds-rotulo">Quando avisar</legend>
       <label class="flex items-start gap-3 text-sm">
+        <input class="mt-1" type="checkbox" name="email_removido" value="1"
+               {% if preferencias_aviso.email_removido %}checked{% endif %}>
+        <span>Quando um conteúdo sair do ar</span>
+      </label>
+      <label class="flex items-start gap-3 text-sm">
+        <input class="mt-1" type="checkbox" name="email_retorno" value="1"
+               {% if preferencias_aviso.email_retorno %}checked{% endif %}>
+        <span>Quando ele voltar a aparecer</span>
+      </label>
+      <label class="flex items-start gap-3 text-sm">
         <input class="mt-1" type="checkbox" name="email_scan" value="1"
                {% if preferencias_aviso.email_scan %}checked{% endif %}>
         <span>A cada varredura que encontrar algo novo</span>

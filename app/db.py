@@ -178,6 +178,7 @@ def iniciar_banco():
         _migrar_estrategia_busca()
         _criar_tabelas_fase_r()
         _migrar_fase_r()
+        _migrar_avisos_resultado()
         _semear_planos()
         purgar_auditoria()
         try:
@@ -405,6 +406,8 @@ def iniciar_banco():
                 email_scan INTEGER NOT NULL DEFAULT 1,
                 resumo_diario INTEGER NOT NULL DEFAULT 0,
                 resumo_semanal INTEGER NOT NULL DEFAULT 0,
+                email_removido INTEGER NOT NULL DEFAULT 1,
+                email_retorno INTEGER NOT NULL DEFAULT 1,
                 ultimo_resumo_diario TEXT,
                 ultimo_resumo_semanal TEXT,
                 atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -693,6 +696,7 @@ def iniciar_banco():
 
     _criar_tabelas_fase_r()
     _migrar_fase_r()
+    _migrar_avisos_resultado()
     _semear_planos()
     _semear_dominios_iniciais()
     purgar_auditoria()
@@ -943,6 +947,8 @@ def _iniciar_banco_postgresql():
             email_scan INTEGER NOT NULL DEFAULT 1,
             resumo_diario INTEGER NOT NULL DEFAULT 0,
             resumo_semanal INTEGER NOT NULL DEFAULT 0,
+            email_removido INTEGER NOT NULL DEFAULT 1,
+            email_retorno INTEGER NOT NULL DEFAULT 1,
             ultimo_resumo_diario TEXT,
             ultimo_resumo_semanal TEXT,
             atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -6165,6 +6171,19 @@ def _migrar_escada_declaracao():
                 conn.execute(f"ALTER TABLE acao_remocao ADD COLUMN {nome} {tipo}")
 
 
+def _migrar_avisos_resultado():
+    """Preferências de “saiu do ar” e “voltou” em bancos que já existiam."""
+    with conexao() as conn:
+        _adicionar_colunas(
+            conn,
+            "preferencia_aviso",
+            {
+                "email_removido": "INTEGER NOT NULL DEFAULT 1",
+                "email_retorno": "INTEGER NOT NULL DEFAULT 1",
+            },
+        )
+
+
 def _semear_planos():
     agora = _agora_utc()
     with conexao() as conn:
@@ -6720,6 +6739,7 @@ def obter_preferencia_aviso(user_id):
         linha = conn.execute(
             """
             SELECT user_id, email_scan, resumo_diario, resumo_semanal,
+                   email_removido, email_retorno,
                    ultimo_resumo_diario, ultimo_resumo_semanal, atualizado_em
             FROM preferencia_aviso WHERE user_id = ?
             """,
@@ -6731,23 +6751,35 @@ def obter_preferencia_aviso(user_id):
             "email_scan": 1,
             "resumo_diario": 0,
             "resumo_semanal": 0,
+            "email_removido": 1,
+            "email_retorno": 1,
             "ultimo_resumo_diario": None,
             "ultimo_resumo_semanal": None,
         }
     return dict(linha)
 
 
-def salvar_preferencia_aviso(user_id, email_scan, resumo_diario, resumo_semanal):
+def salvar_preferencia_aviso(
+    user_id,
+    email_scan,
+    resumo_diario,
+    resumo_semanal,
+    email_removido=True,
+    email_retorno=True,
+):
     with conexao() as conn:
         conn.execute(
             """
             INSERT INTO preferencia_aviso
-                (user_id, email_scan, resumo_diario, resumo_semanal, atualizado_em)
-            VALUES (?, ?, ?, ?, ?)
+                (user_id, email_scan, resumo_diario, resumo_semanal,
+                 email_removido, email_retorno, atualizado_em)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT (user_id) DO UPDATE SET
                 email_scan = excluded.email_scan,
                 resumo_diario = excluded.resumo_diario,
                 resumo_semanal = excluded.resumo_semanal,
+                email_removido = excluded.email_removido,
+                email_retorno = excluded.email_retorno,
                 atualizado_em = excluded.atualizado_em
             """,
             (
@@ -6755,6 +6787,8 @@ def salvar_preferencia_aviso(user_id, email_scan, resumo_diario, resumo_semanal)
                 1 if email_scan else 0,
                 1 if resumo_diario else 0,
                 1 if resumo_semanal else 0,
+                1 if email_removido else 0,
+                1 if email_retorno else 0,
                 _agora_utc(),
             ),
         )
@@ -7130,6 +7164,16 @@ def listar_acoes_evento(acao_id):
         ]
 
 
+def _avisar_remocao(criadora_id, acao_id):
+    """Aviso de “saiu do ar”, uma vez por ação; nunca derruba o status."""
+    try:
+        from app.core import avisos
+
+        avisos.notificar_remocao(criadora_id, acao_id)
+    except Exception:
+        logger.exception("Falha ao avisar a remoção da ação %s", acao_id)
+
+
 def atualizar_status_acao(criadora_id, acao_id, status, nota="", proximo_passo_em=None):
     """Valida a transicao e registra um evento. Nunca envia nada."""
     from app.core import escada
@@ -7194,6 +7238,7 @@ def atualizar_status_acao(criadora_id, acao_id, status, nota="", proximo_passo_e
             reupload.iniciar_vigilancia(criadora_id, acao_id)
         except Exception:
             logger.exception("Falha ao abrir a vigilância da ação %s", acao_id)
+        _avisar_remocao(criadora_id, acao_id)
     return obter_acao_remocao(criadora_id, acao_id)
 
 
@@ -9193,6 +9238,7 @@ def marcar_acao_enviada_pelo_operador(
             reupload.iniciar_vigilancia(criadora_id, acao_id)
         except Exception:
             logger.exception("Falha ao abrir a vigilância da ação %s", acao_id)
+        _avisar_remocao(criadora_id, acao_id)
     return obter_acao_remocao(criadora_id, acao_id)
 
 

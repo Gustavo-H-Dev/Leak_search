@@ -396,5 +396,13 @@ def test_operador_so_ve_criadora_atribuida(ambiente):
         data={"csrf_token": token, "username": "operador_v5", "senha": SENHA, "next": "/"},
         follow_redirects=False,
     )
+    antiga = operador.get(
+        f"/operador/imagens?criadora_id={ambiente.ana}", follow_redirects=False
+    )
+    assert antiga.status_code == 303
+    assert antiga.headers["location"] == f"/revisao?target_user_id={ambiente.ana}"
+    pagina_console = operador.get("/operador").text
+    assert "/operador/imagens" not in pagina_console
+    assert 'href="/revisao"' in pagina_console
     assert operador.get(f"/operador/imagens?criadora_id={ambiente.ana}").status_code == 200
     assert operador.get(f"/operador/imagens?criadora_id={ambiente.bia}").status_code == 403

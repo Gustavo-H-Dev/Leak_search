@@ -99,9 +99,23 @@ COMPONENTES_DEV_ATIVO = os.getenv("APP_ENV", "").strip().lower() in {
     "local",
 } or os.getenv("DEV_COMPONENTES", "").strip().lower() in {"1", "true", "yes"}
 
+WHATSAPP_PADRAO = "https://wa.me/5548988664421"
+
+
+def _link_whatsapp(texto: str = "") -> str:
+    """Link da equipe no WhatsApp; aceita número puro ou URL em WHATSAPP_EQUIPE."""
+    base = (os.getenv("WHATSAPP_EQUIPE", "").strip().rstrip("/")) or WHATSAPP_PADRAO
+    if base.isdigit():
+        base = f"https://wa.me/{base}"
+    if not texto:
+        return base
+    return f"{base}?text={quote(texto)}"
+
+
 PASTA_OFICIAIS.mkdir(parents=True, exist_ok=True)
 PASTA_FOTOS_BUSCA.mkdir(parents=True, exist_ok=True)
 db.iniciar_banco()
+avisos_core.avisar_base_url_ausente()
 referencias_core.limpar_temporarios()
 
 
@@ -1158,13 +1172,17 @@ def home(request: Request, mensagem: str = ""):
             {
                 "titulo": "Início",
                 "resumo": dashboard_core.resumo_dashboard(usuario["id"]),
-                "whatsapp_equipe": "https://wa.me/5548988664421?text="
-                + quote("Preciso de ajuda com o meu monitoramento"),
+                "whatsapp_equipe": _link_whatsapp(
+                    "Preciso de ajuda com o meu monitoramento"
+                ),
                 "limiar": limiar,
                 "mensagem": mensagem,
             },
         )
-    contexto = {"titulo": f"{produto.nome()} de Vazamentos"}
+    contexto = {
+        "titulo": f"{produto.nome()} de Vazamentos",
+        "whatsapp_equipe": _link_whatsapp(),
+    }
     if usuario and usuario["role"] == "admin":
         contexto["pendencias"] = _pendencias_de_operacao()
     return templates.TemplateResponse(request, "home.html", contexto)
@@ -1434,8 +1452,9 @@ def _contexto_perfis(request: Request, erro: str = "", mensagem: str = "") -> di
         "primeira_busca_feita": bool(
             db.obter_configuracao(f"primeira_busca_disparada:{criadora_id}")
         ),
-        "whatsapp_equipe": "https://wa.me/5548988664421?text="
-        + quote("Preciso de ajuda com o meu monitoramento"),
+        "whatsapp_equipe": _link_whatsapp(
+            "Preciso de ajuda com o meu monitoramento"
+        ),
         "preferencias_aviso": db.obter_preferencia_aviso(criadora_id),
         "avisos_recentes": db.listar_avisos_usuario(criadora_id),
         "avisos_tipos": avisos_core.TIPOS,
@@ -1524,6 +1543,8 @@ def salvar_preferencias_de_aviso(
     email_scan: str = Form(""),
     resumo_diario: str = Form(""),
     resumo_semanal: str = Form(""),
+    email_removido: str = Form(""),
+    email_retorno: str = Form(""),
 ):
     """Liga/desliga cada aviso por e-mail (o canal é sempre o e-mail)."""
     db.salvar_preferencia_aviso(
@@ -1531,6 +1552,8 @@ def salvar_preferencias_de_aviso(
         bool(email_scan.strip()),
         bool(resumo_diario.strip()),
         bool(resumo_semanal.strip()),
+        bool(email_removido.strip()),
+        bool(email_retorno.strip()),
     )
     return _voltar_para_perfis("mensagem", "Preferências de aviso salvas.")
 
@@ -3443,64 +3466,16 @@ def apagar_dados_faciais(request: Request):
     )
 
 
-@app.get("/operador/imagens", response_class=HTMLResponse)
-def operador_imagens(
-    request: Request,
-    criadora_id: int = 0,
-    filtro: str = "",
-    mensagem: str = "",
-    erro: str = "",
-):
-    """Console de revisão com imagem: notas, faixa e amostra de auditoria."""
+@app.get("/operador/imagens")
+def operador_imagens(request: Request, criadora_id: int = 0):
+    """Tela antiga: a revisão com imagem agora é a fila única de /revisao."""
     usuario = request.state.user
     if usuario["role"] not in {"operador", "admin"}:
         raise HTTPException(status_code=403, detail="Acesso restrito ao operador.")
-    if usuario["role"] == "admin":
-        criadoras = [
-            dict(item)
-            for item in db.listar_usuarios()
-            if item["role"] in {"cliente", "admin"}
-        ]
-    else:
-        criadoras = db.criadoras_do_operador(usuario["id"])
-    if not criadora_id and criadoras:
-        criadora_id = int(criadoras[0]["id"])
+    destino = "/revisao"
     if criadora_id:
-        _criadora_do_operador(request, criadora_id)
-    dados = (
-        revisao_imagem_core.fila_operador(criadora_id, filtro)
-        if criadora_id
-        else {}
-    )
-    return templates.TemplateResponse(
-        request,
-        "operador_imagens.html",
-        {
-            "titulo": "Revisão com imagem",
-            "criadoras": criadoras,
-            "criadora_id": criadora_id,
-            "mensagem": mensagem,
-            "erro": erro,
-            **dados,
-            "validacao": (
-                validacao_imagem_core.resumo(criadora_id) if criadora_id else None
-            ),
-            "calibracao": (
-                validacao_imagem_core.calibracao(criadora_id)
-                if criadora_id
-                else None
-            ),
-            "rosto": rosto_core.resumo(criadora_id) if criadora_id else None,
-            "ignorados": (
-                db.listar_ignorados_por_seguranca(criadora_id)
-                if criadora_id
-                else []
-            ),
-            "imagens": (
-                candidatos_imagem_core.resumo(criadora_id) if criadora_id else None
-            ),
-        },
-    )
+        destino += f"?target_user_id={criadora_id}"
+    return RedirectResponse(destino, status_code=303)
 
 
 @app.post("/operador/imagens/processar", dependencies=_operador_csrf())
@@ -7960,8 +7935,9 @@ def acompanhar(request: Request, mensagem: str = ""):
             "eventos": dashboard_core.eventos_recentes(
                 db.dados_linha_do_tempo(criadora_id), limite=20
             ),
-            "whatsapp_equipe": "https://wa.me/5548988664421?text="
-            + quote("Preciso de ajuda com o meu monitoramento"),
+            "whatsapp_equipe": _link_whatsapp(
+                "Preciso de ajuda com o meu monitoramento"
+            ),
             "mensagem": mensagem,
         },
     )

@@ -22,10 +22,15 @@ from app.core import paleta, pontuacao
 logger = logging.getLogger(__name__)
 TIPOS = {
     "novos": "Novos resultados",
+    "removido": "Conteúdo saiu do ar",
     "resumo_diario": "Resumo diário",
     "resumo_semanal": "Resumo semanal",
     "reupload": "Possíveis reuploads",
 }
+
+# Endereço dos links quando APP_BASE_URL não está definido. É o mesmo padrão do
+# compose, do OAuth e do README: 8000, não 3000.
+BASE_URL_PADRAO = "http://localhost:8000"
 
 
 def configuracao_smtp() -> dict:
@@ -52,9 +57,28 @@ def configurado() -> bool:
     return bool(dados["host"] and dados["remetente"])
 
 
+def _base_url() -> str:
+    return (os.getenv("APP_BASE_URL", "").strip().rstrip("/")) or BASE_URL_PADRAO
+
+
 def url_da_fila() -> str:
-    base = os.getenv("APP_BASE_URL", "http://localhost:3000").strip().rstrip("/")
-    return f"{base}/revisao"
+    return f"{_base_url()}/revisao"
+
+
+def url_do_acompanhamento() -> str:
+    return f"{_base_url()}/acompanhar"
+
+
+def avisar_base_url_ausente() -> bool:
+    """Registra no boot que os links dos e-mails cairão no endereço local."""
+    if (os.getenv("APP_BASE_URL") or "").strip():
+        return False
+    logger.warning(
+        "APP_BASE_URL não definido: os links dos avisos por e-mail usam %s. "
+        "Configure APP_BASE_URL com o endereço público.",
+        BASE_URL_PADRAO,
+    )
+    return True
 
 
 def _nome(usuario) -> str:
@@ -199,10 +223,83 @@ def montar_email_reuploads(usuario, itens):
     return assunto, texto, corpo_html
 
 
+def _contar_por_dominio(itens) -> list[tuple[str, int]]:
+    contagem: dict[str, int] = {}
+    for item in itens:
+        dominio = (item.get("dominio") or "").strip() or "site"
+        contagem[dominio] = contagem.get(dominio, 0) + 1
+    return sorted(contagem.items(), key=lambda par: (-par[1], par[0]))
+
+
+def montar_email_remocao(usuario, itens):
+    """Aviso curto: quantos links saíram, em quais sites e o acompanhamento."""
+    total = len(itens)
+    assunto = (
+        "1 conteúdo saiu do ar"
+        if total == 1
+        else f"{total} conteúdos saíram do ar"
+    )
+    link = url_do_acompanhamento()
+    nome = _nome(usuario)
+    por_dominio = _contar_por_dominio(itens)
+    linhas = [f"- {dominio} ({quantos})" for dominio, quantos in por_dominio]
+    texto = (
+        f"Olá, {nome}.\n\n"
+        f"{total} link(s) que você pediu para remover saíram do ar.\n\n"
+        "Por site:\n"
+        + ("\n".join(linhas) if linhas else "- nenhum")
+        + f"\n\nAcompanhar os seus pedidos: {link}\n"
+        "\nO link pede login. Nenhum trecho, imagem ou endereço do site vai "
+        "neste e-mail.\n"
+        "\nVocê recebe este aviso porque ativou “quando um conteúdo sair do ar” "
+        "nas suas preferências. Dá para desligar a qualquer momento.\n"
+    )
+    itens_html = "".join(
+        "<li><strong>{}</strong> ({})</li>".format(html.escape(dominio), quantos)
+        for dominio, quantos in por_dominio
+    ) or "<li>nenhum</li>"
+    link_cor = paleta.cor("claro", "primary-soft")
+    conteudo = f"""<p style="margin:0 0 12px">Olá, {html.escape(nome)}.</p>
+<p style="margin:0 0 12px"><strong>{total} link(s)</strong> que você pediu para remover saíram do ar.</p>
+<p style="margin:0 0 12px">Por site:</p>
+<ul style="margin:0 0 12px;padding-left:20px">{itens_html}</ul>
+<p style="margin:0"><a style="color:{link_cor};font-weight:600" href="{html.escape(link)}">Acompanhar os seus pedidos</a></p>"""
+    corpo_html = _html_documento(conteudo, "Conteúdo fora do ar")
+    return assunto, texto, corpo_html
+
+
+def notificar_remocao(criadora_id, acao_id):
+    """Avisa que o link saiu do ar; a chave por ação evita duplicar."""
+    preferencias = db.obter_preferencia_aviso(criadora_id)
+    if not int(preferencias.get("email_removido") or 0):
+        return 0
+    usuario = db.obter_usuario_por_id(criadora_id)
+    if usuario is None or not (usuario["email"] or "").strip():
+        return 0
+    acao = db.obter_acao_remocao(criadora_id, acao_id)
+    if acao is None:
+        return 0
+    assunto, texto, corpo_html = montar_email_remocao(
+        usuario, [{"dominio": acao.get("dominio") or ""}]
+    )
+    criado = db.criar_aviso(
+        criadora_id,
+        "removido",
+        f"removido:{criadora_id}:{acao_id}",
+        assunto,
+        texto,
+        corpo_html,
+    )
+    if criado:
+        enviar_pendentes()
+        return 1
+    return 0
+
+
 def notificar_reuploads(criadora_id, itens=None):
     """Enfileira um aviso por possivel reupload novo, usando as preferencias."""
     preferencias = db.obter_preferencia_aviso(criadora_id)
-    if not int(preferencias.get("email_scan") or 0):
+    if not int(preferencias.get("email_retorno") or 0):
         return 0
     usuario = db.obter_usuario_por_id(criadora_id)
     if usuario is None or not (usuario["email"] or "").strip():
