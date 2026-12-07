@@ -3047,6 +3047,11 @@ def revisao(
             "pagina_url": pagina_url,
             "pagina_ids": pagina_ids,
             "eh_minha_revisao": eh_minha_revisao,
+            "base_comparacao": (
+                referencias_core.base_para_comparacao(alvo["id"])
+                if eh_minha_revisao
+                else {}
+            ),
             "identificados": fila_imagem.get("identificados", []),
             "rosto": (
                 rosto_core.resumo(alvo["id"]) if eh_minha_revisao else {}

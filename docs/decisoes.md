@@ -1790,3 +1790,27 @@ referência, lidas junto com `exact_matches`. O Lens continua ligado, mas só
   foto igual entra na validação mesmo com nota de texto abaixo de 30 — e segue
   na fila única de `/revisao`, sem tela ou lista separada. A faixa (`validado`,
   `duvida`, `sem_imagem`, `improvavel`) decide onde ela aparece.
+
+### D135 — As imagens base ficam visíveis na própria revisão
+
+A criadora não tinha como saber com o que o app compara: a base de referência
+só aparecia em `/conta?secao=imagens` (contadores, envio, apagar) e, para a
+equipe, no console do operador. A fila de `/revisao` ganhou o botão
+**Fotos de comparação (N)**, recolhido, só na visão da própria criadora.
+
+- **O que ele mostra.** Quantas fotos, quantos quadros de vídeo e de quantos
+  vídeos existem na base ativa, separados por origem (enviadas por ela,
+  enviadas pela equipe em nome dela, lidas do @ público), com data de cada uma
+  e o limite da conta. Quando a base está vazia, o painel diz que é por isso
+  que aparecem resultados “sem imagem para comparar” e leva para
+  `/conta?secao=imagens`. Quando o consentimento está desligado, avisa que a
+  base não é usada e leva para Autorização.
+- **Sem foto guardada.** Cada imagem aparece pela impressão digital de 64 pontos
+  (o pHash da variação original) desenhada como um quadro 8x8. Nenhum pixel é
+  gravado, então não existe foto para mostrar: mudar isso seria mudar a
+  promessa do card V1, e não foi feito aqui.
+- **Um vídeo é um item.** Os quadros de um mesmo vídeo aparecem juntos (“Vídeo ·
+  data · N quadros”) em vez de ocupar a tela com dezenas de quadros.
+- **Só para a criadora.** Operador e admin continuam com a base no console do
+  operador; a fila deles não muda. Nada de ids internos: origem, data e
+  contagens, em linguagem de tela.

@@ -20,6 +20,76 @@
     </p>
   </header>
 
+  {% if eh_minha_revisao and base_comparacao %}
+  <details class="ds-card" id="base-comparacao" aria-labelledby="base-comparacao-titulo">
+    <summary class="cursor-pointer text-sm font-semibold text-primaria-clara"
+             id="base-comparacao-titulo">
+      Fotos de comparação ({{ base_comparacao.total.ativos }})
+    </summary>
+    <p class="ds-card__texto mt-2">
+      Estas são as imagens base que o app usa para reconhecer o que é seu.
+      A sua foto não fica guardada: o que ficou foi a impressão digital dela,
+      os 64 pontos que aparecem em cada quadro abaixo — é isso que a comparação
+      usa.
+    </p>
+    <p class="ds-dica m-0">
+      {{ base_comparacao.total.fotos }} foto(s) e
+      {{ base_comparacao.total.quadros }} quadro(s) de
+      {{ base_comparacao.total.videos }} vídeo(s). Limite desta conta:
+      {{ base_comparacao.limite }}.
+    </p>
+
+    {% if not base_comparacao.consentimento_ok %}
+    <p class="ds-alerta mt-2" role="note">
+      O consentimento de imagem está desligado, então esta base não é usada nas
+      buscas. Ligue em
+      <a class="text-primaria-clara" href="/conta?secao=autorizacao">Autorização</a>.
+    </p>
+    {% endif %}
+
+    {% if not base_comparacao.grupos %}
+    <p class="ds-card__texto mt-2">
+      Sua base está vazia. Sem nenhuma foto sua, o app não tem com o que
+      comparar — é por isso que alguns resultados aparecem como
+      “sem imagem para comparar”.
+    </p>
+    <a class="ds-btn ds-btn--secundario ds-btn--pequeno" href="/conta?secao=imagens">
+      Adicionar minhas fotos
+    </a>
+    {% else %}
+    {% for grupo in base_comparacao.grupos %}
+    <h3 class="mt-3 mb-0 text-sm font-semibold text-texto">
+      {{ grupo.rotulo }} ({{ grupo.itens|length }})
+    </h3>
+    <p class="ds-dica m-0">{{ grupo.ajuda }}</p>
+    <ul class="m-0 mt-2 flex list-none flex-wrap gap-2 pl-0">
+      {% for item in grupo.itens %}
+      <li class="rounded-lg border border-borda p-2">
+        <figure class="m-0 flex flex-col items-start gap-1">
+          <svg viewBox="0 0 8 8" class="rounded border border-borda"
+               style="width:3.5rem;height:3.5rem;background:var(--surface-inset);color:var(--primary)"
+               shape-rendering="crispEdges" role="img"
+               aria-label="Impressão digital de uma imagem base">
+            <path fill="currentColor" d="{{ item.caminho }}"/>
+          </svg>
+          <figcaption class="ds-dica m-0">{{ item.legenda }}</figcaption>
+        </figure>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endfor %}
+    {% if base_comparacao.cortado %}
+    <p class="ds-dica mt-2 mb-0">
+      Mostrando as {{ base_comparacao.mostrados }} mais recentes.
+    </p>
+    {% endif %}
+    <a class="ds-btn ds-btn--fantasma ds-btn--pequeno mt-2" href="/conta?secao=imagens">
+      Gerenciar minhas fotos
+    </a>
+    {% endif %}
+  </details>
+  {% endif %}
+
   {% if vazamento_status %}
   {% set resumo_busca = vazamento_status.get("resumo") or {} %}
   <section class="ds-card" id="status-busca" data-estado="{{ vazamento_status.estado }}" data-alvo="{{ target_user_id }}"

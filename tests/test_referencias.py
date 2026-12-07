@@ -402,3 +402,52 @@ def test_operador_ve_e_alimenta_a_base_da_criadora(ambiente):
     )
     assert resposta.status_code == 403
     assert db.contar_referencias_imagem(ambiente["outra"])["total"] == 0
+
+
+def test_base_de_comparacao_lista_so_o_que_a_comparacao_usa(ambiente):
+    _consentir(ambiente)
+    _adicionar(ambiente, _imagem_bytes())
+    _adicionar(ambiente, _imagem_bytes(deslocamento=25))
+
+    base = referencias.base_para_comparacao(ambiente["criadora"])
+    assert base["consentimento_ok"] is True
+    assert base["total"]["fotos"] == 2
+    grupos = {grupo["chave"]: grupo for grupo in base["grupos"]}
+    assert list(grupos) == ["upload_criadora"]
+    itens = grupos["upload_criadora"]["itens"]
+    assert len(itens) == 2
+    # Cada imagem aparece pela impressão digital de 64 pontos, nunca pela foto.
+    for item in itens:
+        assert item["legenda"].startswith("Foto · ")
+        assert item["caminho"].count("M") >= 1
+        assert item["caminho"].startswith("M")
+
+    # Outra criadora não vê nada da base da Ana.
+    outra = referencias.base_para_comparacao(ambiente["outra"])
+    assert outra["grupos"] == []
+    assert outra["total"]["total"] == 0
+
+
+def test_base_de_comparacao_sem_consentimento_e_vazia(ambiente):
+    base = referencias.base_para_comparacao(ambiente["criadora"])
+    assert base["consentimento_ok"] is False
+    assert base["grupos"] == []
+
+
+def test_revisao_mostra_o_botao_das_fotos_de_comparacao(ambiente):
+    _consentir(ambiente)
+    _adicionar(ambiente)
+    cliente = TestClient(app)
+    _entrar(cliente, "criadora_v1")
+
+    pagina = cliente.get("/revisao")
+    assert pagina.status_code == 200
+    assert "Fotos de comparação (1)" in pagina.text
+    assert "Enviadas por você" in pagina.text
+
+    # O operador vê a base no console dele, não na fila da criadora.
+    operador = TestClient(app)
+    _entrar(operador, "operador_v1", "/operador")
+    pagina = operador.get(f"/revisao?target_user_id={ambiente['criadora']}")
+    assert pagina.status_code == 200
+    assert "Fotos de comparação" not in pagina.text

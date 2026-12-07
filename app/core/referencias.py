@@ -27,6 +27,7 @@ rodar, então dois processos não processam o mesmo vídeo.
 from __future__ import annotations
 
 import io
+import json
 import logging
 import os
 import re
@@ -727,6 +728,110 @@ def limpar_temporarios(horas: int = 2) -> int:
 
 
 # --- Leitura para as telas --------------------------------------------------
+
+# A base que a comparação realmente usa, na ordem em que faz sentido ler na
+# tela: o que ela mandou, o que a equipe mandou em nome dela e o que veio do
+# perfil público.
+GRUPOS_BASE = (
+    ("upload_criadora", "Enviadas por você", "Fotos e vídeos que você mandou."),
+    (
+        "upload_operador",
+        "Enviadas pela equipe",
+        "Imagens que a equipe mandou em seu nome, com a sua autorização.",
+    ),
+    (
+        "perfil_publico",
+        "Do seu perfil público",
+        "Fotos públicas lidas do @ do Instagram que você cadastrou.",
+    ),
+)
+LIMITE_BASE_TELA = 60
+
+
+def _impressao(hashes) -> str:
+    """Desenho de 64 pontos a partir do pHash guardado (8x8, valor bem baixo).
+
+    Não é a foto: é a marca que sobrou dela. Serve para a criadora ver que cada
+    imagem da base é uma linha diferente, sem que nenhum pixel seja guardado.
+    """
+    if isinstance(hashes, str):
+        try:
+            hashes = json.loads(hashes or "{}")
+        except (TypeError, ValueError):
+            return ""
+    valores = (hashes or {}).get("phash") or []
+    if not valores:
+        return ""
+    try:
+        numero = int(str(valores[0]), 16)
+    except (TypeError, ValueError):
+        return ""
+    partes = []
+    for indice in range(64):
+        if (numero >> (63 - indice)) & 1:
+            partes.append(f"M{indice % 8} {indice // 8}h1v1h-1z")
+    return "".join(partes)
+
+
+def base_para_comparacao(criadora_id: int, limite: int = LIMITE_BASE_TELA) -> dict:
+    """O que a criadora tem como imagem base, em linguagem de tela (card V1).
+
+    A foto não é guardada em lugar nenhum: cada imagem aparece pela impressão
+    digital (64 pontos) que a comparação usa. O painel responde o que antes
+    ficava implícito: quantas imagens são a base, de onde vieram, quando e se
+    ainda estão ativas.
+    """
+    avaliacao = consentimento.avaliar(criadora_id, "imagem")
+    contagem = db.contar_referencias_imagem(criadora_id)
+    limite = max(1, min(200, int(limite)))
+    linhas = db.listar_referencias_imagem(criadora_id, limite=limite)
+    grupos = [
+        {"chave": chave, "rotulo": rotulo, "ajuda": ajuda, "itens": []}
+        for chave, rotulo, ajuda in GRUPOS_BASE
+    ]
+    por_chave = {grupo["chave"]: grupo for grupo in grupos}
+    videos: dict[tuple[str, str], dict] = {}
+    for linha in linhas:
+        grupo = por_chave.get(str(linha.get("origem") or ""))
+        if grupo is None:
+            continue
+        quando = str(linha.get("criado_em") or "")[:10]
+        if linha.get("tipo") == "quadro_video":
+            # Um vídeo é uma imagem base só, com N quadros: listar quadro por
+            # quadro encheria a tela sem dizer nada de novo.
+            chave = (str(linha.get("origem") or ""), str(linha.get("midia_origem") or ""))
+            item = videos.get(chave)
+            if item is None:
+                item = {
+                    "quando": quando,
+                    "legenda": f"Vídeo · {quando}",
+                    "caminho": _impressao(linha.get("hashes")),
+                    "quadros": 0,
+                }
+                videos[chave] = item
+                grupo["itens"].append(item)
+            item["quadros"] += 1
+            continue
+        grupo["itens"].append(
+            {
+                "quando": quando,
+                "legenda": f"Foto · {quando}",
+                "caminho": _impressao(linha.get("hashes")),
+                "quadros": 1,
+            }
+        )
+    for grupo in grupos:
+        for item in grupo["itens"]:
+            if item["quadros"] > 1:
+                item["legenda"] = f"Vídeo · {item['quando']} · {item['quadros']} quadros"
+    return {
+        "total": contagem,
+        "consentimento_ok": bool(avaliacao.get("ok")),
+        "limite": limite_por_criadora(),
+        "grupos": [grupo for grupo in grupos if grupo["itens"]],
+        "mostrados": len(linhas),
+        "cortado": int(contagem.get("ativos") or 0) > len(linhas),
+    }
 
 
 def resumo(criadora_id: int) -> dict:
