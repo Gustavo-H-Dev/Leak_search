@@ -154,6 +154,25 @@ def test_coletor_le_a_pagina_publica_sem_html_bruto(banco, monkeypatch):
     assert perfil["foto"] == "/perfil-foto/x/marianax"
 
 
+def test_leitura_do_coletor_entrega_a_previa_da_pagina(banco):
+    """A prévia da página ia ficando de fora e o perfil aparecia sem foto."""
+    pagina = coletor.ResultadoPagina(
+        url="https://redlinks.bio/marianax",
+        estado="ok",
+        titulo="Marianax — redlinks",
+        texto="Marianax",
+        descricao="bio da mari",
+        previa_imagem="https://cdn.exemplo/avatar.jpg",
+    )
+    with patch.object(coletor, "buscar_pagina", return_value=pagina):
+        lido = coletor.ler_pagina("https://redlinks.bio/marianax")
+
+    assert lido["previa_imagem"] == "https://cdn.exemplo/avatar.jpg"
+    assert lido["descricao"] == "bio da mari"
+    # Continua sem HTML bruto: a leitura devolve só metadados e texto.
+    assert lido["html"] == ""
+
+
 def test_login_ou_captcha_vira_estado_bloqueado(banco, monkeypatch):
     monkeypatch.setattr(coletor, "ativo", lambda: True)
     pagina = {

@@ -125,6 +125,31 @@
     return (arroba || "?").slice(0, 2).toUpperCase();
   }
 
+  // A foto do perfil é servida pelo nosso site a partir do coletor: quando a
+  // leitura falha naquele instante (site recusou, intervalo entre leituras),
+  // uma nova tentativa costuma trazer a imagem. Uma só, sempre pelo nosso
+  // endereço, sem pedir nada ao site de origem. Cada endereço tem direito a
+  // uma tentativa; se ela também falhar, quem chamou decide o que mostrar.
+  var tentativasDeFoto = new WeakMap();
+
+  function fotoComTentativa(foto, aoFalhar) {
+    if (!foto) return;
+    foto.addEventListener("error", function () {
+      var atual = foto.getAttribute("src") || "";
+      var base = atual.split("?")[0];
+      var tentadas = tentativasDeFoto.get(foto) || [];
+      if (!base || tentadas.indexOf(base) !== -1) {
+        if (aoFalhar) aoFalhar();
+        return;
+      }
+      tentadas.push(base);
+      tentativasDeFoto.set(foto, tentadas);
+      setTimeout(function () {
+        foto.src = base + "?nova=" + Date.now();
+      }, 1000);
+    });
+  }
+
   function preencher(dados) {
     candidatoEscolhido = null;
     renderCandidatos(dados.candidatos);
@@ -570,6 +595,11 @@
       bolinha.textContent = iniciais(item.nome, item.arroba);
       bolinha.hidden = !!item.foto;
       bloco.appendChild(bolinha);
+      fotoComTentativa(foto, function () {
+        foto.hidden = true;
+        foto.removeAttribute("src");
+        bolinha.hidden = false;
+      });
 
       var info = document.createElement("div");
       info.className = "min-w-0 flex-1";
@@ -699,7 +729,7 @@
     // origem. Nesse caso a bolinha com as iniciais assume o lugar.
     var foto = el("[data-confirmar-foto]");
     if (foto) {
-      foto.addEventListener("error", function () {
+      fotoComTentativa(foto, function () {
         foto.hidden = true;
         foto.removeAttribute("src");
         var bolinha = el("[data-confirmar-iniciais]");

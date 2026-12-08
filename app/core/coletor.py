@@ -1645,13 +1645,21 @@ def buscar_video_parcial(
 
 
 def ler_pagina(url: str) -> dict:
-    """Leitura para o operador (K3). Nunca devolve HTML bruto."""
+    """Leitura para o operador (K3). Nunca devolve HTML bruto.
+
+    Traz também a descrição e a prévia da página: é por aqui que a consulta do
+    perfil público monta o nome, a bio e o avatar. Sem essas duas chaves todo
+    perfil lido pelo coletor aparecia sem foto. A prévia é um endereço, não a
+    imagem: o conteúdo continua sendo baixado só pelo `buscar_imagem`.
+    """
     resultado = buscar_pagina(url, gatilho="leitura")
     return {
         "estado": resultado.estado,
         "url": resultado.url,
         "titulo": resultado.titulo,
         "texto": resultado.texto,
+        "descricao": resultado.descricao,
+        "previa_imagem": resultado.previa_imagem,
         "html": "",
         "ids_posts": resultado.ids_posts,
         "hash_conteudo": resultado.hash_conteudo,

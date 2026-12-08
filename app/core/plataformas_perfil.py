@@ -101,6 +101,13 @@ PADRAO = {
         "regex_arroba": r"[a-z0-9._-]{2,30}",
         "estrategias": ["coletor", "serpapi_site"],
     },
+    "redlinks": {
+        "nome": "Redlinks",
+        "dominios": ["redlinks.bio"],
+        "modelo": "https://redlinks.bio/{}",
+        "regex_arroba": r"[a-z0-9._-]{2,30}",
+        "estrategias": ["coletor", "serpapi_site"],
+    },
     "threads": {
         "nome": "Threads",
         "dominios": ["threads.net"],
@@ -113,6 +120,14 @@ PADRAO = {
         "dominios": ["facebook.com", "fb.com"],
         "modelo": "https://facebook.com/{}",
         "regex_arroba": r"[a-z0-9.]{2,30}",
+        "estrategias": ["coletor", "serpapi_site"],
+    },
+    "reddit": {
+        "nome": "Reddit",
+        "dominios": ["reddit.com"],
+        # O perfil público fica em /user/<nome>; o link curto /u/<nome> leva lá.
+        "modelo": "https://www.reddit.com/user/{}",
+        "regex_arroba": r"[a-z0-9_-]{3,20}",
         "estrategias": ["coletor", "serpapi_site"],
     },
     "twitch": {
@@ -149,6 +164,7 @@ PADRAO = {
 _CAMINHOS_IGNORADOS = {
     "checkout",
     "u",
+    "user",
     "profile",
     "add",
     "in",

@@ -952,12 +952,9 @@ def test_descobrir_encontra_o_mesmo_arroba_nas_outras_plataformas(criadora):
     dados = resposta.json()
     assert dados["ok"] is True
     # Procura nas outras plataformas oferecidas, nunca na que já foi informada.
-    assert {item["plataforma"] for item in dados["encontrados"]} == {
-        "privacy",
-        "x",
-        "fatalfans",
-        "tiktok",
-    }
+    assert {item["plataforma"] for item in dados["encontrados"]} == (
+        set(perfis_monitorados.PLATAFORMAS_OFERECIDAS) - {"instagram"}
+    )
 
 
 def test_descobrir_nao_repete_plataforma_ja_salva(criadora):
@@ -1040,6 +1037,49 @@ def test_busca_do_passo_1_com_link_consulta_so_a_plataforma_do_link(criadora):
     assert resposta.status_code == 200
     assert chamadas == [("tiktok", "marianax")]
     assert [item["plataforma"] for item in resposta.json()["encontrados"]] == ["tiktok"]
+
+
+def test_busca_do_passo_1_cobre_link_na_bio_reddit_e_onlyfans(criadora):
+    token = _csrf(criadora.cliente.get("/onboarding").text)
+    consultadas = []
+
+    def consultar(plataforma, arroba, **kwargs):
+        consultadas.append(plataforma)
+        return {"estado": "nao_encontrado"}
+
+    with patch("app.main.perfil_publico.consultar", side_effect=consultar):
+        resposta = criadora.cliente.post(
+            "/onboarding/perfis/buscar",
+            data={"csrf_token": token, "entrada": "@morph1ne"},
+        )
+
+    assert resposta.status_code == 200
+    # As contas que ela usa além das cinco primeiras plataformas.
+    assert {"onlyfans", "linktree", "redlinks", "reddit", "facebook"} <= set(
+        consultadas
+    )
+
+
+def test_busca_do_passo_1_le_o_link_do_reddit_como_um_perfil(criadora):
+    token = _csrf(criadora.cliente.get("/onboarding").text)
+    chamadas = []
+
+    def consultar(plataforma, arroba, **kwargs):
+        chamadas.append((plataforma, arroba))
+        return {"estado": "encontrado", "arroba": arroba, "nome": "Morph1ne", "link": ""}
+
+    with patch("app.main.perfil_publico.consultar", side_effect=consultar):
+        resposta = criadora.cliente.post(
+            "/onboarding/perfis/buscar",
+            data={
+                "csrf_token": token,
+                "entrada": "https://www.reddit.com/u/Morphine666/",
+            },
+        )
+
+    assert resposta.status_code == 200
+    # O link curto /u/ é o mesmo perfil de /user/: uma consulta só, na Reddit.
+    assert chamadas == [("reddit", "morphine666")]
 
 
 def test_busca_do_passo_1_marca_a_conta_que_ja_esta_salva(criadora):

@@ -34,6 +34,13 @@ def configuracao(monkeypatch):
         ("https://privacy.com.br/@marianax", "privacy", "marianax"),
         ("https://privacy.com.br/checkout/marianax", "privacy", "marianax"),
         ("https://fatalfans.com/u/marianax", "fatalfans", "marianax"),
+        ("https://onlyfans.com/marianax", "onlyfans", "marianax"),
+        ("https://linktr.ee/Marianax", "linktree", "marianax"),
+        ("https://redlinks.bio/marianax", "redlinks", "marianax"),
+        # Reddit: /u/ e /user/ são o mesmo perfil.
+        ("https://www.reddit.com/u/Marianax/", "reddit", "marianax"),
+        ("https://www.reddit.com/user/Marianax", "reddit", "marianax"),
+        ("https://www.facebook.com/marianax", "facebook", "marianax"),
         ("instagram.com/marianax/", "instagram", "marianax"),
     ],
 )
@@ -77,6 +84,12 @@ def test_url_do_perfil_segue_o_endereco_real_da_plataforma(configuracao):
     )
     assert plataformas_perfil.url_do_perfil("instagram", "marianax") == (
         "https://instagram.com/marianax"
+    )
+    assert plataformas_perfil.url_do_perfil("reddit", "marianax") == (
+        "https://www.reddit.com/user/marianax"
+    )
+    assert plataformas_perfil.url_do_perfil("redlinks", "marianax") == (
+        "https://redlinks.bio/marianax"
     )
 
 

@@ -1887,3 +1887,39 @@ A criadora só descobria entrando em `/acompanhar`.
   passou a respeitar `email_retorno` em vez de `email_scan`; o formato e a
   linguagem do e-mail de reupload ficam para a próxima rodada (item 2 da fase),
   assim como o envio por lote (item 4).
+
+### D139 — A busca do passo 1 cobre as contas que a criadora usa de verdade
+
+O passo 1 procurava em cinco plataformas (Instagram, Privacy, X, Fatal Fans e
+TikTok). Quem tem link na bio, Reddit, Facebook ou OnlyFans digitava o @ e não
+encontrava as próprias contas — e conta não encontrada é conta sem foto.
+
+- **Duas plataformas novas no registro.** `redlinks` (`redlinks.bio/<nome>`) e
+  `reddit` (perfil em `reddit.com/user/<nome>`, com o link curto `/u/<nome>`
+  lido como o mesmo perfil: `user` entrou na lista de trechos de caminho que
+  não são o @, junto de `u`). As duas começam pelo coletor e caem na busca do
+  Google, como Privacy e X; a página da Redlinks devolve título e prévia, então
+  o perfil vem com nome e foto.
+- **Ofertadas no passo 1.** `PLATAFORMAS_OFERECIDAS` passou a ter OnlyFans,
+  Linktree, Redlinks, Reddit e Facebook além das cinco anteriores. Link colado
+  continua consultando só a plataforma do link; @ solto procura em todas; o que
+  já está salvo volta marcado.
+- **A foto que o coletor já lia e não chegava à tela.** `coletor.ler_pagina`
+  devolvia estado, título, texto e hash, mas não `previa_imagem` (nem
+  `descricao`) — justamente o que `perfil_publico._coletor` procura para montar
+  nome, bio e avatar. Resultado: **toda** conta encontrada pela leitura da
+  página (X, Privacy, Fatal Fans, OnlyFans, Linktree, Facebook, Redlinks,
+  Reddit…) aparecia só com as iniciais, e só Instagram (SerpApi) e TikTok
+  (oEmbed) tinham foto. As duas chaves passaram a ser devolvidas; a leitura
+  continua sem HTML bruto, e a imagem segue sendo um endereço que só o
+  `buscar_imagem` baixa, em memória.
+- **Foto com uma nova tentativa.** O avatar é servido por `/perfil-foto/...`
+  a partir do coletor. O log de produção mostrava 404 passageiro nesse
+  endereço (o site de origem recusou a leitura naquele instante). Agora, quando
+  a imagem falha, a tela pede uma vez mais ao **nosso** endereço (com `?nova=`)
+  antes de cair nas iniciais. A regra de nunca incorporar a foto direto do site
+  de terceiros continua: o navegador só fala com o nosso site.
+- **Custo.** Perfil em cache não consome tentativa do dia, então repetir a
+  mesma busca continua barato; a primeira busca de um @ passou a consultar dez
+  plataformas em vez de cinco, e o teto diário de tentativas por criadora
+  segue o mesmo.

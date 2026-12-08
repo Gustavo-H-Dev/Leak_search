@@ -24,6 +24,11 @@ PLATAFORMAS_OFERECIDAS = {
     "x": "X (Twitter)",
     "fatalfans": "Fatal Fans",
     "tiktok": "TikTok",
+    "onlyfans": "OnlyFans",
+    "linktree": "Linktree",
+    "redlinks": "Redlinks",
+    "reddit": "Reddit",
+    "facebook": "Facebook",
 }
 
 # Perfil e paginas sao a mesma coisa: nao existe um passo separado so para site.
