@@ -1,5 +1,7 @@
 """Consulta do perfil público usada no modal de confirmação das plataformas."""
 
+import json
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 import httpx
@@ -264,6 +266,58 @@ def test_cache_evita_consultar_de_novo(banco, monkeypatch):
     ):
         perfil_publico.consultar("tiktok", "marianax")
 
+    with patch.object(
+        perfil_publico, "_requisitar", side_effect=AssertionError("não devia consultar")
+    ):
+        perfil = perfil_publico.consultar("tiktok", "marianax")
+
+    assert perfil["consulta"] is True
+    assert perfil["foto"] == "/perfil-foto/tiktok/marianax"
+
+
+def test_cache_antigo_sem_avatar_e_consultado_de_novo(banco, monkeypatch):
+    """Entrada guardada antes da prévia da página não deixa a conta sem foto."""
+    monkeypatch.setattr(coletor, "ativo", lambda: True)
+    dados, _ = banco
+    dados[f"{perfil_publico.CHAVE_CACHE}:tiktok:marianax"] = json.dumps(
+        {
+            "em": datetime.now(timezone.utc).isoformat(),
+            "perfil": {
+                "nome": "Mari Nax",
+                "link": "https://www.tiktok.com/@marianax",
+                "fonte": "TikTok",
+                "foto_remota": "",
+            },
+        }
+    )
+    corpo = {
+        "author_name": "Mari Nax",
+        "author_url": "https://www.tiktok.com/@marianax",
+        "thumbnail_url": "https://p16-sign.tiktokcdn.com/foto.jpeg",
+    }
+    with patch.object(
+        perfil_publico, "_requisitar", return_value=_resposta(corpo_json=corpo)
+    ) as requisitar:
+        perfil = perfil_publico.consultar("tiktok", "marianax")
+
+    assert requisitar.called
+    assert perfil["foto"] == "/perfil-foto/tiktok/marianax"
+
+
+def test_cache_antigo_com_avatar_continua_valendo(banco, monkeypatch):
+    monkeypatch.setattr(coletor, "ativo", lambda: True)
+    dados, _ = banco
+    dados[f"{perfil_publico.CHAVE_CACHE}:tiktok:marianax"] = json.dumps(
+        {
+            "em": datetime.now(timezone.utc).isoformat(),
+            "perfil": {
+                "nome": "Mari Nax",
+                "link": "https://www.tiktok.com/@marianax",
+                "fonte": "TikTok",
+                "foto_remota": "https://p16-sign.tiktokcdn.com/foto.jpeg",
+            },
+        }
+    )
     with patch.object(
         perfil_publico, "_requisitar", side_effect=AssertionError("não devia consultar")
     ):

@@ -1923,3 +1923,28 @@ encontrava as próprias contas — e conta não encontrada é conta sem foto.
   mesma busca continua barato; a primeira busca de um @ passou a consultar dez
   plataformas em vez de cinco, e o teto diário de tentativas por criadora
   segue o mesmo.
+
+### D140 — A foto da conta encontrada não fica atrás do login
+
+Depois do D139 as contas continuavam aparecendo sem foto no passo 1. O log de
+produção mostrou o motivo: a busca devolvia seis contas com endereço de avatar
+e os seis pedidos a `/perfil-foto/...` respondiam **303 See Other**
+(redirecionamento para o login). O avatar é público — a mesma imagem que
+qualquer pessoa vê na plataforma —, mas o caminho caía na regra "sem sessão,
+vai para o login". Agora `/perfil-foto/` está na lista de caminhos que não
+pedem sessão, junto de `/static/`. Nada de dado da criadora passa por ali: só a
+imagem do perfil consultado, sem HTML e sem conteúdo.
+
+- **Entrada de cache sem foto é consultada de novo.** O cache passa a guardar
+  uma versão do que foi salvo. Entrada gravada antes da prévia da página (sem
+  avatar e sem versão) é descartada uma vez e a consulta é refeita; depois
+  disso a entrada nova já nasce com versão e volta a valer 24 h. Perfil em
+  cache com foto continua sendo servido sem consultar nada.
+- **Motivo no log.** Quando o avatar não vem, o log diz qual foi a recusa
+  (`site_recusou`, `captcha`, `http_404`…) e o endereço, para não ficar só o
+  404 na tela.
+- **O que continua fora do alcance.** X, Reddit, Linktree, Facebook e Instagram
+  recusam a leitura da página por `robots.txt`/captcha; para elas a foto vem da
+  miniatura do resultado do Google (SerpApi) — é por isso que Linktree aparece
+  com foto e outra conta do mesmo @ pode não aparecer. Quando o Google não
+  devolve miniatura, a conta mostra as iniciais: não insistimos nem contornamos.

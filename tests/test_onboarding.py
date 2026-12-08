@@ -84,6 +84,19 @@ def criadora(tmp_path):
             yield SimpleNamespace(cliente=cliente, id=user_id)
 
 
+def test_avatar_do_perfil_nao_pede_login(criadora):
+    """O avatar público não fica atrás do login.
+
+    Na busca do passo 1 os pedidos de imagem voltavam 303 (redirecionamento
+    para o login) e as contas apareciam só com as iniciais.
+    """
+    with TestClient(app) as visitante:
+        resposta = visitante.get("/perfil-foto/linktree/marianax", follow_redirects=False)
+
+    assert resposta.status_code == 404
+    assert "location" not in {chave.lower() for chave in resposta.headers}
+
+
 def test_onboarding_abre_no_passo_1_com_tres_etapas(criadora):
     pagina = criadora.cliente.get("/onboarding")
     assert pagina.status_code == 200

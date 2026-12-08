@@ -38,6 +38,9 @@ USER_AGENT = (
 
 CHAVE_CACHE = "perfil_publico_cache"
 CACHE_HORAS_PADRAO = 24
+# Versão do que vai guardado no cache. A 2 é a primeira que já nasce com a
+# prévia da página (avatar), então entrada antiga sem foto é descartada.
+CACHE_VERSAO = 2
 TENTATIVAS_DIA_PADRAO = 20
 
 TEXTOS = {
@@ -174,7 +177,15 @@ def _cache_obter(plataforma: str, arroba: str) -> dict | None:
     if datetime.now(timezone.utc) - quando > timedelta(hours=horas):
         return None
     perfil = dados.get("perfil")
-    return perfil if isinstance(perfil, dict) else None
+    if not isinstance(perfil, dict):
+        return None
+    if not perfil.get("foto_remota") and dados.get("versao") != CACHE_VERSAO:
+        # Guardado antes de a prévia da página entrar na consulta: ficou sem
+        # avatar e não dá para saber se a página não tinha foto ou se a foto
+        # só não era lida. Consulta de novo uma vez; a entrada nova já nasce
+        # com a versão atual e, a partir daí, o cache volta a valer.
+        return None
+    return perfil
 
 
 def _cache_salvar(plataforma: str, arroba: str, perfil: dict) -> None:
@@ -186,6 +197,7 @@ def _cache_salvar(plataforma: str, arroba: str, perfil: dict) -> None:
             json.dumps(
                 {
                     "em": datetime.now(timezone.utc).isoformat(),
+                    "versao": CACHE_VERSAO,
                     "perfil": perfil,
                 },
                 ensure_ascii=False,
@@ -236,6 +248,15 @@ def foto_publica(plataforma: str, arroba: str) -> tuple[bytes, str]:
         return b"", ""
     resultado = coletor.buscar_imagem(remota, gatilho="perfil_avatar")
     if resultado.estado != "ok" or not resultado.conteudo:
+        # Sem isso o log só mostrava o 404 do endereço, sem dizer se o site de
+        # origem recusou a imagem ou se o avatar nunca existiu.
+        logger.info(
+            "Avatar de %s @%s não veio (%s): %s",
+            chave[0],
+            chave[1],
+            resultado.motivo_codigo or resultado.estado,
+            remota,
+        )
         return b"", ""
     tipo = resultado.tipo or "image/jpeg"
     _FOTOS[chave] = (agora, resultado.conteudo, tipo)

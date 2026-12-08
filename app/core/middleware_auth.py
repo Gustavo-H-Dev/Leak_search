@@ -26,6 +26,13 @@ ROTAS_PUBLICAS = {
     "/tema",
 }
 
+# Caminhos que não pedem sessão: o CSS/JS das telas de visitante e o avatar
+# público de um perfil (a mesma imagem que qualquer pessoa vê na plataforma).
+# O avatar ficava atrás do login e, quando a sessão não chegava junto do pedido
+# da imagem, o navegador recebia um redirecionamento e a conta aparecia só com
+# as iniciais na busca do passo 1.
+PREFIXOS_PUBLICOS = ("/static/", "/perfil-foto/")
+
 
 class AutenticacaoMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
@@ -42,8 +49,8 @@ class AutenticacaoMiddleware(BaseHTTPMiddleware):
 
         request.state.user = usuario
         # CSS e JS do design system precisam carregar tambem nas telas de
-        # visitante (login e cadastro).
-        if request.url.path.startswith("/static/"):
+        # visitante (login e cadastro); o avatar público idem.
+        if request.url.path.startswith(PREFIXOS_PUBLICOS):
             return await call_next(request)
         if request.url.path not in ROTAS_PUBLICAS and usuario is None:
             destino = quote(request.url.path)
