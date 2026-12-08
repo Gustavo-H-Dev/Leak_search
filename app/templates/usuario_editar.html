@@ -35,7 +35,10 @@
     <label class="field-label" for="nome-publico">Nome público</label>
     <input id="nome-publico" name="nome_publico" value="{{ usuario.public_name or '' }}" maxlength="80" required>
     <label class="field-label" for="arroba">Instagram (@)</label>
-    <input id="arroba" name="arroba" value="{{ usuario.public_handle or '' }}" maxlength="31" required>
+    <input id="arroba" name="arroba" value="{{ usuario.public_handle or arroba_busca or '' }}" maxlength="31" required>
+    {% if not usuario.public_handle and arroba_busca %}
+    <p>Vem das páginas dela: o @ já foi achado e será gravado ao salvar.</p>
+    {% endif %}
     <label class="field-label" for="role">Papel</label>
     <select id="role" name="role">
       <option value="cliente"{% if usuario.role == "cliente" %} selected{% endif %}>Cliente (criadora)</option>
@@ -93,6 +96,45 @@
     <button type="submit">Salvar alterações</button>
     <a class="button button-secondary" href="/usuarios">Cancelar</a>
   </form>
+
+  <section class="ds-card">
+    <h2 class="ds-card__titulo">Páginas desta criadora</h2>
+    {% if perfis_monitorados %}
+    <ul class="ds-lista">
+      {% for perfil in perfis_monitorados %}
+      <li class="ds-lista__item">
+        <div>
+          <p class="ds-lista__titulo">@{{ perfil.arroba }}</p>
+          <p class="ds-lista__texto">{{ plataformas.get(perfil.plataforma, perfil.plataforma) }}</p>
+        </div>
+        <span class="ds-badge ds-badge--neutro">{{ perfil.status }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="ds-card__texto">Nenhum perfil cadastrado ainda.</p>
+    {% endif %}
+
+    {% if paginas_oficiais %}
+    <ul class="ds-lista">
+      {% for pagina in paginas_oficiais %}
+      <li class="ds-lista__item">
+        <div>
+          <p class="ds-lista__titulo">{{ pagina.url }}</p>
+          <p class="ds-lista__texto">Página oficial · {{ pagina.origem }}</p>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+
+    {% if arrobas_descobertos %}
+    <p class="ds-card__texto">
+      Arrobas achados na bio:
+      {% for item in arrobas_descobertos %}@{{ item.arroba }}{% if not loop.last %} · {% endif %}{% endfor %}
+    </p>
+    {% endif %}
+  </section>
 
   <section class="ds-card">
     <h2 class="ds-card__titulo">Modo da busca</h2>

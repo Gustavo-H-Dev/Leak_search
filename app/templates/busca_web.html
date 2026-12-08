@@ -50,7 +50,7 @@
     <select id="busca-criadora" name="target_user_id" required>
       {% for usuario in target_users %}
       <option value="{{ usuario.id }}" {% if target_user_id == usuario.id %}selected{% endif %}>
-        {% if usuario.public_name and usuario.public_handle %}{{ usuario.public_name }} (@{{ usuario.public_handle }}) — {{ usuario.username }}{% else %}{{ usuario.username }} — perfil de busca incompleto{% endif %}
+        {% if usuario.perfil_completo %}{{ usuario.public_name or usuario.username }} (@{{ usuario.arroba_busca }}) — {{ usuario.username }}{% else %}{{ usuario.username }} — perfil de busca incompleto{% endif %}
       </option>
       {% endfor %}
     </select>

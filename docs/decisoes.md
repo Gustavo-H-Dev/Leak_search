@@ -2043,3 +2043,24 @@ fileiras de pílulas pareciam dois recortes concorrentes da mesma fila — e
 - **O que não mudou:** `?faixa=N` continua filtrando a lista pela mesma regra
   (`revisao_core.filtrar_faixa`), a paginação continua levando a faixa junto, e
   o resumo "Como cada faixa está acertando" segue igual.
+
+### D144 — O @ do perfil monitorado vale para a busca
+
+A criadora achou o @ dela no passo 1, mas a busca na web recusava a conta com
+"precisa completar o nome público e a arroba": o @ ficou guardado em
+`perfil_monitorado`, e a página olhava só para `users.public_handle`. A
+pendência do admin e a lista de criadoras repetiam o mesmo erro.
+
+- **Escolhido:** um @ só para todas as leituras, por ordem: `public_handle`,
+  depois o Instagram do perfil monitorado, depois os outros perfis monitorados e
+  os arrobas descobertos na bio. Nome público e qualquer um desses arrobas já
+  liberam a busca (`_perfil_pronto_para_busca`).
+- **Alternativa descartada:** copiar o @ para `public_handle` só no momento da
+  busca — gravaria dado sem a criadora pedir e deixaria a tela dela sem mostrar
+  o que a busca vai usar.
+- **Edição da criadora:** a tela do admin passou a listar os perfis
+  monitorados, as páginas oficiais e os arrobas achados na bio; quando o campo
+  do @ está vazio, ele aparece preenchido com o valor encontrado e é gravado ao
+  salvar.
+- **Menu:** "Busca na web" saiu do menu Mais da conta e ficou só em
+  Administração, para o admin não ver duas portas para a mesma tela.

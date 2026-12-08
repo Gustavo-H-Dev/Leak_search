@@ -165,3 +165,31 @@ def test_home_lista_pendencias_do_admin(ambiente):
     cliente = TestClient(app)
     _entrar(cliente, "cliente_operacao")
     assert "PRÓXIMOS PASSOS" not in cliente.get("/").text
+
+
+def test_busca_usa_o_arroba_do_perfil_monitorado(ambiente):
+    alvo = ambiente["cliente"]
+    db.atualizar_perfil_busca(alvo, "Mari", "")
+    db.adicionar_perfil_monitorado(alvo, "instagram", "mari")
+    admin = TestClient(app)
+    _entrar(admin, "admin_operacao")
+    pagina = admin.get(f"/busca-web?target_user_id={alvo}")
+    assert pagina.status_code == 200
+    assert "precisa completar o nome público e a arroba" not in pagina.text
+    assert "(@mari)" in pagina.text
+
+
+def test_edicao_da_criadora_mostra_as_paginas_dela(ambiente):
+    alvo = ambiente["cliente"]
+    db.atualizar_perfil_busca(alvo, "Mari", "")
+    db.adicionar_perfil_monitorado(alvo, "instagram", "mari")
+    db.adicionar_pagina_oficial(alvo, "https://mari.com", "mari.com", "onboarding")
+    admin = TestClient(app)
+    _entrar(admin, "admin_operacao")
+    pagina = admin.get(f"/usuarios/{alvo}/editar")
+    assert pagina.status_code == 200
+    assert "Páginas desta criadora" in pagina.text
+    assert "@mari" in pagina.text
+    assert "Instagram" in pagina.text
+    assert "https://mari.com" in pagina.text
+    assert 'value="mari"' in pagina.text

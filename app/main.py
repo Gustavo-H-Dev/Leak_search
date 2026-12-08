@@ -1208,7 +1208,7 @@ def _pendencias_de_operacao():
     for usuario in db.listar_usuarios():
         nome = usuario["public_name"] or usuario["username"]
         link = f"/usuarios/{usuario['id']}/editar"
-        if not (usuario["public_name"] and usuario["public_handle"]):
+        if not _perfil_pronto_para_busca(usuario):
             pendencias.append(
                 {
                     "usuario": nome,
@@ -2438,6 +2438,11 @@ def _contexto_usuario_editar(
         "sugestao": db.sugestao_estrategia(usuario["id"]),
         "escaladas": db.listar_escaladas(usuario["id"]),
         "modo_busca": db.modo_busca_da_conta(usuario["id"]),
+        "arroba_busca": _arroba_para_busca(usuario),
+        "perfis_monitorados": db.listar_perfis_monitorados(usuario["id"]),
+        "plataformas": perfis_core.PLATAFORMAS_OFERECIDAS,
+        "paginas_oficiais": db.listar_paginas_oficiais(usuario["id"]),
+        "arrobas_descobertos": db.listar_arrobas_descobertos(usuario["id"]),
     }
 
 
@@ -4485,8 +4490,42 @@ def _config_vazamentos():
     return list(config["termos"]), list(config["sites"])
 
 
+def _arroba_para_busca(alvo) -> str:
+    """@ que a busca usa: o do perfil de busca ou o que ja existe na conta.
+
+    O passo 1 guarda o @ no perfil monitorado. Quando ele ainda nao foi
+    copiado para o perfil de busca, a busca usa o que existe em vez de
+    recusar a criadora por falta de arroba.
+    """
+    propria = (dict(alvo).get("public_handle") or "").strip().lstrip("@")
+    if propria:
+        return propria
+    do_instagram = perfis_core.arroba_instagram(alvo["id"])
+    if do_instagram:
+        return do_instagram
+    arrobas = _arrobas_para_busca(alvo)
+    return arrobas[0] if arrobas else ""
+
+
+def _perfil_pronto_para_busca(alvo) -> bool:
+    """Nome publico e algum @ conhecido: e o que a busca manual exige."""
+    nome = (dict(alvo).get("public_name") or "").strip()
+    return bool(nome and _arroba_para_busca(alvo))
+
+
 def _termos_busca(usuario):
-    return f"{usuario['public_name']} @{usuario['public_handle']}"
+    return f"{usuario['public_name']} @{_arroba_para_busca(usuario)}"
+
+
+def _usuarios_para_busca():
+    """Contas da lista do admin, com o @ que a busca vai usar de fato."""
+    alvos = []
+    for usuario in db.listar_usuarios_para_busca():
+        dados = dict(usuario)
+        dados["arroba_busca"] = _arroba_para_busca(dados)
+        dados["perfil_completo"] = _perfil_pronto_para_busca(dados)
+        alvos.append(dados)
+    return alvos
 
 
 def _contexto_busca_web(request: Request, target_user_id: int = 0, **valores):
@@ -4519,13 +4558,11 @@ def _contexto_busca_web(request: Request, target_user_id: int = 0, **valores):
         "target_user": alvo,
         "target_user_id": target_user_id,
         "target_users": (
-            db.listar_usuarios_para_busca()
+            _usuarios_para_busca()
             if request.state.user["role"] == "admin"
             else []
         ),
-        "perfil_busca_completo": bool(
-            alvo["public_name"] and alvo["public_handle"]
-        ),
+        "perfil_busca_completo": _perfil_pronto_para_busca(alvo),
         "fotos": fotos,
         "sites_vazados": db.listar_sites_vazados(target_user_id),
         "paginas_oficiais": db.listar_paginas_oficiais(target_user_id),
@@ -4534,9 +4571,7 @@ def _contexto_busca_web(request: Request, target_user_id: int = 0, **valores):
             _status_vazamento(target_user_id)
         ),
         "query_perfil": (
-            _termos_busca(alvo)
-            if alvo["public_name"] and alvo["public_handle"]
-            else ""
+            _termos_busca(alvo) if _perfil_pronto_para_busca(alvo) else ""
         ),
     }
     contexto.update(valores)
@@ -4738,11 +4773,7 @@ async def buscar_serpapi(
         provedor = "serpapi"
     alvo = _usuario_alvo_busca(request, target_user_id)
     target_user_id = alvo["id"]
-    query = (
-        _termos_busca(alvo)
-        if alvo["public_name"] and alvo["public_handle"]
-        else ""
-    )
+    query = _termos_busca(alvo) if _perfil_pronto_para_busca(alvo) else ""
     contexto = {
         "api_ativa": api,
         "provedor_selecionado": provedor,
@@ -4867,7 +4898,7 @@ async def buscar_vazamentos(
     def erro(mensagem):
         return _contexto_serpapi(request, target_user_id, erro=mensagem)
 
-    if not (alvo["public_name"] and alvo["public_handle"]):
+    if not _perfil_pronto_para_busca(alvo):
         return erro("Complete o nome público e a arroba no perfil de busca.")
     ok, mensagem = _iniciar_busca_de_vazamentos(alvo, tarefas)
     if not ok:
