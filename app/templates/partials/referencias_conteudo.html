@@ -52,6 +52,32 @@
       <button type="submit" class="ds-btn ds-btn--primario">Adicionar à minha base</button>
     </form>
   </section>
+
+  <section class="ds-card" aria-labelledby="perfil-publico">
+    <h2 class="ds-card__titulo" id="perfil-publico">Do seu perfil público</h2>
+    {% if base.perfil_instagram %}
+    <p class="ds-card__texto">
+      Lê até {{ base.amostra }} foto(s) pública(s) do @{{ base.perfil_instagram }}
+      que você cadastrou. Delas fica só a impressão digital e uma prévia pequena;
+      a foto original não é guardada. Isso acontece sozinho quando o perfil é
+      confirmado e o consentimento de imagem está ativo; use o botão para buscar
+      de novo.
+    </p>
+    <form method="post" action="/conta/imagens/perfil" class="ds-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="ds-btn ds-btn--secundario"
+              {% if base.perfil_em_andamento %}disabled{% endif %}>
+        {{ "Buscando agora…" if base.perfil_em_andamento else "Buscar fotos do perfil" }}
+      </button>
+    </form>
+    {% else %}
+    <p class="ds-card__texto">
+      Para trazer as fotos públicas do seu perfil, cadastre o seu Instagram
+      ativo em <a class="text-primaria-clara" href="/onboarding?passo=1">Perfis</a>.
+      Sem ele, a comparação usa só o que você e a equipe enviarem aqui.
+    </p>
+    {% endif %}
+  </section>
   {% endif %}
 
   {% if base.contagem.total %}

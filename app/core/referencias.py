@@ -696,9 +696,36 @@ def enfileirar_perfil(criadora_id: int, *, ator=None, em_nome_de: int = 0) -> in
         raise ErroMidia(
             "Esta criadora ainda não tem um @ do Instagram ativo nos perfis monitorados."
         )
+    if db.tem_referencia_job(criadora_id, "perfil", ("pendente", "processando")):
+        # A tela também desabilita o botão, mas o pedido pode chegar duas vezes.
+        raise ErroMidia(
+            "Já existe uma leitura do perfil em andamento. Espere ela terminar."
+        )
     return db.criar_referencia_job(
         criadora_id, tipo="perfil", mensagem="Lendo as imagens públicas do perfil."
     )
+
+
+def importar_perfil_automatico(criadora_id: int) -> int | None:
+    """Lê uma vez o @ confirmado no cadastro, sem a criadora pedir de novo.
+
+    Só entra quando o consentimento de imagem já existe, há um Instagram ativo e
+    a base ainda não tem nenhuma foto pública. Uma leitura já pedida (mesmo que
+    tenha falhado) não se repete sozinha: a próxima é um pedido explícito na
+    tela, para não gastar consultas a cada gravação do passo 1.
+    """
+    if not consentimento.avaliar(criadora_id, "imagem").get("ok"):
+        return None
+    if not _handle_instagram(criadora_id):
+        return None
+    if db.contar_referencias_por_origem(criadora_id, "perfil_publico"):
+        return None
+    if db.tem_referencia_job(criadora_id, "perfil"):
+        return None
+    try:
+        return enfileirar_perfil(criadora_id, em_nome_de=criadora_id)
+    except ErroMidia:
+        return None
 
 
 def processar_job(job_id: int, *, ator=None, em_nome_de: int = 0) -> dict:
@@ -892,6 +919,12 @@ def resumo(criadora_id: int) -> dict:
         "limite": limite_por_criadora(),
         "amostra": amostra_perfil(),
         "configuracao": configuracao(),
+        # O @ que a leitura pública usa e se já há uma em andamento: a tela
+        # mostra o botão com isso em vez de deixar a criadora clicar no escuro.
+        "perfil_instagram": _handle_instagram(criadora_id),
+        "perfil_em_andamento": db.tem_referencia_job(
+            criadora_id, "perfil", ("pendente", "processando")
+        ),
     }
 
 

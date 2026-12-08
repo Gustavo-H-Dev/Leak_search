@@ -1667,6 +1667,7 @@ def historico_de_execucoes(request: Request):
 @app.post("/onboarding/perfis", dependencies=_csrf())
 def salvar_perfis_monitorados(
     request: Request,
+    tarefas: BackgroundTasks,
     plataforma: list[str] = Form([]),
     arroba: list[str] = Form([]),
     confirmacao: list[str] = Form([]),
@@ -1761,6 +1762,7 @@ def salvar_perfis_monitorados(
             request, destino, 1, "mensagem", "Nenhum perfil novo para salvar."
         )
     _espelhar_instagram_no_perfil_de_busca(criadora_id, instagram_salvo)
+    _talvez_importar_perfil_automatico(criadora_id, tarefas)
     texto_salvo = f"{adicionados} perfil(is) salvo(s)."
     if pagina_salva:
         texto_salvo += " Página adicionada."
@@ -2278,6 +2280,7 @@ async def salvar_imagens_do_onboarding(
             )
         except referencias_core.ErroMidia as erro:
             return _redirecionar_com("/onboarding", 3, "erro", str(erro))
+    _talvez_importar_perfil_automatico(criadora_id, tarefas)
     perfis_core.marcar_imagens_vistas(criadora_id)
     return _redirecionar_com(
         "/onboarding",
@@ -2285,6 +2288,22 @@ async def salvar_imagens_do_onboarding(
         "mensagem",
         texto or "Tudo certo por aqui. Falta só autorizar a busca.",
     )
+
+
+def _talvez_importar_perfil_automatico(
+    criadora_id: int, tarefas: BackgroundTasks
+) -> None:
+    """Base de comparação nasce junto com o perfil confirmado (D142).
+
+    Silencioso de propósito: o passo 1 e o passo 3 não mudam de resposta por
+    causa disto. Se não há consentimento, @ ativo ou se a base já tem foto
+    pública, nada acontece.
+    """
+    job_id = referencias_core.importar_perfil_automatico(criadora_id)
+    if job_id:
+        tarefas.add_task(
+            referencias_core.processar_job, job_id, em_nome_de=criadora_id
+        )
 
 
 @app.post("/onboarding/imagens/pular", dependencies=_csrf())
@@ -7686,6 +7705,32 @@ def apagar_referencias_da_criadora(request: Request):
     return _ir_para_conta(
         "imagens",
         mensagem=f"{quantidade} referência(s) apagada(s). Nenhuma foto é guardada.",
+    )
+
+
+@app.post("/conta/imagens/perfil", dependencies=_csrf())
+def ler_imagens_do_perfil_da_criadora(request: Request, tarefas: BackgroundTasks):
+    """A criadora pede a leitura do @ dela sem depender do operador (D142)."""
+    usuario = request.state.user
+    if usuario["role"] == "operador":
+        raise HTTPException(status_code=403, detail="Use o console do operador.")
+    try:
+        job_id = referencias_core.enfileirar_perfil(
+            usuario["id"], ator=dict(usuario), em_nome_de=usuario["id"]
+        )
+    except referencias_core.SemConsentimento as erro:
+        return _ir_para_conta("imagens", erro=str(erro))
+    except referencias_core.ErroMidia as erro:
+        return _ir_para_conta("imagens", erro=str(erro))
+    tarefas.add_task(
+        referencias_core.processar_job,
+        job_id,
+        ator=dict(usuario),
+        em_nome_de=usuario["id"],
+    )
+    return _ir_para_conta(
+        "imagens",
+        mensagem="Lendo as fotos públicas do perfil. A base atualiza em instantes.",
     )
 
 

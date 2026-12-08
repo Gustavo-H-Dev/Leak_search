@@ -515,3 +515,120 @@ def test_revisao_mostra_o_botao_das_fotos_de_comparacao(ambiente):
     pagina = operador.get(f"/revisao?target_user_id={ambiente['criadora']}")
     assert pagina.status_code == 200
     assert "Fotos de comparação" not in pagina.text
+
+
+def _falso_importar_do_perfil(monkeypatch):
+    """Troca a leitura da rede por uma imagem sintética com prévia pública."""
+    chamadas = []
+
+    def falso(criadora_id, *, ator=None, em_nome_de=0):
+        chamadas.append(criadora_id)
+        resultado = referencias.adicionar_imagem(
+            criadora_id,
+            _imagem_bytes(deslocamento=len(chamadas) * 7),
+            origem="perfil_publico",
+            midia_origem=f"post-{len(chamadas)}",
+            ator=ator,
+            em_nome_de=em_nome_de,
+        )
+        return {
+            "ok": True,
+            "adicionadas": 0 if resultado["duplicada"] else 1,
+            "duplicadas": 1 if resultado["duplicada"] else 0,
+            "falhas": 0,
+            "perfil": "anaanax",
+        }
+
+    monkeypatch.setattr(referencias, "importar_do_perfil", falso)
+    return chamadas
+
+
+def test_base_automatica_do_perfil_roda_uma_vez_so(ambiente, monkeypatch):
+    # Sem consentimento de imagem não há leitura nenhuma.
+    assert referencias.importar_perfil_automatico(ambiente["criadora"]) is None
+
+    _consentir(ambiente)
+    chamadas = _falso_importar_do_perfil(monkeypatch)
+    job_id = referencias.importar_perfil_automatico(ambiente["criadora"])
+    assert job_id
+    # Com um job já pedido, nem a automação nem um pedido novo duplicam.
+    assert referencias.importar_perfil_automatico(ambiente["criadora"]) is None
+    with pytest.raises(referencias.ErroMidia):
+        referencias.enfileirar_perfil(ambiente["criadora"])
+
+    referencias.processar_job(job_id)
+    assert chamadas == [ambiente["criadora"]]
+    assert db.contar_referencias_imagem(ambiente["criadora"])["fotos"] == 1
+    assert db.contar_referencias_por_origem(
+        ambiente["criadora"], "perfil_publico"
+    ) == 1
+
+    # Com a base pública já preenchida, gravar o passo 1 de novo não relê.
+    assert referencias.importar_perfil_automatico(ambiente["criadora"]) is None
+    assert chamadas == [ambiente["criadora"]]
+
+
+def test_passo_1_ja_com_consentimento_traz_as_fotos_do_perfil(ambiente, monkeypatch):
+    _consentir(ambiente)
+    chamadas = _falso_importar_do_perfil(monkeypatch)
+    cliente = TestClient(app)
+    token = _entrar(cliente, "criadora_v1", "/onboarding?passo=1")
+
+    resposta = cliente.post(
+        "/onboarding/perfis",
+        data={"csrf_token": token, "plataforma": ["x"], "arroba": ["ana_no_x"]},
+        follow_redirects=False,
+    )
+    assert resposta.status_code == 303
+    assert chamadas == [ambiente["criadora"]]
+    assert db.contar_referencias_imagem(ambiente["criadora"])["fotos"] == 1
+    jobs = [job for job in db.listar_referencia_jobs(ambiente["criadora"]) if job["tipo"] == "perfil"]
+    assert jobs and jobs[0]["status"] == "concluido"
+
+
+def test_consentimento_do_passo_3_ja_traz_as_fotos_do_perfil(ambiente, monkeypatch):
+    _falso_importar_do_perfil(monkeypatch)
+    cliente = TestClient(app)
+    token = _entrar(cliente, "criadora_v1", "/onboarding?passo=3")
+
+    resposta = cliente.post(
+        "/onboarding/imagens",
+        data={"csrf_token": token, "aceite_imagem": "on", "titularidade": "on"},
+        follow_redirects=False,
+    )
+    assert resposta.status_code == 303
+    assert db.contar_referencias_imagem(ambiente["criadora"])["fotos"] == 1
+
+
+def test_criadora_busca_as_fotos_do_perfil_na_tela_de_imagens(ambiente, monkeypatch):
+    _consentir(ambiente)
+    chamadas = _falso_importar_do_perfil(monkeypatch)
+    cliente = TestClient(app)
+    token = _entrar(cliente, "criadora_v1")
+
+    pagina = cliente.get("/conta?secao=imagens")
+    assert pagina.status_code == 200
+    assert "Do seu perfil público" in pagina.text
+    assert "@anaanax" in pagina.text
+    assert "Buscar fotos do perfil" in pagina.text
+
+    resposta = cliente.post(
+        "/conta/imagens/perfil", data={"csrf_token": token}, follow_redirects=False
+    )
+    assert resposta.status_code == 303
+    assert chamadas == [ambiente["criadora"]]
+    jobs = [job for job in db.listar_referencia_jobs(ambiente["criadora"]) if job["tipo"] == "perfil"]
+    assert jobs and jobs[0]["status"] == "concluido"
+    assert db.contar_referencias_imagem(ambiente["criadora"])["fotos"] == 1
+
+
+def test_tela_de_imagens_sem_instagram_ensina_o_caminho(ambiente, monkeypatch):
+    _consentir(ambiente)
+    with db.conexao() as conn:
+        conn.execute("UPDATE perfil_monitorado SET status = 'pausado'")
+    cliente = TestClient(app)
+    _entrar(cliente, "criadora_v1")
+
+    pagina = cliente.get("/conta?secao=imagens")
+    assert "cadastre o seu Instagram" in pagina.text
+    assert "Buscar fotos do perfil" not in pagina.text

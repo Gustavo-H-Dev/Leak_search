@@ -9913,6 +9913,18 @@ def contar_referencias_imagem(criadora_id):
     }
 
 
+def contar_referencias_por_origem(criadora_id, origem):
+    """Quantas linhas da base vieram de uma origem (sem olhar o tipo)."""
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT COUNT(*) AS total FROM referencia_imagem"
+            " WHERE criadora_id = ? AND origem = ?",
+            (int(criadora_id), (origem or "")[:40]),
+        ).fetchone()
+    resumo = dict(linha) if linha else {}
+    return int(resumo.get("total") or 0)
+
+
 def referencia_por_midia(criadora_id, midia_origem):
     with conexao() as conn:
         linha = conn.execute(
@@ -10811,6 +10823,19 @@ def listar_referencia_jobs(criadora_id, limite=10):
                 (int(criadora_id), max(1, int(limite))),
             ).fetchall()
         ]
+
+
+def tem_referencia_job(criadora_id, tipo, status=None):
+    """Existe algum job desse tipo? Com ``status``, só desses estados."""
+    sql = "SELECT 1 FROM referencia_job WHERE criadora_id = ? AND tipo = ?"
+    parametros = [int(criadora_id), (tipo or "")[:20]]
+    if status:
+        estados = tuple(str(estado) for estado in status)
+        sql += " AND status IN (" + ",".join("?" for _ in estados) + ")"
+        parametros.extend(estados)
+    sql += " LIMIT 1"
+    with conexao() as conn:
+        return conn.execute(sql, tuple(parametros)).fetchone() is not None
 
 
 def cancelar_referencia_jobs(criadora_id):

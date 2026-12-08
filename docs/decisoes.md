@@ -1987,3 +1987,33 @@ lista.
 - **O que não mudou.** Perfil em cache com foto continua sendo servido sem
   consultar; o limite diário continua existindo e a mensagem continua a mesma
   quando não há nem cache nem permissão para consultar.
+
+### D142 — A base de comparação nasce junto com o perfil confirmado
+
+A criadora perguntou por que "Fotos de comparação" mostrava 0 fotos com a busca
+já rodando. O painel estava certo: a base só se enchia com envio dela em
+`Conta → Imagens` ou com o botão do operador, e nenhum dos dois é o que o
+produto promete no passo 3 ("a busca continua pelas fotos públicas do seu
+perfil"). A origem existia no código (`importar_do_perfil`), mas ninguém a
+chamava.
+
+- **Gatilho automático.** Ao gravar o passo 1 com um Instagram ativo e ao
+  registrar o consentimento de imagem (passo 3, ou a tela de autorização), o
+  sistema enfileira uma leitura do @ confirmado e a processa em segundo plano,
+  como se fosse um envio. Vale a ordem que acontecer: quem confirma o perfil
+  depois do consentimento cai no passo 1; quem dá o consentimento depois do
+  perfil cai no passo 3. A resposta dessas telas não muda por causa disso.
+- **Uma vez só, de propósito.** Não relê quando a base já tem alguma foto
+  pública nem quando já existe job de perfil (mesmo com erro). Assim, salvar o
+  passo 1 várias vezes ou um provedor fora do ar não viram consultas em série.
+  Para ler de novo, é um pedido explícito — o botão novo.
+- **Botão na tela da criadora.** `Conta → Imagens` ganhou "Buscar fotos do
+  perfil", que usa o mesmo caminho do console do operador
+  (`enfileirar_perfil` + `processar_job`) em nome dela. Sem Instagram ativo, a
+  tela explica que é preciso cadastrar um; com leitura em andamento, o botão
+  fica desabilitado e o pedido duplicado é recusado no servidor.
+- **O que continua igual.** Nada de pixel guardado: do perfil público fica só o
+  hash e a prévia pequena que já existia (D136), e o upload comum continua sem
+  prévia. A leitura respeita o consentimento de imagem, o limite da conta e o
+  robots.txt de cada site — só a miniatura pública do resultado do Google é
+  baixada.
