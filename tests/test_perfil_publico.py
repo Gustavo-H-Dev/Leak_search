@@ -1,5 +1,6 @@
 """Consulta do perfil público usada no modal de confirmação das plataformas."""
 
+import base64
 import json
 from datetime import datetime, timezone
 from unittest.mock import patch
@@ -23,8 +24,10 @@ def _resposta(status=200, corpo_json=None, texto="", url="https://exemplo.com"):
 @pytest.fixture(autouse=True)
 def limpar_fotos_em_memoria():
     perfil_publico._FOTOS.clear()
+    perfil_publico._REMOTAS.clear()
     yield
     perfil_publico._FOTOS.clear()
+    perfil_publico._REMOTAS.clear()
 
 
 @pytest.fixture()
@@ -302,6 +305,36 @@ def test_cache_antigo_sem_avatar_e_consultado_de_novo(banco, monkeypatch):
 
     assert requisitar.called
     assert perfil["foto"] == "/perfil-foto/tiktok/marianax"
+
+
+def test_avatar_embutido_na_busca_vira_foto(banco, monkeypatch):
+    """O Google às vezes devolve a foto do perfil embutida (data URI)."""
+    monkeypatch.setattr(coletor, "ativo", lambda: True)
+    conteudo = b"\xff\xd8\xff\xe0foto-do-perfil"
+    embutida = base64.b64encode(conteudo).decode()
+    dados, _ = banco
+    dados[f"{perfil_publico.CHAVE_CACHE}:linktree:marianax"] = json.dumps(
+        {
+            "em": datetime.now(timezone.utc).isoformat(),
+            "versao": perfil_publico.CACHE_VERSAO,
+            "perfil": {
+                "nome": "Mari Nax",
+                "link": "https://linktr.ee/marianax",
+                "fonte": "Google (SerpApi)",
+                "foto_remota": f"data:image/jpeg;base64,{embutida}",
+            },
+        }
+    )
+    perfil_publico._lembrar_remota(
+        "linktree", "marianax", f"data:image/jpeg;base64,{embutida}"
+    )
+    with patch.object(
+        coletor, "buscar_imagem", side_effect=AssertionError("não devia baixar")
+    ):
+        imagem, tipo = perfil_publico.foto_publica("linktree", "marianax")
+
+    assert tipo == "image/jpeg"
+    assert imagem == conteudo
 
 
 def test_cache_antigo_com_avatar_continua_valendo(banco, monkeypatch):

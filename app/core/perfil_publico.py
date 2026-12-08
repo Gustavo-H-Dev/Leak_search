@@ -16,6 +16,8 @@ registro para o operador. O avatar é sempre servido pelo próprio site, nunca
 incorporado direto do site de terceiros.
 """
 
+import base64
+import binascii
 import html
 import json
 import logging
@@ -220,8 +222,39 @@ def foto_do_perfil(plataforma: str, arroba: str, remota: str = "") -> str:
     return f"/perfil-foto/{plataforma}/{arroba}"
 
 
+# Endereço do avatar resolvido nesta execução. Fica na memória além do cache
+# do banco porque o pedido da imagem pode chegar depois de o cache expirar (ou
+# em outro processo): aí o avatar existia, mas o `/perfil-foto/...` respondia
+# 404 e a conta aparecia só com as iniciais.
+_REMOTAS: dict[tuple[str, str], tuple[float, str]] = {}
+REMOTA_SEGUNDOS = 24 * 3600
+
+
+def _lembrar_remota(plataforma: str, arroba: str, remota: str) -> None:
+    chave = ((plataforma or "").strip().lower(), (arroba or "").strip().lower())
+    if not remota or not chave[0] or not chave[1]:
+        return
+    if len(_REMOTAS) > 500:
+        _REMOTAS.clear()
+    _REMOTAS[chave] = (time.time(), remota)
+
+
+def _remota_lembrada(plataforma: str, arroba: str) -> str:
+    chave = ((plataforma or "").strip().lower(), (arroba or "").strip().lower())
+    guardado = _REMOTAS.get(chave)
+    if not guardado:
+        return ""
+    if time.time() - guardado[0] > REMOTA_SEGUNDOS:
+        _REMOTAS.pop(chave, None)
+        return ""
+    return guardado[1]
+
+
 def foto_remota(plataforma: str, arroba: str) -> str:
     """URL pública do avatar do perfil já consultado (vazio se não houver)."""
+    lembrada = _remota_lembrada(plataforma, arroba)
+    if lembrada:
+        return lembrada
     dados = _cache_obter(plataforma, arroba)
     if not dados:
         return ""
@@ -230,6 +263,29 @@ def foto_remota(plataforma: str, arroba: str) -> str:
 
 _FOTOS: dict[tuple[str, str], tuple[float, bytes, str]] = {}
 FOTO_CACHE_SEGUNDOS = 1800
+AVATAR_MAX_BYTES = 1024 * 1024
+_TIPOS_AVATAR = {"image/jpeg", "image/png", "image/webp"}
+
+
+def _avatar_embutido(remota: str) -> tuple[bytes, str]:
+    """Miniatura que a busca devolve embutida (data URI), sem baixar nada.
+
+    O Google devolve a foto do perfil assim em parte dos resultados. Sem tratar
+    esse formato o endereço existia, mas o `/perfil-foto/...` respondia 404.
+    """
+    cabecalho, _, corpo = remota.partition(",")
+    if not corpo or ";base64" not in cabecalho:
+        return b"", ""
+    tipo = cabecalho[len("data:") :].split(";")[0].strip().lower()
+    if tipo not in _TIPOS_AVATAR:
+        return b"", ""
+    try:
+        conteudo = base64.b64decode(corpo, validate=False)
+    except (ValueError, binascii.Error):
+        return b"", ""
+    if not conteudo or len(conteudo) > AVATAR_MAX_BYTES:
+        return b"", ""
+    return conteudo, tipo
 
 
 def foto_publica(plataforma: str, arroba: str) -> tuple[bytes, str]:
@@ -246,16 +302,22 @@ def foto_publica(plataforma: str, arroba: str) -> tuple[bytes, str]:
     remota = foto_remota(*chave)
     if not remota or not coletor.ativo():
         return b"", ""
+    if remota.startswith("data:"):
+        conteudo, tipo = _avatar_embutido(remota)
+        if conteudo:
+            _FOTOS[chave] = (agora, conteudo, tipo)
+        return conteudo, tipo
     resultado = coletor.buscar_imagem(remota, gatilho="perfil_avatar")
     if resultado.estado != "ok" or not resultado.conteudo:
         # Sem isso o log só mostrava o 404 do endereço, sem dizer se o site de
-        # origem recusou a imagem ou se o avatar nunca existiu.
-        logger.info(
+        # origem recusou a imagem ou se o avatar nunca existiu. Vai como aviso
+        # porque o app não configura logging e o nível info não chega ao log.
+        logger.warning(
             "Avatar de %s @%s não veio (%s): %s",
             chave[0],
             chave[1],
             resultado.motivo_codigo or resultado.estado,
-            remota,
+            remota[:120],
         )
         return b"", ""
     tipo = resultado.tipo or "image/jpeg"
@@ -598,6 +660,7 @@ def consultar(
             perfil.update(em_cache)
             perfil["estado"] = "encontrado"
             perfil["consulta"] = True
+            _lembrar_remota(plataforma, arroba, str(em_cache.get("foto_remota") or ""))
             perfil["foto"] = foto_do_perfil(plataforma, arroba)
             return perfil
 
@@ -696,9 +759,9 @@ def consultar(
                 "foto_remota": str(dados.get("foto_remota") or ""),
             },
         )
-        perfil["foto"] = foto_do_perfil(
-            plataforma, arroba, remota=str(dados.get("foto_remota") or "")
-        )
+        remota = str(dados.get("foto_remota") or "")
+        _lembrar_remota(plataforma, arroba, remota)
+        perfil["foto"] = foto_do_perfil(plataforma, arroba, remota=remota)
         return perfil
 
     if bloqueado:

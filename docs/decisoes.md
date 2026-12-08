@@ -1940,9 +1940,19 @@ imagem do perfil consultado, sem HTML e sem conteúdo.
   avatar e sem versão) é descartada uma vez e a consulta é refeita; depois
   disso a entrada nova já nasce com versão e volta a valer 24 h. Perfil em
   cache com foto continua sendo servido sem consultar nada.
+- **Endereço do avatar guardado também na memória.** O `/perfil-foto/...`
+  procurava o endereço só no cache do banco: quando o pedido da imagem chegava
+  depois de o cache expirar (ou caía em outro processo), a conta aparecia sem
+  foto mesmo tendo sido encontrada. O endereço resolvido fica agora 24 h na
+  memória da execução, antes do cache do banco.
+- **Miniatura embutida.** Parte dos resultados do Google traz a foto do perfil
+  embutida (`data:image/...`), não como endereço. O servidor decodifica e serve
+  esses bytes direto (JPEG, PNG ou WebP, até 1 MB), sem baixar nada de fora.
 - **Motivo no log.** Quando o avatar não vem, o log diz qual foi a recusa
   (`site_recusou`, `captcha`, `http_404`…) e o endereço, para não ficar só o
-  404 na tela.
+  404 na tela. Vai como **aviso**, não como informação: o app não configura
+  `logging`, então o nível `info` nunca chegou ao log do Render — foi por isso
+  que a recusa do avatar ficou invisível até aqui.
 - **O que continua fora do alcance.** X, Reddit, Linktree, Facebook e Instagram
   recusam a leitura da página por `robots.txt`/captcha; para elas a foto vem da
   miniatura do resultado do Google (SerpApi) — é por isso que Linktree aparece
