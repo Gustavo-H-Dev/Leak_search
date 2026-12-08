@@ -9076,11 +9076,18 @@ def listar_resolucoes_perfil(limite=100):
 
 
 def contar_resolucoes_perfil_dia(criadora_id):
-    """Tentativas de hoje, para o limite por criadora."""
+    """Perfis consultados hoje, para o limite por criadora.
+
+    Uma consulta de perfil pode gravar várias linhas (uma por estratégia) e a
+    busca do passo 1 consulta todas as plataformas de uma vez. Contando linha
+    a linha, uma única busca gastava o limite do dia inteiro e as contas que
+    não estavam em cache deixavam de aparecer.
+    """
     hoje = _agora_utc()[:10]
     with conexao() as conn:
         linha = conn.execute(
-            "SELECT COUNT(*) AS total FROM perfil_resolucao"
+            "SELECT COUNT(DISTINCT plataforma || '@' || arroba) AS total"
+            " FROM perfil_resolucao"
             " WHERE criadora_id = ? AND substr(criado_em, 1, 10) = ?",
             (criadora_id, hoje),
         ).fetchone()

@@ -154,7 +154,13 @@ def _chave_cache(plataforma: str, arroba: str) -> str:
     return f"{CHAVE_CACHE}:{plataforma}:{arroba}"
 
 
-def _cache_obter(plataforma: str, arroba: str) -> dict | None:
+def _cache_lido(plataforma: str, arroba: str) -> tuple[dict, bool] | None:
+    """Perfil guardado dentro da validade e se ele nasceu sem avatar.
+
+    O segundo item é True quando a entrada vale, mas foi gravada antes de a
+    prévia da página entrar na consulta: serve para mostrar a conta sem foto
+    se a conferência nova não puder ser feita agora.
+    """
     horas = _cache_horas()
     if not horas:
         return None
@@ -181,12 +187,37 @@ def _cache_obter(plataforma: str, arroba: str) -> dict | None:
     perfil = dados.get("perfil")
     if not isinstance(perfil, dict):
         return None
-    if not perfil.get("foto_remota") and dados.get("versao") != CACHE_VERSAO:
+    sem_avatar = not perfil.get("foto_remota") and dados.get("versao") != CACHE_VERSAO
+    return perfil, sem_avatar
+
+
+def _cache_obter(plataforma: str, arroba: str) -> dict | None:
+    lido = _cache_lido(plataforma, arroba)
+    if not lido or lido[1]:
         # Guardado antes de a prévia da página entrar na consulta: ficou sem
         # avatar e não dá para saber se a página não tinha foto ou se a foto
         # só não era lida. Consulta de novo uma vez; a entrada nova já nasce
         # com a versão atual e, a partir daí, o cache volta a valer.
         return None
+    return lido[0]
+
+
+def _perfil_da_reserva(
+    plataforma: str, arroba: str, perfil: dict, reserva: dict
+) -> dict:
+    """Conta já guardada, mostrada sem foto quando a conferência não deu certo.
+
+    A entrada antiga sem avatar só é descartada para tentar de novo. Enquanto
+    a tentativa nova não acontece (limite do dia, bloqueio ou erro), a conta
+    continua na lista em vez de sumir da busca do passo 1.
+    """
+    perfil.update(reserva)
+    perfil["link"] = perfil["link"] or plataformas_perfil.url_do_perfil(
+        plataforma, arroba
+    )
+    perfil["estado"] = "encontrado"
+    perfil["consulta"] = True
+    perfil["foto"] = foto_do_perfil(plataforma, arroba)
     return perfil
 
 
@@ -654,6 +685,7 @@ def consultar(
     perfil = _base(plataforma, arroba, link)
     perfil["plataforma_nome"] = nome_plataforma
 
+    reserva: dict | None = None
     if not forcar:
         em_cache = _cache_obter(plataforma, arroba)
         if em_cache:
@@ -663,6 +695,9 @@ def consultar(
             _lembrar_remota(plataforma, arroba, str(em_cache.get("foto_remota") or ""))
             perfil["foto"] = foto_do_perfil(plataforma, arroba)
             return perfil
+        lido = _cache_lido(plataforma, arroba)
+        if lido:
+            reserva = lido[0]
 
     if criadora_id:
         limite = _tentativas_por_dia()
@@ -674,6 +709,8 @@ def consultar(
             _registrar(
                 criadora_id, plataforma, arroba, "limite", "erro", 0, "limite diário"
             )
+            if reserva:
+                return _perfil_da_reserva(plataforma, arroba, perfil, reserva)
             raise LimiteDeTentativas(TEXTOS["limite"])
 
     estrategias = plataformas_perfil.estrategias(plataforma)
@@ -763,6 +800,11 @@ def consultar(
         _lembrar_remota(plataforma, arroba, remota)
         perfil["foto"] = foto_do_perfil(plataforma, arroba, remota=remota)
         return perfil
+
+    if reserva:
+        # A conferência de hoje não achou a conta (ou a plataforma recusou):
+        # vale o que já estava guardado, sem foto, em vez de sumir da lista.
+        return _perfil_da_reserva(plataforma, arroba, perfil, reserva)
 
     if bloqueado:
         perfil["estado"] = "bloqueado"

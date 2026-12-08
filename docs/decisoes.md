@@ -1958,3 +1958,32 @@ imagem do perfil consultado, sem HTML e sem conteúdo.
   miniatura do resultado do Google (SerpApi) — é por isso que Linktree aparece
   com foto e outra conta do mesmo @ pode não aparecer. Quando o Google não
   devolve miniatura, a conta mostra as iniciais: não insistimos nem contornamos.
+
+### D141 — O limite do dia vale por perfil, e a conta guardada não some da busca
+
+Depois da D140 a criadora refez a busca do passo 1 e só o Redlinks apareceu —
+com foto. As outras contas, que antes apareciam sem foto, desapareceram da
+lista.
+
+- **Causa.** O `perfil_publico_tentativas_dia` (20) era contado como
+  `COUNT(*)` das linhas de `perfil_resolucao`. Uma consulta de perfil grava uma
+  linha por estratégia (o X, por exemplo, tenta `coletor` e depois
+  `serpapi_site`), e a busca do passo 1 consulta as 10 plataformas de uma vez.
+  Ou seja: uma única busca gastava as 20 tentativas do dia. Antes da D140 as
+  buscas seguintes vinham do cache e não passavam pela checagem; com a
+  invalidação única da entrada sem foto, todas caíram no limite, o endpoint
+  descartou quem não veio de cache e a lista ficou só com o Redlinks (a única
+  entrada que já estava com foto e versão novas).
+- **Correção no limite.** `contar_resolucoes_perfil_dia` passou a contar
+  perfis distintos do dia (`plataforma || '@' || arroba`). Uma busca do passo 1
+  gasta 10, não 20 — é o desenho que o limite sempre descreveu. Configurável em
+  `perfil_publico_tentativas_dia`.
+- **Correção na lista.** A entrada antiga sem avatar continua sendo descartada
+  para tentar de novo, mas agora fica de reserva: se a conferência nova não
+  acontece (limite do dia, bloqueio ou erro) ou não acha a conta, o perfil
+  guardado volta como encontrado, sem foto. Melhor a conta sem foto na lista do
+  que a conta sumindo — foi exatamente o que ela viu. A reserva não é regravada
+  no cache, então a próxima consulta tenta de novo.
+- **O que não mudou.** Perfil em cache com foto continua sendo servido sem
+  consultar; o limite diário continua existindo e a mensagem continua a mesma
+  quando não há nem cache nem permissão para consultar.

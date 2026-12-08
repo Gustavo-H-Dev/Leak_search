@@ -97,6 +97,24 @@ def test_avatar_do_perfil_nao_pede_login(criadora):
     assert "location" not in {chave.lower() for chave in resposta.headers}
 
 
+def test_limite_do_dia_conta_perfis_e_nao_tentativas(criadora):
+    """O limite diário vale por perfil consultado, não por estratégia.
+
+    Uma busca do passo 1 consulta todas as plataformas de uma vez. Contando
+    cada linha, uma única busca gastava o limite do dia e as contas que não
+    estavam em cache deixavam de aparecer na lista.
+    """
+    for estrategia in ("coletor", "serpapi_site"):
+        db.registrar_resolucao_perfil(
+            criadora.id, "x", "marianax", estrategia, "nao_encontrado", 10
+        )
+    db.registrar_resolucao_perfil(
+        criadora.id, "tiktok", "marianax", "oembed", "encontrado", 10
+    )
+
+    assert db.contar_resolucoes_perfil_dia(criadora.id) == 2
+
+
 def test_onboarding_abre_no_passo_1_com_tres_etapas(criadora):
     pagina = criadora.cliente.get("/onboarding")
     assert pagina.status_code == 200

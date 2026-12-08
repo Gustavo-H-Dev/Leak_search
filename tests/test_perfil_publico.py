@@ -360,6 +360,57 @@ def test_cache_antigo_com_avatar_continua_valendo(banco, monkeypatch):
     assert perfil["foto"] == "/perfil-foto/tiktok/marianax"
 
 
+def test_cache_antigo_sem_foto_nao_some_quando_bate_o_limite(banco, monkeypatch):
+    """Conta guardada sem avatar continua na busca mesmo com o limite do dia."""
+    dados, _ = banco
+    dados[f"{perfil_publico.CHAVE_CACHE}:x:marianax"] = json.dumps(
+        {
+            "em": datetime.now(timezone.utc).isoformat(),
+            "perfil": {
+                "nome": "Mari Nax",
+                "link": "https://x.com/marianax",
+                "fonte": "Google (SerpApi)",
+                "foto_remota": "",
+            },
+        }
+    )
+    monkeypatch.setattr(
+        perfil_publico.db, "contar_resolucoes_perfil_dia", lambda criadora_id: 20
+    )
+    with patch.object(
+        perfil_publico, "_requisitar", side_effect=AssertionError("não devia consultar")
+    ):
+        perfil = perfil_publico.consultar("x", "marianax", criadora_id=7)
+
+    assert perfil["estado"] == "encontrado"
+    assert perfil["consulta"] is True
+    assert perfil["nome"] == "Mari Nax"
+    assert perfil["foto"] == ""
+
+
+def test_cache_antigo_sem_foto_volta_quando_a_consulta_falha(banco, sem_chaves):
+    """Sem como conferir de novo, vale a conta guardada em vez de nada."""
+    dados, _ = banco
+    dados[f"{perfil_publico.CHAVE_CACHE}:facebook:fulana"] = json.dumps(
+        {
+            "em": datetime.now(timezone.utc).isoformat(),
+            "perfil": {
+                "nome": "Fulana",
+                "link": "https://facebook.com/fulana",
+                "fonte": "coletor",
+                "foto_remota": "",
+            },
+        }
+    )
+
+    perfil = perfil_publico.consultar("facebook", "fulana")
+
+    assert perfil["estado"] == "encontrado"
+    assert perfil["nome"] == "Fulana"
+    assert perfil["aviso"] == ""
+    assert perfil["foto"] == ""
+
+
 def test_limite_de_tentativas_do_dia(banco, monkeypatch):
     monkeypatch.setattr(
         perfil_publico.db, "contar_resolucoes_perfil_dia", lambda criadora_id: 20
