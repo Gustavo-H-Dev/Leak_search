@@ -560,10 +560,27 @@ def test_faixas_contam_e_filtram_a_fila(ambiente):
         faixa="validado",
     )
 
+    # A criadora tem uma fila só: as faixas não são um segundo conjunto de
+    # filtros na tela dela, e sim uma pista por card.
     pagina = ambiente.cliente.get("/revisao").text
-    assert "Pode ser sua página (1)" in pagina
-    assert "Nome e imagem parecidos (1)" in pagina
-    assert "Nome parecido, imagem diferente (1)" in pagina
+    assert "Pode ser sua página" in pagina
+    assert "Pode ser sua página (1)" not in pagina
+    assert "Nome e imagem parecidos (1)" not in pagina
+
+    # A equipe filtra a pista no seletor do formulário, com as contagens.
+    admin_id = db.criar_usuario(
+        "admin_revisao_faixas",
+        "admin_revisao_faixas@example.com",
+        autenticacao.hash_senha(SENHA),
+    )
+    db.confirmar_email(admin_id)
+    db.atualizar_perfil_usuario(admin_id, "admin")
+    with TestClient(app) as admin:
+        _entrar(admin, "admin_revisao_faixas")
+        equipe = admin.get(f"/revisao?target_user_id={ambiente.ana}").text
+    assert "Pode ser sua página (1)" in equipe
+    assert "Nome e imagem parecidos (1)" in equipe
+    assert "Nome parecido, imagem diferente (1)" in equipe
 
     so_faixa_2 = ambiente.cliente.get("/revisao?faixa=2").text
     assert "https://site-vazado.com/so-nome" in so_faixa_2

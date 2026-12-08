@@ -239,21 +239,6 @@
     </a>
   </nav>
 
-  {% if filtros.ordem == "prioridade" %}
-  <nav class="flex flex-wrap gap-2" aria-label="Faixa da ordem sugerida">
-    <a class="ds-btn ds-btn--pequeno {% if faixa_atual is none %}ds-btn--primario{% else %}ds-btn--fantasma{% endif %}"
-       href="/revisao?{{ consulta_sem_faixa }}">
-      Todas ({{ faixas_contagem.values()|sum }})
-    </a>
-    {% for chave, rotulo in faixas_rotulos.items() %}
-    <a class="ds-btn ds-btn--pequeno {% if faixa_atual == chave %}ds-btn--primario{% else %}ds-btn--fantasma{% endif %}"
-       href="/revisao?{{ consulta_sem_faixa }}&faixa={{ chave }}">
-      {{ rotulo }} ({{ faixas_contagem.get(chave, 0) }})
-    </a>
-    {% endfor %}
-  </nav>
-  {% endif %}
-
   {% if status_atual == "pending" and grupos %}
   <form id="revisao-lote" class="ds-card ds-form" method="post" action="/revisao/acao">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -275,6 +260,7 @@
   <form class="ds-card ds-form" method="get" action="/revisao" aria-label="Filtros da revisão">
     <input type="hidden" name="status" value="{{ status_atual }}">
     <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
+    <input type="hidden" name="aba" value="{{ aba_atual }}">
     <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
       <div class="ds-campo">
         <label class="ds-rotulo" for="filtro-provedor">Provedor</label>
@@ -322,6 +308,17 @@
         </p>
         {% endif %}
       </div>
+      {% if filtros.ordem == "prioridade" %}
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="filtro-faixa">Pista</label>
+        <select class="ds-input" id="filtro-faixa" name="faixa">
+          <option value=""{% if faixa_atual is none %} selected{% endif %}>Todas</option>
+          {% for chave, rotulo in faixas_rotulos.items() %}
+          <option value="{{ chave }}"{% if faixa_atual == chave %} selected{% endif %}>{{ rotulo }} ({{ faixas_contagem.get(chave, 0) }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endif %}
     </div>
     <div class="flex flex-wrap gap-2">
       <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Filtrar</button>

@@ -2017,3 +2017,29 @@ chamava.
   prévia. A leitura respeita o consentimento de imagem, o limite da conta e o
   robots.txt de cada site — só a miniatura pública do resultado do Google é
   baixada.
+
+### D143 — Uma fila só na revisão: faixa vira pista, não segundo filtro
+
+A criadora abriu a revisão no celular e viu duas listas de coisas para revisar,
+com totais diferentes: no topo "Novos (16)" com "Para você ver (12)" e
+"Perfis parecidos (4)"; logo abaixo "Todas (14)" com "Pode ser sua página
+(2)", "Nome parecido, imagem diferente (8)" e "Outros sinais (4)". As duas
+fileiras de pílulas pareciam dois recortes concorrentes da mesma fila — e
+"Pode ser sua página" já está dentro de "Perfis parecidos".
+
+- **Escolhido:** a fileira de tipo (Tudo / Para você ver / Perfis parecidos) fica
+  como o único conjunto de filtros da tela, para todos os papéis. A faixa da
+  ordem sugerida deixa de ser uma fileira de pílulas e vira o seletor "Pista"
+  no formulário de filtros da equipe (Provedor/Site/Nota/Data/Ordenar), com as
+  contagens nas opções.
+- **Alternativas:** (A) manter as duas fileiras e só reduzir o espaçamento — o
+  problema é a duplicidade, não o tamanho; (B) manter a fileira de faixas e
+  esconder a de tipo — a de tipo é a divisão que a criadora entende (fotos para
+  ver x perfis parecidos) e é a que separa o que a imagem já validou.
+- **Motivo:** a faixa continua explicando a ordem e aparece no selo de cada
+  card ("Pode ser sua página", "Nome e imagem parecidos"…), então a criadora
+  não perde a pista; quem precisa filtrar por ela é a equipe. Para ela sobra
+  uma pilha de filtros: estado (Novos/No ar/…) e tipo do resultado.
+- **O que não mudou:** `?faixa=N` continua filtrando a lista pela mesma regra
+  (`revisao_core.filtrar_faixa`), a paginação continua levando a faixa junto, e
+  o resumo "Como cada faixa está acertando" segue igual.
