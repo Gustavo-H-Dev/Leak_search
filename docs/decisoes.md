@@ -2081,3 +2081,21 @@ motor facial não está configurado no servidor (sem `ROSTO_MODELO_ONNX`,
   segue pelo nome e pelos perfis, sem foto.
 - **O que não mudou:** o mínimo de 3 vetores, a criptografia, a trava do motor e
   a regra de que rosto sozinho nunca decide nada.
+
+### D146 — O card de rosto some enquanto o motor está desligado
+
+A criadora decidiu deixar o motor facial desligado. Mesmo com o texto novo da
+D145, o bloco continuava na Revisão pedindo algo que o servidor não faz.
+
+- **Escolhido:** o bloco de reconhecimento facial só aparece quando o motor
+  está disponível ou quando já existe vetor guardado. Sem motor e sem vetor,
+  ele não é renderizado.
+- **Por que o vetor conta:** com vetor guardado, o bloco precisa ficar para
+  manter o botão "Apagar meus dados faciais".
+- **Sem mudança de código para ligar:** ao configurar o motor, o bloco volta
+  sozinho, com o texto da D145.
+- **Consentimento:** fica em Autorização, porque é ali que a criadora revoga o
+  consentimento de biometria. Esconder essa tela tiraria o caminho de
+  revogação.
+- **Fora do escopo:** o modelo do operador (`operador_imagens.html`) não é
+  renderizado por rota nenhuma; não foi tocado.

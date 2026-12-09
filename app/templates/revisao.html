@@ -828,7 +828,7 @@
   </details>
   {% endif %}
 
-  {% if eh_minha_revisao and rosto %}
+  {% if eh_minha_revisao and rosto and (rosto.motor or rosto.total) %}
   <details class="ds-card" aria-labelledby="rosto-titulo">
     <summary class="cursor-pointer text-sm font-semibold text-primaria-clara">
       Reconhecimento facial
