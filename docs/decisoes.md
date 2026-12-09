@@ -2099,3 +2099,17 @@ D145, o bloco continuava na Revisão pedindo algo que o servidor não faz.
   revogação.
 - **Fora do escopo:** o modelo do operador (`operador_imagens.html`) não é
   renderizado por rota nenhuma; não foi tocado.
+
+### D147 — O painel de decisão em lote ganha título e some quando não serve
+
+O painel com "Marque os cards e decida de uma vez", a contagem e os botões
+Vazado / Minha página / Outra pessoa / Não sei aparecia sem título, logo
+abaixo das abas. Parecia um bloco solto, e os botões ficavam apagados porque a
+decisão só vale depois de marcar cards.
+
+- **Escolhido:** o painel ganhou o título "Decidir vários cards de uma vez" e
+  uma frase que diz onde marcar ("Selecionar este card" em cada card) e por que
+  os botões estão apagados.
+- **Some quando não serve:** quando nenhum card da tela pode ser marcado (por
+  exemplo, cards com imagem em dúvida, que não têm a caixa), o painel é
+  escondido pelo `revisao.js`. O recurso em si continua igual.

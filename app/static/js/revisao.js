@@ -130,6 +130,9 @@
     var contagem = document.getElementById("revisao-lote-contagem");
     var botoesLote = lote.querySelectorAll("button[data-lote]");
     var caixas = document.querySelectorAll("[data-lote-check]");
+    // Sem nenhum card selecionavel (por exemplo, cards com imagem em duvida),
+    // o painel nao teria o que fazer; esconde para nao parecer perdido.
+    if (!caixas.length) lote.style.display = "none";
     var atualizarLote = function () {
       var total = document.querySelectorAll("[data-lote-check]:checked").length;
       if (contagem) {

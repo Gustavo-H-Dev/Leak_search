@@ -243,8 +243,12 @@
   <form id="revisao-lote" class="ds-card ds-form" method="post" action="/revisao/acao">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
+    <h2 class="ds-card__titulo m-0">Decidir vários cards de uma vez</h2>
+    <p class="ds-card__texto mt-1 mb-0">
+      Marque "Selecionar este card" nos cards abaixo. Os botões ligam quando
+      houver pelo menos um card marcado.
+    </p>
     <div class="flex flex-wrap items-center gap-2">
-      <p class="ds-card__texto m-0 grow">Marque os cards e decida de uma vez.</p>
       <span class="text-sm text-texto-suave" id="revisao-lote-contagem" role="status">Nenhum selecionado</span>
     </div>
     <div class="flex flex-wrap gap-2">
