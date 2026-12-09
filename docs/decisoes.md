@@ -2113,3 +2113,18 @@ decisão só vale depois de marcar cards.
 - **Some quando não serve:** quando nenhum card da tela pode ser marcado (por
   exemplo, cards com imagem em dúvida, que não têm a caixa), o painel é
   escondido pelo `revisao.js`. O recurso em si continua igual.
+
+## D148 — Salvar a decisão do card com imagem ("É meu", "É outra pessoa", "Não sei")
+
+**Contexto:** no card com imagem em dúvida, tocar em "É meu" mostrava "Não foi
+possível salvar agora." e nada era gravado.
+
+**Causa:** o `revisao_imagem.js` mandava o formulário com `new FormData(form)`.
+O `FormData` não inclui o botão que disparou o envio, então o pedido chegava
+sem o campo `decisao`. O servidor recusava com 422 e a página só conseguia
+dizer "Não foi possível salvar agora."
+
+- **Escolhido:** o script guarda a decisão do botão tocado e a envia no pedido,
+  como o `revisao.js` já faz com o campo `status`.
+- **Sem mudança de servidor:** o endpoint `/revisao/imagem/acao` continua igual;
+o 422 sem `decisao` é o comportamento correto.

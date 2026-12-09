@@ -39,6 +39,14 @@
   if (fechar) fechar.addEventListener("click", esconder);
 
   document.querySelectorAll("form[data-revisao-imagem]").forEach(function (form) {
+    // FormData nao inclui o botao que submeteu; guardamos a decisao escolhida
+    // para o servidor nao receber o pedido sem "decisao".
+    form.querySelectorAll("button[name]").forEach(function (botao) {
+      botao.addEventListener("click", function () {
+        form.dataset.decisaoEscolhida = botao.value;
+      });
+    });
+
     form.addEventListener("submit", async function (evento) {
       evento.preventDefault();
       var artigo = form.closest("[data-item-imagem]");
@@ -46,11 +54,18 @@
       var botoes = form.querySelectorAll("button");
       botoes.forEach(function (botao) { botao.disabled = true; });
       if (erro) erro.textContent = "";
+      var corpo = new FormData(form);
+      var enviado = evento.submitter || null;
+      if (enviado && enviado.name) {
+        corpo.append(enviado.name, enviado.value);
+      } else if (!corpo.get("decisao") && form.dataset.decisaoEscolhida) {
+        corpo.append("decisao", form.dataset.decisaoEscolhida);
+      }
       try {
         var resposta = await fetch(form.action, {
           method: "POST",
           headers: { Accept: "application/json" },
-          body: new FormData(form),
+          body: corpo,
           credentials: "same-origin"
         });
         var dados = await resposta.json().catch(function () { return {}; });
