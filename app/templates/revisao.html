@@ -839,13 +839,20 @@
         {% if rosto.pronta %}
         Sua referência facial está pronta ({{ rosto.total }} vetor(es) guardado(s),
         sempre criptografados).
+        {% elif not rosto.motor %}
+        O motor de rosto não está ligado neste servidor. Por isso as fotos que
+        você enviar ainda não viram referência de rosto, e o número não sobe.
+        Isto não atrapalha a busca: ela segue pelo nome e pelos perfis, sem
+        precisar de foto sua.
         {% else %}
         Sua referência facial ainda está sendo montada. Faltam
-        {{ rosto.minimo - rosto.total }} imagem(ns) sua(s).
+        {{ rosto.minimo - rosto.total }} foto(s) com rosto nítido para o reforço
+        por rosto. A busca segue normalmente sem isto.
         {% endif %}
       {% else %}
-      O reconhecimento facial está desligado. Você pode ligar em Autorização,
-      num consentimento separado.
+      O rosto é um reforço opcional e está desligado. Você pode ligar em
+      Autorização, num consentimento separado. A busca segue pelo nome e pelos
+      perfis, sem precisar de foto sua.
       {% endif %}
     </p>
     <p class="text-xs text-texto-suave">

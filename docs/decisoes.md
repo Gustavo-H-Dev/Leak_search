@@ -2064,3 +2064,20 @@ pendência do admin e a lista de criadoras repetiam o mesmo erro.
   salvar.
 - **Menu:** "Busca na web" saiu do menu Mais da conta e ficou só em
   Administração, para o admin não ver duas portas para a mesma tela.
+
+### D145 — O card de rosto não pede foto que o servidor não usa
+
+A criadora viu "Faltam 3 imagem(ns) sua(s)" e entendeu que a busca só usava duas
+fotos do perfil. O card conta vetores de rosto, não fotos, e ficava em 0 porque o
+motor facial não está configurado no servidor (sem `ROSTO_MODELO_ONNX`,
+`ROSTO_CHAVE` e `onnxruntime`/`numpy`). Nenhuma foto enviada subia o número.
+
+- **Escolhido:** quando o consentimento de biometria está ativo e o motor não
+  está disponível, o card diz que o motor de rosto não está ligado e que as
+  fotos não viram referência. Diz também que isso não atrapalha a busca.
+- **Texto do caso normal:** "Faltam N foto(s) com rosto nítido" no lugar de
+  "imagem(ns)", com a frase de que a busca segue sem isto.
+- **Sem consentimento:** o card diz que o rosto é reforço opcional e que a busca
+  segue pelo nome e pelos perfis, sem foto.
+- **O que não mudou:** o mínimo de 3 vetores, a criptografia, a trava do motor e
+  a regra de que rosto sozinho nunca decide nada.
