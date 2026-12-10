@@ -734,7 +734,8 @@ def test_busca_inicial_nao_repete_as_consultas_em_dois_provedores(criadora):
         )
     assert resposta.status_code == 303
     assert executar.call_count == 1
-    assert executar.call_args.args[1] == "serpapi"
+    # Com as duas chaves, o automático usa o TinyFish: a cota é muito maior.
+    assert executar.call_args.args[1] == "tinyfish"
 
 
 def test_busca_na_web_e_busca_inicial_disparam_o_mesmo_trabalho(criadora):

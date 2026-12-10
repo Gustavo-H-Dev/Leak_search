@@ -14,7 +14,8 @@ from app.core import pontuacao, serpapi, tinyfish
 
 logger = logging.getLogger(__name__)
 
-PROVEDORES_TEXTO = {"serpapi", "tinyfish"}
+# Ordem estável: TinyFish primeiro, porque a cota dele é muito maior.
+PROVEDORES_TEXTO = ("tinyfish", "serpapi")
 PROVEDORES_NOMES = {
     "serpapi": "SerpAPI (Google)",
     "tinyfish": "TinyFish (web)",

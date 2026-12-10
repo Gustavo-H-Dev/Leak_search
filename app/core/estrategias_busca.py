@@ -64,7 +64,7 @@ PERFIS_NOME = {
 PERFIS_COM_CONTEXTO = ("nome_comum", "homonimo_famoso")
 PROVEDOR_PARALELO = "todos"
 PROVEDORES = {
-    "": "Automático (o primeiro provedor configurado)",
+    "": "Automático (TinyFish primeiro; SerpAPI para imagem)",
     "todos": "Todos os provedores configurados, em paralelo",
     **busca_provedores.PROVEDORES_NOMES,
 }
@@ -540,7 +540,7 @@ def provedores_da_estrategia(config) -> list[str]:
         ]
     if config["provedor"]:
         return [config["provedor"]]
-    for nome in ("serpapi", "tinyfish"):
+    for nome in busca_provedores.PROVEDORES_TEXTO:
         if busca_provedores.configurado(nome):
             return [nome]
     return []

@@ -157,7 +157,13 @@ def descricao(registro: dict | None) -> dict:
 
 
 def provedor_padrao() -> str:
-    for nome in ("serpapi", "tinyfish"):
+    """Provedor do modo automático: TinyFish primeiro.
+
+    O TinyFish tem cota diária muito maior que o SerpAPI, então é ele que roda a
+    busca por texto. O SerpAPI só entra quando não há chave do TinyFish; a busca
+    por imagem (Lens) continua nele, configurada ou não como provedor de texto.
+    """
+    for nome in ("tinyfish", "serpapi"):
         if busca_provedores.configurado(nome):
             return nome
     return ""

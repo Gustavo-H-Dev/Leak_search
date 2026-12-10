@@ -239,21 +239,11 @@ def executar(
             for consulta in list(consultas)[:total_consultas]
         ]
     # Busca por imagem: onde as fotos dela já apareceram. Só a SerpApi tem
-    # Lens; com o TinyFish a etapa é pulada, sem afetar o texto.
-    # A busca por imagem continua só no SerpAPI, inclusive no modo paralelo.
+    # Lens, então a etapa depende da chave dela, não do provedor de texto: o
+    # texto roda no TinyFish e a imagem continua no SerpAPI, sem misturar cotas.
+    tem_lens = provedor == "serpapi" or busca_provedores.configurado("serpapi")
     planos_imagem = []
-    if (
-        (
-            provedor == "serpapi"
-            # No modo paralelo, a imagem só entra quando a SerpApi está
-            # configurada: é ela que atende o Lens.
-            or (
-                provedor == estrategias_busca.PROVEDOR_PARALELO
-                and busca_provedores.configurado("serpapi")
-            )
-        )
-        and (not config or config["busca_imagem"])
-    ):
+    if tem_lens and (not config or config["busca_imagem"]):
         try:
             if config:
                 planos_imagem = busca_imagem.planos(
@@ -331,7 +321,9 @@ def executar(
     for indice, plano in enumerate(todos_planos, start=1):
         consulta = plano["consulta"]
         imagem = plano.get("imagem_url") or ""
-        provedores_consulta = [provedor]
+        # A consulta de imagem é sempre do SerpAPI, mesmo com o texto no
+        # TinyFish; a cota contada no resumo tem de refletir isso.
+        provedores_consulta = ["serpapi"] if imagem else [provedor]
         if not imagem and provedor == estrategias_busca.PROVEDOR_PARALELO:
             provedores_consulta = [
                 nome

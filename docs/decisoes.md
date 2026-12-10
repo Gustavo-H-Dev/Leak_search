@@ -2128,3 +2128,25 @@ dizer "Não foi possível salvar agora."
   como o `revisao.js` já faz com o campo `status`.
 - **Sem mudança de servidor:** o endpoint `/revisao/imagem/acao` continua igual;
 o 422 sem `decisao` é o comportamento correto.
+
+## D149 — O modo automático usa o TinyFish, e a imagem continua no SerpAPI
+
+**Contexto:** a busca por texto rodava sempre no SerpAPI, porque o modo
+automático escolhia o primeiro provedor da lista `("serpapi", "tinyfish")`. O
+TinyFish só era usado quando faltava a chave do SerpAPI, mesmo tendo cota diária
+muito maior. O resultado era gastar a cota curta do SerpAPI e deixar a maior
+parada.
+
+- **Escolhido:** o automático passa a preferir o TinyFish
+  (`agendamento.provedor_padrao()` e `provedores_da_estrategia()`). A ordem dos
+  provedores de texto virou tupla fixa, também com o TinyFish primeiro, para a
+  escolha não depender da ordem de um conjunto.
+- **Imagem separada do texto:** a etapa do Lens depende da chave do SerpAPI, não
+  do provedor de texto. Antes, com o TinyFish, o Lens era pulado sem aviso; agora
+  ele roda e a chamada é contada na cota do SerpAPI. Com isso, trocar o texto
+  para o TinyFish não tira a busca reversa por imagem.
+- **Sem mexer em cota:** o limite de 30/minuto e o teto diário do TinyFish
+  continuam iguais; a diferença é que agora é ele que atende o texto.
+- **Estratégia salva manda:** estratégia gravada com provedor fixo (SerpAPI ou
+  TinyFish) continua como está; o automático só vale para quem está em
+  "Automático". Volume de consultas e blocos ligados continuam na estratégia.
