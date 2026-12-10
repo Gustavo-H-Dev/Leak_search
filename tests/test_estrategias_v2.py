@@ -362,7 +362,6 @@ def test_configuracao_de_retencao_e_validacao_por_imagem(ambiente):
             "nome": "Padrão",
             "descricao": "",
             "termos": "vazado",
-            "sites": "erome.com",
             "modelos": ["M1", "M2"],
             "maximo_consultas": "10",
             "maximo_termos_m1": "2",
@@ -397,9 +396,8 @@ def test_previa_mostra_origem_do_site_e_total_de_chamadas(ambiente):
         "amostra_arroba": "exemplo",
         "amostra_nome": "Exemplo",
         "modelos": ["M4"],
-        "origens_site": ["lista_inicial", "vazamento"],
+        "origens_site": ["lista_inicial"],
         "usar_hosts_lista_inicial": "on",
-        "sites": "site-vazamento.example",
         "maximo_consultas": "12",
         "termos": "vazado\nleaked",
     }
@@ -408,7 +406,6 @@ def test_previa_mostra_origem_do_site_e_total_de_chamadas(ambiente):
     dados = resposta.json()
     origens = {item["origem"] for item in dados["modos"]["inicial"] if item["origem"]}
     assert "Hosts da lista inicial" in origens
-    assert "Sites de vazamento conhecidos da estratégia" in origens
     # Cada consulta roda em um provedor por vez quando não há chave configurada.
     assert dados["chamadas"]["inicial"] >= len(dados["modos"]["inicial"])
     assert dados["provedores"] == []

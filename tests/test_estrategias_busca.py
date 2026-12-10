@@ -77,7 +77,8 @@ def test_estrategia_padrao_reproduz_a_busca_de_hoje(ambiente):
     assert config["modelos"] == ["M1", "M2"]
     assert config["maximo_consultas"] == 18
     assert config["termos"] == list(eb.consultas_vazamento.TERMOS_PADRAO)
-    assert config["sites"] == list(eb.consultas_vazamento.SITES_PADRAO)
+    # Sites não ficam na estratégia: vêm dos aprovados na página Domínios.
+    assert config["sites"] == eb.sites_da_pagina()
 
     # As receitas prontas vêm junto (card 06), sem mexer na padrão.
     nomes = {item["nome"] for item in estrategias}
@@ -119,7 +120,6 @@ def test_normalizacao_corta_valores_fora_da_faixa(ambiente):
     config = eb.config_do_formulario(
         {
             "termos": "vazado\nleaked",
-            "sites": "erome.com",
             "modelos": ["M1", "M9"],
             "maximo_consultas": "999",
             "maximo_termos_m1": "0",
@@ -130,7 +130,7 @@ def test_normalizacao_corta_valores_fora_da_faixa(ambiente):
         }
     )
     assert config["termos"] == ["vazado", "leaked"]
-    assert config["sites"] == ["erome.com"]
+    assert config["sites"] == eb.sites_da_pagina()
     assert config["modelos"] == ["M1"]
     assert config["maximo_consultas"] == eb.MAXIMO_CONSULTAS
     assert config["maximo_termos_m1"] == 1
@@ -170,7 +170,6 @@ def test_rotas_criam_editam_duplicam_e_trocam_a_padrao(ambiente):
             "nome": "Só M1",
             "descricao": "Uma consulta por busca.",
             "termos": "vazado\nleaked",
-            "sites": "erome.com",
             "modelos": ["M1"],
             "maximo_consultas": "5",
             "maximo_termos_m1": "2",
@@ -193,7 +192,6 @@ def test_rotas_criam_editam_duplicam_e_trocam_a_padrao(ambiente):
             "nome": "Só M1 revisada",
             "descricao": "",
             "termos": "vazado",
-            "sites": "",
             "modelos": ["M1", "M2"],
             "maximo_consultas": "7",
             "maximo_termos_m1": "3",
@@ -237,7 +235,6 @@ def test_previa_devolve_consultas_sem_salvar(ambiente):
         data={
             "nome": "Prévia",
             "termos": "vazado",
-            "sites": "erome.com",
             "modelos": ["M1", "M3"],
             "maximo_consultas": "6",
             "maximo_termos_m1": "1",

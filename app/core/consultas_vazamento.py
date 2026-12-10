@@ -197,8 +197,7 @@ def _blocos_de_site(origens_site, focos, site_ativo, hosts_aprovados, hosts_inic
     """Origens do bloco "Busca em site específico", na ordem de prioridade.
 
     O bloco junta o antigo F (focos do operador) e o antigo M4 num formato só:
-    foco primeiro, depois aprovados na revisão, depois lista inicial e, por
-    último, os sites de vazamento da própria estratégia.
+    foco primeiro, depois aprovados na revisão e, por último, a lista inicial.
     """
     if origens_site is None:
         # Chamada antiga (sem origens): mantém F/M4 como antes.
@@ -217,7 +216,6 @@ def _blocos_de_site(origens_site, focos, site_ativo, hosts_aprovados, hosts_inic
         "focos": _focos_limpos(focos),
         "aprovados": [item.get("host", "") for item in hosts_aprovados or ()],
         "lista_inicial": [item.get("host", "") for item in hosts_iniciais or ()],
-        "vazamento": [],
     }
     blocos = []
     for item in origens_site:

@@ -2150,3 +2150,25 @@ parada.
 - **Estratégia salva manda:** estratégia gravada com provedor fixo (SerpAPI ou
   TinyFish) continua como está; o automático só vale para quem está em
   "Automático". Volume de consultas e blocos ligados continuam na estratégia.
+
+## D150 — Os sites da busca vêm só da página Domínios
+
+**Contexto:** a estratégia tinha uma lista própria de sites ("Sites de vazamento
+conhecidos", até 20), separada da página Domínios. A busca usava as duas: os
+domínios aprovados/página respondiam por foco, hosts confirmados e lista
+inicial; a lista da estratégia só aparecia na origem "site de vazamento" e na
+pontuação. Quem quisesse mudar os sites precisava editar dois lugares, e a lista
+da estratégia repetia os padrões do código.
+
+- **Escolhido:** a estratégia não guarda mais sites. `config["sites"]` passou a
+  ser calculado por `estrategias_busca.sites_da_pagina()`, que lê os domínios
+  **aprovados** em Admin → Domínios. A origem "Sites de vazamento conhecidos da
+  estratégia" saiu; sobram foco, hosts confirmados e lista inicial.
+- **Compatibilidade:** JSON de estratégia já salvo continua legível; a chave
+  `sites` antiga é ignorada e substituída pela lista da página. Estratégia que só
+  tinha a origem "vazamento" volta para a origem padrão (foco).
+- **Efeito na nota:** a pontuação continua somando domínio aprovado; a lista
+  digitada na estratégia não pontua mais. Para um domínio pontuar como
+  vazamento, ele precisa estar aprovado na página Domínios.
+- **Sem mexer em cota:** consultas por busca, blocos ligados e limite diário
+  continuam na estratégia.

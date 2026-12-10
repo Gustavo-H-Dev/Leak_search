@@ -44,7 +44,7 @@ MODELOS_AJUDA = {
     "M1": "Procura o @ da criadora junto de cada termo de vazamento. É a consulta de identidade.",
     "M2": "Combina o nome com os hosts de arquivos já confirmados e com a lista inicial.",
     "M3": "Combina o nome com fotos, vídeos, álbum e solo. Costuma repetir buscas.",
-    "M4": "Busca no nome dentro de um site escolhido: foco, host confirmado, lista inicial ou site de vazamento.",
+    "M4": "Busca no nome dentro de um site escolhido: foco, host confirmado ou lista inicial.",
     "M5": "As consultas genéricas que já existiam antes das estratégias. Fica como rede de segurança.",
 }
 MODELOS_PADRAO = list(consultas_vazamento.MODELOS_PADRAO)
@@ -52,7 +52,6 @@ ORIGENS_SITE = {
     "focos": "Sites de foco do operador (até 5)",
     "aprovados": "Hosts confirmados na revisão humana",
     "lista_inicial": "Hosts da lista inicial",
-    "vazamento": "Sites de vazamento conhecidos da estratégia",
 }
 ORIGENS_SITE_PADRAO = ["focos"]
 PERFIS_NOME = {
@@ -102,7 +101,8 @@ CAMPOS_MODO = (
 
 CONFIG_PADRAO = {
     "termos": list(consultas_vazamento.TERMOS_PADRAO),
-    "sites": list(consultas_vazamento.SITES_PADRAO),
+    # `sites` é derivado dos domínios aprovados na página Domínios.
+    "sites": [],
     "modelos": list(MODELOS_PADRAO),
     "maximo_termos_m1": consultas_vazamento.MAXIMO_MODELOS_M1,
     "palavras_m3": list(consultas_vazamento.PALAVRAS_NOME_BASE),
@@ -274,6 +274,21 @@ def _normalizar_escalada(valor) -> dict:
     }
 
 
+def sites_da_pagina() -> list[str]:
+    """Sites de vazamento da busca: só os aprovados na página Domínios.
+
+    A estratégia não guarda mais uma lista própria de sites. Sem banco (ou sem
+    a tabela), devolve lista vazia e a busca segue com as outras origens.
+    """
+    try:
+        from app import db
+
+        aprovados = db.dominios_aprovados()
+    except Exception:
+        return []
+    return [item["dominio"] for item in aprovados if item.get("dominio")]
+
+
 def normalizar_config(config) -> dict:
     """Configuração completa e dentro dos limites, a partir de um JSON salvo."""
     dados = config if isinstance(config, dict) else {}
@@ -282,9 +297,7 @@ def normalizar_config(config) -> dict:
         "termos": consultas_vazamento.limpar_termos(
             "\n".join(_lista(dados.get("termos")) or padrao["termos"])
         ),
-        "sites": consultas_vazamento.limpar_sites(
-            "\n".join(_lista(dados.get("sites")) or padrao["sites"])
-        ),
+        "sites": sites_da_pagina(),
         "modelos": _modelos(dados.get("modelos", padrao["modelos"])),
         "maximo_termos_m1": _inteiro(
             dados.get("maximo_termos_m1"),
@@ -444,7 +457,6 @@ def config_do_formulario(form) -> dict:
     """Lê o formulário do admin e devolve a configuração já normalizada."""
     dados = {
         "termos": _texto(form, "termos"),
-        "sites": _texto(form, "sites"),
         "modelos": _valores(form, "modelos"),
         "maximo_termos_m1": _valor(form, "maximo_termos_m1"),
         "palavras_m3": _texto(form, "palavras_m3"),
@@ -580,8 +592,6 @@ def gerar_planos(
             dominios = [item.get("host", "") for item in hosts_aprovados]
         elif origem == "lista_inicial":
             dominios = [item.get("host", "") for item in hosts_iniciais]
-        elif origem == "vazamento":
-            dominios = list(config["sites"])
         else:
             dominios = []
         origens.append({"origem": origem, "dominios": dominios})

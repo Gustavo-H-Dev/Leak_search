@@ -45,17 +45,17 @@
 
     <details class="ds-card" open>
       <summary class="ds-card__titulo">Termos e sites</summary>
-      <div class="mt-3 grid gap-3 sm:grid-cols-2">
+      <div class="mt-3 grid gap-3">
         <div class="ds-campo">
           <label class="ds-rotulo" for="estrategia-termos">Termos de vazamento</label>
           <textarea class="ds-input" id="estrategia-termos" name="termos" rows="6">{{ estrategia.config.termos|join("\n") }}</textarea>
           <p class="ds-dica">Um por linha (ou separados por vírgula). Máximo de 15. Cada termo vira uma consulta de identidade com o @.</p>
         </div>
-        <div class="ds-campo">
-          <label class="ds-rotulo" for="estrategia-sites">Sites de vazamento conhecidos</label>
-          <textarea class="ds-input" id="estrategia-sites" name="sites" rows="6">{{ estrategia.config.sites|join("\n") }}</textarea>
-          <p class="ds-dica">Domínios que já pontuam como vazamento. Máximo de 20. Podem ser usados no bloco de site específico.</p>
-        </div>
+        <p class="ds-dica">
+          Os sites da busca não ficam aqui: eles vêm dos domínios aprovados na
+          página <a href="/admin/dominios">Domínios</a>. Hoje são
+          {{ estrategia.config.sites|length }} aprovado(s).
+        </p>
       </div>
       <div class="ds-campo">
         <label class="ds-rotulo" for="estrategia-exclusao">Termos de exclusão desta estratégia</label>
