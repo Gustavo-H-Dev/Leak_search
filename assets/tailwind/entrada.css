@@ -398,6 +398,7 @@
     }
 
     .ds-tabela tr {
+      box-sizing: border-box;
       margin-bottom: 0.75rem;
       padding: 0.25rem 0.875rem;
       border: 1px solid var(--color-borda);

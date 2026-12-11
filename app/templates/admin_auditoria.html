@@ -41,26 +41,26 @@
     <h2 class="ds-card__titulo" id="eventos">Eventos ({{ eventos|length }})</h2>
     {% if eventos %}
     <div class="overflow-x-auto">
-      <table class="w-full border-collapse text-sm">
+      <table class="ds-tabela">
         <thead>
-          <tr class="text-left text-texto-suave">
-            <th class="p-2">Quando</th>
-            <th class="p-2">Quem</th>
-            <th class="p-2">Ação</th>
-            <th class="p-2">Alvo</th>
-            <th class="p-2">Detalhe</th>
-            <th class="p-2">IP</th>
+          <tr>
+            <th>Quando</th>
+            <th>Quem</th>
+            <th>Ação</th>
+            <th>Alvo</th>
+            <th>Detalhe</th>
+            <th>IP</th>
           </tr>
         </thead>
         <tbody>
           {% for evento in eventos %}
-          <tr class="border-t border-borda align-top">
-            <td class="p-2 whitespace-nowrap">{{ evento.criado_em|quando }}</td>
-            <td class="p-2 break-words">{{ evento.actor_label or "—" }}</td>
-            <td class="p-2">{{ acoes.get(evento.acao, evento.acao) }}</td>
-            <td class="p-2 break-words">{{ evento.alvo_tipo }}{% if evento.alvo_id %} {{ evento.alvo_id }}{% endif %}</td>
-            <td class="p-2 break-words">{{ evento.detalhe or "—" }}</td>
-            <td class="p-2">{{ evento.ip or "—" }}</td>
+          <tr>
+            <td data-rotulo="Quando"><span class="min-w-0 break-words">{{ evento.criado_em|quando }}</span></td>
+            <td data-rotulo="Quem"><span class="min-w-0 break-words">{{ evento.actor_label or "—" }}</span></td>
+            <td data-rotulo="Ação"><span class="min-w-0 break-words">{{ acoes.get(evento.acao, evento.acao) }}</span></td>
+            <td data-rotulo="Alvo"><span class="min-w-0 break-words">{{ evento.alvo_tipo }}{% if evento.alvo_id %} {{ evento.alvo_id }}{% endif %}</span></td>
+            <td data-rotulo="Detalhe"><span class="min-w-0 break-words">{{ evento.detalhe or "—" }}</span></td>
+            <td data-rotulo="IP"><span class="min-w-0 break-words">{{ evento.ip or "—" }}</span></td>
           </tr>
           {% endfor %}
         </tbody>
