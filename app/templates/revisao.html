@@ -358,22 +358,33 @@
       </p>
     </header>
     {% for item in reuploads %}
-    <article class="ds-card min-w-0" aria-labelledby="reupload-{{ item.id }}">
+    <article class="ds-card ds-card--resultado min-w-0" aria-labelledby="reupload-{{ item.id }}">
       <header class="ds-card__cabecalho">
-        <div class="min-w-0">
-          <p class="ds-lista__texto m-0">
-            <span class="ds-badge ds-badge--alerta">Parecido</span>
-            {% if item.novo_dominio in dominios_reincidentes %}
-            <span class="ds-badge ds-badge--perigo">domínio reincidente</span>
+        <div class="flex min-w-0 items-start gap-2.5">
+          <span class="ds-marca ds-marca--site mt-0.5" aria-hidden="true">
+            {% if item.novo_dominio %}
+            <img class="ds-marca__logo"
+                 src="/logo-site/{{ item.novo_dominio|urlencode }}"
+                 alt="" width="36" height="36" loading="lazy" decoding="async"
+                 onerror="this.remove()">
             {% endif %}
-          </p>
-          <h3 class="ds-card__titulo mt-1 break-words" id="reupload-{{ item.id }}">
-            {{ item.novo_titulo|truncate(140) }}
-          </h3>
-          <p class="ds-lista__texto mt-1">
-            A remoção deste item foi confirmada em
-            {{ ((item.origem_removido_em or item.origem_leak_removido_em or "data não registrada")|string)[:10] }}
-          </p>
+            <span class="ds-marca__letra">{{ (item.novo_dominio or "site")[:1]|upper }}</span>
+          </span>
+          <div class="min-w-0">
+            <p class="ds-lista__texto m-0">
+              <span class="ds-badge ds-badge--alerta">Parecido</span>
+              {% if item.novo_dominio in dominios_reincidentes %}
+              <span class="ds-badge ds-badge--perigo">domínio reincidente</span>
+              {% endif %}
+            </p>
+            <h3 class="ds-card__titulo mt-1 break-words" id="reupload-{{ item.id }}">
+              {{ item.novo_titulo|truncate(140) }}
+            </h3>
+            <p class="ds-lista__texto mt-1">
+              A remoção deste item foi confirmada em
+              {{ ((item.origem_removido_em or item.origem_leak_removido_em or "data não registrada")|string)[:10] }}
+            </p>
+          </div>
         </div>
       </header>
 
@@ -520,45 +531,56 @@
   {% set imagem_em_duvida = eh_minha_revisao and not candidato.eh_perfil
     and status_atual == "pending"
     and candidato.imagem_faixa in ("duvida", "sem_imagem") %}
-  <article class="ds-card min-w-0" data-card-revisao data-faixa="{{ candidato.prioridade_faixa }}"
+  <article class="ds-card ds-card--resultado min-w-0" data-card-revisao data-faixa="{{ candidato.prioridade_faixa }}"
            {%- if imagem_em_duvida %} data-item-imagem{% endif %}
            aria-labelledby="candidato-{{ candidato.id }}">
     <header class="ds-card__cabecalho">
-      <div class="min-w-0">
-        <p class="ds-lista__texto m-0 break-words">
-          {{ candidato.dominio or "site" }}
-          {% if current_user.role != "cliente" %}· {{ candidato.engine_nome }}{% endif %}
-          · {{ (candidato.created_at|string)[:10] }}
-          {% if candidato.novo %}· <strong>novo</strong>{% endif %}
-        </p>
-        <p class="mt-1">
-          <span class="ds-badge ds-badge--info">{{ candidato.tipo_rotulo }}</span>
-          {% if filtros.ordem == "prioridade" %}
-          <span class="ds-badge ds-badge--neutro" data-faixa-selo>{{ candidato.prioridade_rotulo }}</span>
+      <div class="flex min-w-0 items-start gap-2.5">
+        <span class="ds-marca ds-marca--site mt-0.5" aria-hidden="true">
+          {% if candidato.dominio %}
+          <img class="ds-marca__logo"
+               src="/logo-site/{{ candidato.dominio|urlencode }}"
+               alt="" width="36" height="36" loading="lazy" decoding="async"
+               onerror="this.remove()">
           {% endif %}
-          {% if candidato.imagem_faixa == "duvida" %}
-          <span class="ds-badge ds-badge--alerta">imagem em dúvida</span>
-          {% elif candidato.imagem_faixa == "sem_imagem" %}
-          <span class="ds-badge ds-badge--neutro">sem imagem para comparar</span>
+          <span class="ds-marca__letra">{{ (candidato.dominio or "site")[:1]|upper }}</span>
+        </span>
+        <div class="min-w-0">
+          <p class="ds-lista__texto m-0 break-words">
+            {{ candidato.dominio or "site" }}
+            {% if current_user.role != "cliente" %}· {{ candidato.engine_nome }}{% endif %}
+            · {{ (candidato.created_at|string)[:10] }}
+            {% if candidato.novo %}· <strong>novo</strong>{% endif %}
+          </p>
+          <p class="mt-1">
+            <span class="ds-badge ds-badge--info">{{ candidato.tipo_rotulo }}</span>
+            {% if filtros.ordem == "prioridade" %}
+            <span class="ds-badge ds-badge--neutro" data-faixa-selo>{{ candidato.prioridade_rotulo }}</span>
+            {% endif %}
+            {% if candidato.imagem_faixa == "duvida" %}
+            <span class="ds-badge ds-badge--alerta">imagem em dúvida</span>
+            {% elif candidato.imagem_faixa == "sem_imagem" %}
+            <span class="ds-badge ds-badge--neutro">sem imagem para comparar</span>
+            {% endif %}
+            {% if candidato.tipo_fonte == "forum" %}
+            <span class="ds-badge ds-badge--alerta">pode demorar a sair</span>
+            {% endif %}
+          </p>
+          {% if candidato.imagem_explicacao and (current_user.role != "cliente"
+              or candidato.imagem_faixa in ("duvida", "sem_imagem")) %}
+          <p class="ds-dica mt-1 mb-0">{{ candidato.imagem_explicacao }}</p>
           {% endif %}
-          {% if candidato.tipo_fonte == "forum" %}
-          <span class="ds-badge ds-badge--alerta">pode demorar a sair</span>
+          {% if status_atual == "pending" and not imagem_em_duvida %}
+          <label class="ds-dica mt-1 flex items-center gap-1">
+            <input type="checkbox" name="grupos" value="{{ grupo.ids|join(',') }}"
+                   form="revisao-lote" data-lote-check>
+            Selecionar este card
+          </label>
           {% endif %}
-        </p>
-        {% if candidato.imagem_explicacao and (current_user.role != "cliente"
-            or candidato.imagem_faixa in ("duvida", "sem_imagem")) %}
-        <p class="ds-dica mt-1 mb-0">{{ candidato.imagem_explicacao }}</p>
-        {% endif %}
-        {% if status_atual == "pending" and not imagem_em_duvida %}
-        <label class="ds-dica mt-1 flex items-center gap-1">
-          <input type="checkbox" name="grupos" value="{{ grupo.ids|join(',') }}"
-                 form="revisao-lote" data-lote-check>
-          Selecionar este card
-        </label>
-        {% endif %}
-        <h2 class="ds-card__titulo mt-1 break-words" id="candidato-{{ candidato.id }}">
-          {{ candidato.title|truncate(140) }}
-        </h2>
+          <h2 class="ds-card__titulo mt-1 break-words" id="candidato-{{ candidato.id }}">
+            {{ candidato.title|truncate(140) }}
+          </h2>
+        </div>
       </div>
       {% if current_user.role != "cliente" %}
       <span class="shrink-0 rounded-lg border border-borda px-2 py-1 text-sm font-bold" title="Nota por regras">

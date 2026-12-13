@@ -54,6 +54,7 @@ from app.core import (
     imagens,
     instagram,
     limite_taxa,
+    marcas_sites,
     oauth_google,
     pagina_minha as pagina_minha_core,
     pdf_simples,
@@ -3346,6 +3347,25 @@ def miniatura_do_candidato(request: Request, candidato_id: int):
         content=dados,
         media_type="image/jpeg",
         headers={"Cache-Control": "private, no-store"},
+    )
+
+
+@app.get("/logo-site/{dominio}")
+def logo_do_site(dominio: str):
+    """Serve o logo do site de origem de um resultado.
+
+    O ícone é buscado e cacheado pelo servidor, então o navegador não pede
+    nada a um serviço externo. Sem logo, responde 404 e o card mostra a
+    inicial do domínio no lugar.
+    """
+    logo = marcas_sites.obter(dominio)
+    if not logo:
+        raise HTTPException(status_code=404, detail="Sem logo para este site.")
+    conteudo, tipo = logo
+    return Response(
+        content=conteudo,
+        media_type=tipo,
+        headers={"Cache-Control": "private, max-age=86400"},
     )
 
 

@@ -411,7 +411,7 @@
           {% endif %}
         </div>
         {% if linha.acao %}
-        <div class="flex shrink-0 flex-col gap-2">
+        <div class="ds-lista__acoes">
           <a class="ds-btn ds-btn--fantasma ds-btn--pequeno"
              href="/remocao/{{ pedido.id }}?target_user_id={{ target_user_id }}&degrau={{ linha.acao.id }}#texto-degrau">
             Gerar texto para esta camada
@@ -431,7 +431,7 @@
           </form>
           {% endif %}
           {% if pode_editar %}
-          <form class="flex gap-2" method="post"
+          <form class="flex flex-wrap gap-2" method="post"
                 action="/remocao/{{ pedido.id }}/escada/{{ linha.acao.id }}/confirmar">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
@@ -460,7 +460,7 @@
           <p class="ds-lista__texto break-all">Destino: {{ acao.destino or "não informado" }}</p>
           {% if acao.proximo_passo_em %}<p class="ds-dica">Prazo: {{ acao.proximo_passo_em[:10] }}</p>{% endif %}
         </div>
-        <div class="flex shrink-0 flex-col gap-2">
+        <div class="ds-lista__acoes">
           <a class="ds-btn ds-btn--fantasma ds-btn--pequeno"
              href="/remocao/{{ pedido.id }}?target_user_id={{ target_user_id }}&degrau={{ acao.id }}#texto-degrau">Gerar texto</a>
           {% if pode_editar and escada_proximas.get(acao.status) %}
