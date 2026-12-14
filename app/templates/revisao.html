@@ -552,7 +552,10 @@
             · {{ (candidato.created_at|string)[:10] }}
             {% if candidato.novo %}· <strong>novo</strong>{% endif %}
           </p>
-          <p class="mt-1">
+          <h2 class="ds-card__titulo mt-1 break-words" id="candidato-{{ candidato.id }}">
+            {{ candidato.title|truncate(140) }}
+          </h2>
+          <p class="mt-1 flex flex-wrap items-center gap-1.5">
             <span class="ds-badge ds-badge--info">{{ candidato.tipo_rotulo }}</span>
             {% if filtros.ordem == "prioridade" %}
             <span class="ds-badge ds-badge--neutro" data-faixa-selo>{{ candidato.prioridade_rotulo }}</span>
@@ -566,8 +569,9 @@
             <span class="ds-badge ds-badge--alerta">pode demorar a sair</span>
             {% endif %}
           </p>
-          {% if candidato.imagem_explicacao and (current_user.role != "cliente"
-              or candidato.imagem_faixa in ("duvida", "sem_imagem")) %}
+          {# O selo já diz “sem imagem”; repetir a frase só deixava o card longo. #}
+          {% if candidato.imagem_explicacao and candidato.imagem_faixa != "sem_imagem"
+              and (current_user.role != "cliente" or candidato.imagem_faixa == "duvida") %}
           <p class="ds-dica mt-1 mb-0">{{ candidato.imagem_explicacao }}</p>
           {% endif %}
           {% if status_atual == "pending" and not imagem_em_duvida %}
@@ -577,9 +581,6 @@
             Selecionar este card
           </label>
           {% endif %}
-          <h2 class="ds-card__titulo mt-1 break-words" id="candidato-{{ candidato.id }}">
-            {{ candidato.title|truncate(140) }}
-          </h2>
         </div>
       </div>
       {% if current_user.role != "cliente" %}
@@ -589,15 +590,14 @@
       {% endif %}
     </header>
 
-    <div class="mt-2 flex flex-wrap items-center gap-3" data-previa>
-      <figure class="m-0 flex flex-col items-start gap-1" data-previa-figura
+    <div class="mt-2 flex flex-wrap items-center justify-between gap-2" data-previa>
+      <figure class="m-0" data-previa-figura
               {%- if not grupo.tem_miniatura %} style="display:none"{% endif %}>
-        <img class="max-h-48 w-auto max-w-full rounded-lg border border-borda"
+        <img class="max-h-40 w-auto max-w-full rounded-lg border border-borda"
              {%- if grupo.tem_miniatura %} src="/imagens-candidatos/{{ candidato.id }}/miniatura"{% endif %}
              alt="Prévia da imagem do resultado" loading="lazy" data-previa-img>
-        <figcaption class="ds-dica m-0">Prévia do site</figcaption>
       </figure>
-      <p class="ds-dica m-0" data-previa-estado{% if grupo.tem_miniatura %} style="display:none"{% endif %}>
+      <p class="ds-dica m-0 grow" data-previa-estado{% if grupo.tem_miniatura %} style="display:none"{% endif %}>
         Buscando a foto do site…
       </p>
       <form method="post" action="/revisao/{{ candidato.id }}/foto" data-previa-form
@@ -606,13 +606,16 @@
         <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
         <input type="hidden" name="status" value="{{ status_atual }}">
         <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">
-          {% if grupo.tem_miniatura %}Atualizar foto do site{% else %}Tentar trazer a foto do site{% endif %}
+          {% if grupo.tem_miniatura %}Atualizar foto{% else %}Trazer foto do site{% endif %}
         </button>
       </form>
     </div>
 
     {% if candidato.snippet %}
-    <p class="ds-card__texto break-words">{{ candidato.snippet|truncate(320) }}</p>
+    <details class="mt-2">
+      <summary class="cursor-pointer text-sm text-texto-suave">Ver trecho do site</summary>
+      <p class="ds-card__texto mt-1 break-words">{{ candidato.snippet|truncate(320) }}</p>
+    </details>
     {% endif %}
 
     {% if current_user.role != "cliente" and candidato.nota_criadora %}
@@ -620,9 +623,12 @@
     {% endif %}
 
     {% if candidato.motivos %}
-    <ul class="m-0 grid gap-1 pl-5 text-sm text-texto-suave">
-      {% for motivo in candidato.motivos %}<li>{{ motivo }}</li>{% endfor %}
-    </ul>
+    <details class="mt-2">
+      <summary class="cursor-pointer text-sm text-texto-suave">Por que o app marcou isto</summary>
+      <ul class="m-0 mt-1 grid gap-1 pl-5 text-sm text-texto-suave">
+        {% for motivo in candidato.motivos %}<li>{{ motivo }}</li>{% endfor %}
+      </ul>
+    </details>
     {% endif %}
 
     <details class="mt-3">
@@ -682,17 +688,19 @@
     </p>
     {% else %}
     {% if candidato.eh_perfil %}
-    <form class="mt-4 grid gap-2" method="post" action="/revisao/perfil-falso">
+    <form class="mt-3 grid gap-2" method="post" action="/revisao/perfil-falso">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
       <input type="hidden" name="candidato_id" value="{{ candidato.id }}">
       <p class="ds-rotulo m-0">{{ candidato.pergunta }}</p>
-      <button type="submit" name="acao" value="meu"
-              class="ds-btn ds-btn--primario ds-btn--pequeno">Minha página (cadastrar)</button>
-      <button type="submit" name="acao" value="copia"
-              class="ds-btn ds-btn--secundario ds-btn--pequeno">Não é meu: é uma cópia</button>
-      <button type="submit" name="acao" value="sem_relacao"
-              class="ds-btn ds-btn--fantasma ds-btn--pequeno">Não tem relação</button>
+      <div class="flex flex-wrap gap-2">
+        <button type="submit" name="acao" value="meu"
+                class="ds-btn ds-btn--primario ds-btn--pequeno">É minha página</button>
+        <button type="submit" name="acao" value="copia"
+                class="ds-btn ds-btn--secundario ds-btn--pequeno">É uma cópia</button>
+        <button type="submit" name="acao" value="sem_relacao"
+                class="ds-btn ds-btn--fantasma ds-btn--pequeno">Não tem relação</button>
+      </div>
     </form>
     {% else %}
     {% if imagem_em_duvida %}

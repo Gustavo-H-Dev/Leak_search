@@ -156,11 +156,27 @@ def _contar_paginas(criadora_id: int) -> int:
         return 0
 
 
-def _marcar_candidatos(criadora_id: int, url: str, candidato_id: int | None) -> dict:
-    """Marca o cartao e o mesmo grupo/URL como oficiais; guarda o que desfazer."""
+def _marcar_candidatos(
+    criadora_id: int,
+    url: str,
+    candidato_id: int | None,
+    *,
+    perfil: tuple[str, str] | None = None,
+    dominio_site: str = "",
+) -> dict:
+    """Marca o cartao e os iguais como oficiais; guarda o que desfazer.
+
+    O mesmo perfil pode aparecer em outra URL (``x.com`` e ``twitter.com``) e
+    o mesmo site pode ter varias paginas. Sem isso o cartao marcado como seu
+    voltava na proxima consulta da fila.
+    """
     anteriores: dict[str, str] = {}
     ids: list[int] = []
     normalizada = pontuacao.normalizar_url(url)
+    chave_perfil = ""
+    if perfil and perfil[0] and perfil[1]:
+        chave_perfil = (perfil[0].strip().lower(), perfil[1].strip().lower().lstrip("@"))
+    dominio_alvo = (dominio_site or "").strip().lower().removeprefix("www.")
     candidatos = []
     if candidato_id:
         linha = db.obter_candidato(int(candidato_id), criadora_id)
@@ -175,7 +191,18 @@ def _marcar_candidatos(criadora_id: int, url: str, candidato_id: int | None) -> 
         item = dict(linha)
         mesma_url = normalizada and pontuacao.normalizar_url(item.get("url") or "") == normalizada
         mesma_chave = item.get("chave_grupo") and item.get("chave_grupo") in chaves
-        if mesma_url or mesma_chave:
+        mesmo_perfil = False
+        if chave_perfil:
+            fonte = tipo_fonte.classificar(item.get("url") or "")
+            mesmo_perfil = (
+                (fonte.get("plataforma") or "").strip().lower(),
+                (fonte.get("perfil_arroba") or "").strip().lower().lstrip("@"),
+            ) == chave_perfil
+        mesmo_dominio = bool(dominio_alvo) and (
+            (item.get("dominio") or "").strip().lower().removeprefix("www.")
+            == dominio_alvo
+        )
+        if mesma_url or mesma_chave or mesmo_perfil or mesmo_dominio:
             candidatos.append(item)
     vistos = set()
     for item in candidatos:
@@ -257,7 +284,17 @@ def cadastrar(
         )
         criado_pagina = True
 
-    marcados = _marcar_candidatos(criadora_id, alvo, candidato_id)
+    marcados = _marcar_candidatos(
+        criadora_id,
+        alvo,
+        candidato_id,
+        perfil=(
+            (dados["plataforma"], dados["arroba"])
+            if dados["tipo"] == "perfil"
+            else None
+        ),
+        dominio_site=dados["dominio"] if modo == "site" else "",
+    )
     detalhe = (
         f"modo {modo} · url {alvo}"
         + (f" · candidato {candidato_id}" if candidato_id else "")

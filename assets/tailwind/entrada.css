@@ -185,6 +185,19 @@
     background: var(--color-superficie-alta);
   }
 
+  /* No celular o card de resultado encurta as margens: a faixa do cabecalho
+     ocupa menos altura sem perder a separacao entre um card e outro. */
+  @media (max-width: 480px) {
+    .ds-card--resultado {
+      padding: 1rem;
+    }
+
+    .ds-card--resultado > .ds-card__cabecalho:first-child {
+      margin: -1rem -1rem 0.625rem;
+      padding: 0.75rem 1rem;
+    }
+  }
+
   /* Marca do produto. Fica no topo do app e no cabecalho de cada card de
      resultado, para o olho reconhecer onde um card comeca e termina. */
   .ds-marca {
