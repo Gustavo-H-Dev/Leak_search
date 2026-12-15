@@ -43,6 +43,7 @@ from app.core import (
     candidatos_imagem as candidatos_imagem_core,
     coletor,
     consentimento as consentimento_core,
+    descoberta_contas,
     consultas_vazamento,
     dashboard as dashboard_core,
     estrategias_busca,
@@ -1890,11 +1891,13 @@ async def buscar_contas_do_passo_1(
     entrada: str = Form(""),
     csrf_token: str = Form(""),
 ):
-    """Procura o @ (ou o link) e devolve todas as contas encontradas.
+    """Monta o perfil em cada site oficial e lê todos pelo TinyFish Fetch.
 
-    O passo 1 tem um campo só: a criadora digita o @ ou cola o link do perfil
-    e recebe em tela as contas achadas nas plataformas, para confirmar quais
-    são dela. As que já estão salvas voltam marcadas, sem repetir a consulta.
+    O passo 1 tem um campo só: a criadora digita o @ ou cola o link do perfil.
+    As URLs candidatas vão em uma chamada só ao Fetch (até 10 URLs) e voltam
+    como "Encontramos estas contas, são suas?". As que já estão salvas voltam
+    marcadas, sem repetir a leitura. O SerpApi só entra como reserva para site
+    inconclusivo e com cota.
     """
     esperado = request.session.get("csrf_token", "")
     if not isinstance(csrf_token, str) or not secrets.compare_digest(csrf_token, esperado):
@@ -1922,7 +1925,7 @@ async def buscar_contas_do_passo_1(
         alvos = [detectado["plataforma"]]
         arroba = detectado["arroba"]
     else:
-        # Só o @: procuramos em todas as plataformas oferecidas.
+        # Só o @: montamos o endereço em todos os sites oficiais oferecidos.
         alvos = list(perfis_core.PLATAFORMAS_OFERECIDAS)
         arroba = perfis_core.normalizar_arroba(texto)
     if len(arroba) < 2:
@@ -1931,53 +1934,94 @@ async def buscar_contas_do_passo_1(
             status_code=400,
         )
 
-    existentes = {
-        (perfil["plataforma"], perfil["arroba"])
-        for perfil in db.listar_perfis_monitorados(criadora_id)
-    }
-
-    async def procurar(chave: str):
-        try:
-            dados = await run_in_threadpool(
-                perfil_publico.consultar, chave, arroba, criadora_id=criadora_id
-            )
-        except perfil_publico.LimiteDeTentativas as erro:
-            return {"limite": str(erro)}
-        except Exception:
-            return None
-        if dados.get("estado") != "encontrado":
-            return None
-        achado = {
-            "plataforma": chave,
-            "plataforma_nome": perfis_core.PLATAFORMAS_OFERECIDAS.get(chave, chave),
-            "arroba": dados.get("arroba") or arroba,
-            "nome": dados.get("nome") or "",
-            "foto": dados.get("foto") or "",
-            "link": dados.get("link") or perfis_core.url_do_perfil(chave, arroba),
+    try:
+        resultado = await run_in_threadpool(
+            descoberta_contas.descobrir, arroba, criadora_id, alvos
+        )
+    except Exception:
+        logger.exception("Falha inesperada na descoberta de contas")
+        resultado = {
+            "ok": True,
+            "arroba": arroba,
+            "encontrados": [],
+            "sugestoes": [],
+            "nao_encontradas": [],
+            "inconclusivas": [],
+            "aviso": (
+                "Não conseguimos ler os perfis agora. Confira o @ ou salve "
+                "sem buscar."
+            ),
         }
-        achado["ja_salvo"] = (chave, achado["arroba"]) in existentes
-        return achado
+    return JSONResponse({**resultado, "ok": True})
 
-    respostas = await asyncio.gather(*(procurar(chave) for chave in alvos))
-    encontrados = [item for item in respostas if item and "plataforma" in item]
-    limite = next(
-        (item["limite"] for item in respostas if item and "limite" in item), ""
+
+def _csrf_do_json(request: Request, csrf_token: str) -> bool:
+    esperado = request.session.get("csrf_token", "")
+    return isinstance(csrf_token, str) and secrets.compare_digest(
+        csrf_token, esperado
     )
-    achadas = {item["plataforma"] for item in encontrados}
-    nao_encontradas = [
-        perfis_core.PLATAFORMAS_OFERECIDAS.get(chave, chave)
-        for chave in alvos
-        if chave not in achadas
-    ]
+
+
+@app.post("/onboarding/descoberta/{descoberta_id}/confirmar")
+def confirmar_conta_da_descoberta(
+    request: Request,
+    descoberta_id: int,
+    tarefas: BackgroundTasks,
+    csrf_token: str = Form(""),
+):
+    """A criadora disse "sim, é minha": salva o perfil e marca confirmada."""
+    if not _csrf_do_json(request, csrf_token):
+        return JSONResponse(
+            {"ok": False, "erro": "Token CSRF inválido."}, status_code=403
+        )
+    criadora_id = request.state.user["id"]
+    try:
+        registro = descoberta_contas.confirmar_conta(descoberta_id, criadora_id)
+    except ValueError as erro:
+        return JSONResponse({"ok": False, "erro": str(erro)}, status_code=400)
+    except Exception:
+        logger.exception("Falha ao confirmar a conta da descoberta")
+        return JSONResponse(
+            {"ok": False, "erro": "Não foi possível salvar agora. Tente de novo."},
+            status_code=500,
+        )
+    db.registrar_auditoria(
+        "perfil_criado",
+        actor=request.state.user,
+        alvo_tipo="perfil",
+        alvo_id=registro["arroba"],
+        detalhe=f"{registro['plataforma']} pela descoberta",
+        ip=seguranca.ip_do_cliente(request),
+    )
+    if registro["plataforma"] == "instagram":
+        _espelhar_instagram_no_perfil_de_busca(criadora_id, registro["arroba"])
+    _talvez_importar_perfil_automatico(criadora_id, tarefas)
     return JSONResponse(
         {
             "ok": True,
-            "arroba": arroba,
-            "encontrados": encontrados,
-            "nao_encontradas": nao_encontradas,
-            "aviso": limite if limite and not encontrados else "",
+            "mensagem": f"@{registro['arroba']} confirmada e salva.",
+            "perfis": _perfis_para_json(criadora_id),
         }
     )
+
+
+@app.post("/onboarding/descoberta/{descoberta_id}/rejeitar")
+def rejeitar_conta_da_descoberta(
+    request: Request,
+    descoberta_id: int,
+    csrf_token: str = Form(""),
+):
+    """A criadora disse "não é minha": descarta o candidato."""
+    if not _csrf_do_json(request, csrf_token):
+        return JSONResponse(
+            {"ok": False, "erro": "Token CSRF inválido."}, status_code=403
+        )
+    criadora_id = request.state.user["id"]
+    if not descoberta_contas.rejeitar_conta(descoberta_id, criadora_id):
+        return JSONResponse(
+            {"ok": False, "erro": "Conta não encontrada."}, status_code=404
+        )
+    return JSONResponse({"ok": True, "mensagem": "Conta descartada."})
 
 
 @app.get("/perfil-foto/{plataforma}/{arroba}")
@@ -5099,6 +5143,7 @@ def _executar_busca_provedor(
             estrategia=estrategia,
             modo=modo,
             progresso=_progresso_do_status(user_id, base),
+            primeira_busca=primeira_busca,
         )
     except Exception as erro:
         logger.exception("Falha na busca de vazamentos (%s)", provedor)
@@ -6333,8 +6378,9 @@ def admin_salvar_plataforma_perfil(
     estrategias_ordem: str = Form(""),
     ativo: str = Form(""),
     modelo: str = Form(""),
+    marcador: str | None = Form(None),
 ):
-    """Liga, desliga, reordena estratégias e troca o modelo de URL."""
+    """Liga, desliga, reordena estratégias, troca o modelo e o marcador."""
     escolhidas = [item.strip() for item in (estrategias_ordem or "").split(",") if item.strip()]
     try:
         plataformas_perfil.salvar_ajustes(
@@ -6342,6 +6388,7 @@ def admin_salvar_plataforma_perfil(
             estrategias_escolhidas=escolhidas,
             ativo=(ativo or "").strip().lower() in {"1", "on", "sim", "true"},
             modelo=modelo,
+            marcador=marcador,
         )
     except ValueError as falha:
         return RedirectResponse(
@@ -6388,9 +6435,12 @@ def admin_uso(request: Request, dias: int = 7):
         {
             "titulo": "Uso e custo",
             "uso": db.uso_buscas(dias),
+            "consumo": db.consumo_api_por_cadastro(dias),
             "dias": dias,
             "limite_minuto": limite_taxa.limite_por_minuto(),
             "limitador": limite_taxa.estatisticas(),
+            "limite_fetch_minuto": limite_taxa.limite_fetch_por_minuto(),
+            "uso_fetch_dia": limite_taxa.uso_do_dia_fetch(),
         },
     )
 

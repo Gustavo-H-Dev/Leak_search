@@ -212,7 +212,10 @@ def registro() -> dict[str, dict]:
             item["ativo"] = ajuste["ativo"]
         if isinstance(ajuste.get("modelo"), str) and ajuste["modelo"].strip():
             item["modelo"] = ajuste["modelo"].strip()
+        if isinstance(ajuste.get("marcador"), str):
+            item["marcador"] = ajuste["marcador"].strip()[:200]
         item.setdefault("ativo", True)
+        item.setdefault("marcador", "")
         final[chave] = item
     return final
 
@@ -243,6 +246,7 @@ def salvar_ajustes(
     estrategias_escolhidas=None,
     ativo=None,
     modelo: str = "",
+    marcador: str | None = None,
 ) -> dict:
     """Guarda a escolha do operador sem alterar o padrão do código."""
     chave = (plataforma or "").strip().lower()
@@ -265,6 +269,10 @@ def salvar_ajustes(
         if not _modelo_valido(modelo):
             raise ValueError("O modelo de URL precisa usar {} no lugar do @.")
         atual["modelo"] = modelo.strip()
+    if marcador is not None:
+        # Texto que prova que a página é do perfil (ex.: o próprio @).
+        # Vazio vale: a descoberta volta a exigir o @ na página.
+        atual["marcador"] = str(marcador).strip()[:200]
     ajustes[chave] = atual
     db.salvar_configuracao(
         CHAVE_AJUSTES, json.dumps(ajustes, ensure_ascii=False, sort_keys=True)

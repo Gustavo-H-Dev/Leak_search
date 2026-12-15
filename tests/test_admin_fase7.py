@@ -155,6 +155,27 @@ def test_uso_por_criadora_dia_e_falhas(ambiente):
     assert "instagram_bloqueado" in pagina.text
 
 
+def test_admin_uso_mostra_consumo_por_etapa_do_cadastro(ambiente):
+    db.registrar_consumo_api(
+        ambiente["cliente"], "Descoberta de contas", "tinyfish_fetch", 10
+    )
+    db.registrar_consumo_api(
+        ambiente["cliente"], "Descoberta de contas", "serpapi", 2
+    )
+    db.registrar_consumo_api(
+        ambiente["cliente"], "Primeira busca", "tinyfish_search", 15
+    )
+    admin = TestClient(app)
+    _entrar(admin, "admin_fase7")
+    pagina = admin.get("/admin/uso?dias=7")
+    assert pagina.status_code == 200
+    assert "Consumo por etapa do cadastro" in pagina.text
+    assert "Descoberta de contas" in pagina.text
+    assert "TinyFish Fetch" in pagina.text
+    assert "TinyFish Search" in pagina.text
+    assert "Cliente" in pagina.text
+
+
 def test_planos_editaveis_e_aplicados_ao_limite(ambiente):
     admin = TestClient(app)
     _entrar(admin, "admin_fase7")

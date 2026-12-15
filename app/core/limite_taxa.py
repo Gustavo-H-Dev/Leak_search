@@ -25,6 +25,8 @@ logger = logging.getLogger(__name__)
 JANELA_SEGUNDOS = 60.0
 ESPERA_MAXIMA = 5.0
 LIMITE_DIARIO_PADRAO = 12000
+FETCH_LIMITE_MINUTO_PADRAO = 150
+FETCH_LIMITE_DIA_PADRAO = 1000
 
 
 def limite_por_minuto() -> int:
@@ -32,6 +34,38 @@ def limite_por_minuto() -> int:
         return max(1, int(os.getenv("TINYFISH_REQUISICOES_POR_MINUTO", "30")))
     except ValueError:
         return 30
+
+
+def limite_fetch_por_minuto() -> int:
+    """Teto global de URLs do TinyFish Fetch por minuto."""
+    try:
+        return max(
+            1,
+            int(
+                os.getenv(
+                    "TINYFISH_FETCH_URLS_POR_MINUTO",
+                    str(FETCH_LIMITE_MINUTO_PADRAO),
+                )
+            ),
+        )
+    except ValueError:
+        return FETCH_LIMITE_MINUTO_PADRAO
+
+
+def limite_fetch_por_dia() -> int:
+    """Teto global de URLs do TinyFish Fetch por dia (Brasília)."""
+    try:
+        return max(
+            1,
+            int(
+                os.getenv(
+                    "TINYFISH_FETCH_URLS_POR_DIA",
+                    str(FETCH_LIMITE_DIA_PADRAO),
+                )
+            ),
+        )
+    except ValueError:
+        return FETCH_LIMITE_DIA_PADRAO
 
 
 def limite_por_dia() -> int:
@@ -184,11 +218,20 @@ class StoreRedis:
 
 
 class Limitador:
-    def __init__(self, store, *, chave="tinyfish", dormir=None, relogio=None):
+    def __init__(
+        self,
+        store,
+        *,
+        chave="tinyfish",
+        dormir=None,
+        relogio=None,
+        limite_minuto_fn=None,
+    ):
         self._store = store
         self._chave = chave
         self._dormir = dormir or time.sleep
         self._relogio = relogio or time.time
+        self._limite_minuto_fn = limite_minuto_fn or limite_por_minuto
 
     def reservar_dia(self) -> int:
         """Reserva uma requisicao no teto diario e devolve o total de hoje."""
@@ -203,7 +246,7 @@ class Limitador:
         while True:
             agora = self._relogio()
             espera = self._store.permitir(
-                self._chave, limite_por_minuto(), agora
+                self._chave, self._limite_minuto_fn(), agora
             )
             if espera <= 0:
                 try:
@@ -215,15 +258,17 @@ class Limitador:
 
 
 _limitador: Limitador | None = None
+_limitador_fetch: Limitador | None = None
 
 
 def configurar(limitador: Limitador | None) -> None:
     """Troca o limitador em uso (testes e reinicializacao do processo)."""
-    global _limitador
+    global _limitador, _limitador_fetch
     _limitador = limitador
+    _limitador_fetch = None
 
 
-def _construir() -> Limitador:
+def _construir(chave="tinyfish", limite_minuto_fn=None) -> Limitador:
     url = os.getenv("REDIS_URL", "").strip()
     if url:
         try:
@@ -233,12 +278,16 @@ def _construir() -> Limitador:
                 url, socket_timeout=2, socket_connect_timeout=2
             )
             cliente.ping()
-            return Limitador(StoreRedis(cliente))
+            return Limitador(
+                StoreRedis(cliente), chave=chave, limite_minuto_fn=limite_minuto_fn
+            )
         except Exception:
             logger.warning(
                 "Redis indisponivel para o limite global; usando janela local"
             )
-    return Limitador(StoreMemoria())
+    return Limitador(
+        StoreMemoria(), chave=chave, limite_minuto_fn=limite_minuto_fn
+    )
 
 
 def obter() -> Limitador:
@@ -263,6 +312,41 @@ def uso_do_dia() -> int:
         return obter().total_do_dia()
     except Exception:
         logger.warning("Nao foi possivel ler o uso do dia do TinyFish")
+        return 0
+
+
+def obter_fetch() -> Limitador:
+    """Limitador separado do TinyFish Fetch (conta URLs, nao chamadas)."""
+    global _limitador_fetch
+    if _limitador_fetch is None:
+        _limitador_fetch = _construir(
+            chave="tinyfish_fetch", limite_minuto_fn=limite_fetch_por_minuto
+        )
+    return _limitador_fetch
+
+
+def aguardar_tinyfish_fetch(quantidade: int = 1) -> None:
+    """Fila do Fetch: reserva uma vaga por URL na janela global."""
+    limitador = obter_fetch()
+    for _ in range(max(1, int(quantidade or 1))):
+        limitador.aguardar()
+
+
+def reservar_dia_tinyfish_fetch(quantidade: int = 1) -> int:
+    """Conta URLs no teto diario do Fetch e devolve o total de hoje."""
+    limitador = obter_fetch()
+    total = 0
+    for _ in range(max(1, int(quantidade or 1))):
+        total = limitador.reservar_dia()
+    return total
+
+
+def uso_do_dia_fetch() -> int:
+    """URLs do Fetch ja contadas hoje, sem chamar o provedor."""
+    try:
+        return obter_fetch().total_do_dia()
+    except Exception:
+        logger.warning("Nao foi possivel ler o uso do dia do TinyFish Fetch")
         return 0
 
 

@@ -253,6 +253,15 @@ def foto_do_perfil(plataforma: str, arroba: str, remota: str = "") -> str:
     return f"/perfil-foto/{plataforma}/{arroba}"
 
 
+def avatar_da_descoberta(plataforma: str, arroba: str, remota: str = "") -> str:
+    """Endereço local do avatar lido na descoberta (sem gravar imagem)."""
+    remota = (remota or "").strip()
+    if not remota.startswith(("http://", "https://")):
+        return ""
+    _lembrar_remota(plataforma, arroba, remota)
+    return foto_do_perfil(plataforma, arroba, remota=remota)
+
+
 # Endereço do avatar resolvido nesta execução. Fica na memória além do cache
 # do banco porque o pedido da imagem pode chegar depois de o cache expirar (ou
 # em outro processo): aí o avatar existia, mas o `/perfil-foto/...` respondia

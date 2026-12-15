@@ -175,6 +175,7 @@ def iniciar_banco():
         _migrar_validacao_imagem()
         _migrar_rosto()
         _migrar_perfil_resolucao()
+        _migrar_descoberta_contas()
         _migrar_estrategia_busca()
         _criar_tabelas_fase_r()
         _migrar_fase_r()
@@ -692,6 +693,7 @@ def iniciar_banco():
     _migrar_validacao_imagem()
     _migrar_rosto()
     _migrar_perfil_resolucao()
+    _migrar_descoberta_contas()
     _migrar_estrategia_busca()
 
     _criar_tabelas_fase_r()
@@ -3083,6 +3085,10 @@ def excluir_usuario(user_id):
                     (snapshot["user_id"],),
                 )
         conn.execute("DELETE FROM app_settings WHERE name = ?", (f"vazamento_status_{user_id}",))
+        conn.execute(
+            "DELETE FROM perfil_descoberta WHERE criadora_id = ?", (user_id,)
+        )
+        conn.execute("DELETE FROM consumo_api WHERE criadora_id = ?", (user_id,))
         _anonimizar_auditoria_usuario(conn, user_id)
         conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
         return fotos, arquivos
@@ -5926,6 +5932,67 @@ def _migrar_perfil_resolucao():
         conn.execute(
             "CREATE INDEX IF NOT EXISTS perfil_resolucao_plataforma"
             " ON perfil_resolucao (plataforma, estrategia, estado)"
+        )
+
+
+def _migrar_descoberta_contas():
+    """Descoberta de contas pelo TinyFish Fetch e consumo por etapa do cadastro.
+
+    `perfil_descoberta` guarda o resultado de cada site checado (site, URL,
+    status, provedor que resolveu, data e consumo). `consumo_api` guarda o
+    quanto cada etapa do cadastro gastou em SerpApi, TinyFish Search e
+    TinyFish Fetch, para o painel de admin.
+    """
+    pk = (
+        "BIGSERIAL PRIMARY KEY"
+        if usando_postgresql()
+        else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    )
+    criadora = (
+        "BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE"
+        if usando_postgresql()
+        else "INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE"
+    )
+    with conexao() as conn:
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS perfil_descoberta (
+                id {pk},
+                criadora_id {criadora},
+                arroba_informado TEXT NOT NULL DEFAULT '',
+                plataforma TEXT NOT NULL DEFAULT '',
+                arroba TEXT NOT NULL DEFAULT '',
+                url TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT '',
+                provedor TEXT NOT NULL DEFAULT '',
+                nome TEXT NOT NULL DEFAULT '',
+                link TEXT NOT NULL DEFAULT '',
+                motivo TEXT NOT NULL DEFAULT '',
+                consumo INTEGER NOT NULL DEFAULT 0,
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                atualizado_em TEXT NOT NULL DEFAULT ''
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS perfil_descoberta_criadora"
+            " ON perfil_descoberta (criadora_id, criado_em)"
+        )
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS consumo_api (
+                id {pk},
+                criadora_id {criadora},
+                etapa TEXT NOT NULL DEFAULT '',
+                provedor TEXT NOT NULL DEFAULT '',
+                quantidade INTEGER NOT NULL DEFAULT 0,
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS consumo_api_criadora"
+            " ON consumo_api (criadora_id, criado_em)"
         )
 
 
@@ -9056,6 +9123,157 @@ def registrar_resolucao_perfil(
         )
         linha = cur.fetchone()
         return linha["id"] if linha else None
+
+
+def registrar_perfil_descoberta(
+    criadora_id,
+    arroba_informado,
+    plataforma,
+    arroba,
+    url,
+    status,
+    provedor="",
+    nome="",
+    link="",
+    motivo="",
+    consumo=0,
+):
+    """Guarda um site checado na descoberta de contas e devolve o id."""
+    with conexao() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO perfil_descoberta
+                (criadora_id, arroba_informado, plataforma, arroba, url,
+                 status, provedor, nome, link, motivo, consumo, criado_em,
+                 atualizado_em)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            RETURNING id
+            """,
+            (
+                int(criadora_id),
+                (arroba_informado or "")[:60],
+                (plataforma or "")[:40],
+                (arroba or "")[:60],
+                (url or "")[:500],
+                (status or "")[:30],
+                (provedor or "")[:40],
+                (nome or "")[:200],
+                (link or "")[:500],
+                (motivo or "")[:200],
+                max(0, int(consumo or 0)),
+                _agora_utc(),
+                _agora_utc(),
+            ),
+        )
+        linha = cur.fetchone()
+        return linha["id"] if linha else None
+
+
+def atualizar_status_perfil_descoberta(descoberta_id, criadora_id, status):
+    with conexao() as conn:
+        cur = conn.execute(
+            """
+            UPDATE perfil_descoberta
+            SET status = ?, atualizado_em = ?
+            WHERE id = ? AND criadora_id = ?
+            """,
+            ((status or "")[:30], _agora_utc(), descoberta_id, criadora_id),
+        )
+        return cur.rowcount > 0
+
+
+def obter_perfil_descoberta(descoberta_id, criadora_id):
+    with conexao() as conn:
+        linha = conn.execute(
+            """
+            SELECT id, criadora_id, arroba_informado, plataforma, arroba,
+                   url, status, provedor, nome, link, motivo, consumo,
+                   criado_em, atualizado_em
+            FROM perfil_descoberta
+            WHERE id = ? AND criadora_id = ?
+            """,
+            (descoberta_id, criadora_id),
+        ).fetchone()
+    return dict(linha) if linha else None
+
+
+def listar_perfil_descoberta(criadora_id, limite=50):
+    with conexao() as conn:
+        return [
+            dict(linha)
+            for linha in conn.execute(
+                """
+                SELECT id, criadora_id, arroba_informado, plataforma, arroba,
+                       url, status, provedor, nome, link, motivo, consumo,
+                       criado_em, atualizado_em
+                FROM perfil_descoberta
+                WHERE criadora_id = ?
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (criadora_id, max(1, min(500, int(limite or 50)))),
+            ).fetchall()
+        ]
+
+
+def registrar_consumo_api(criadora_id, etapa, provedor, quantidade=1):
+    """Soma o consumo de uma chamada a um provedor em uma etapa do cadastro."""
+    quantidade = int(quantidade or 0)
+    if quantidade <= 0 or not criadora_id:
+        return
+    with conexao() as conn:
+        conn.execute(
+            """
+            INSERT INTO consumo_api
+                (criadora_id, etapa, provedor, quantidade, criado_em)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                int(criadora_id),
+                (etapa or "")[:80],
+                (provedor or "")[:40],
+                quantidade,
+                _agora_utc(),
+            ),
+        )
+
+
+def consumo_api_por_cadastro(dias=7):
+    """Consumo por criadora e etapa, separado por provedor (admin)."""
+    dias = max(1, min(90, int(dias)))
+    corte = (
+        datetime.now(timezone.utc) - timedelta(days=dias - 1)
+    ).replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+    with conexao() as conn:
+        linhas = conn.execute(
+            """
+            SELECT c.criadora_id, u.username, u.public_name, c.etapa,
+                   SUM(CASE WHEN c.provedor = 'serpapi'
+                            THEN c.quantidade ELSE 0 END) AS serpapi,
+                   SUM(CASE WHEN c.provedor = 'tinyfish_search'
+                            THEN c.quantidade ELSE 0 END) AS tinyfish_search,
+                   SUM(CASE WHEN c.provedor = 'tinyfish_fetch'
+                            THEN c.quantidade ELSE 0 END) AS tinyfish_fetch,
+                   SUM(c.quantidade) AS total
+            FROM consumo_api c JOIN users u ON u.id = c.criadora_id
+            WHERE c.criado_em >= ?
+            GROUP BY c.criadora_id, u.username, u.public_name, c.etapa
+            ORDER BY total DESC, c.etapa
+            """,
+            (corte,),
+        ).fetchall()
+    return [
+        {
+            "criadora_id": linha["criadora_id"],
+            "nome": linha["public_name"] or linha["username"],
+            "etapa": linha["etapa"],
+            "serpapi": int(linha["serpapi"] or 0),
+            "tinyfish_search": int(linha["tinyfish_search"] or 0),
+            "tinyfish_fetch": int(linha["tinyfish_fetch"] or 0),
+            "total": int(linha["total"] or 0),
+        }
+        for linha in linhas
+    ]
 
 
 def listar_resolucoes_perfil(limite=100):

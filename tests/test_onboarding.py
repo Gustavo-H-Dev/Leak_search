@@ -1022,20 +1022,29 @@ def test_passo_1_pede_so_o_arroba_e_tem_busca(criadora):
 
 def test_busca_do_passo_1_procura_em_todas_as_plataformas(criadora):
     token = _csrf(criadora.cliente.get("/onboarding").text)
+    chamadas = []
 
-    def consultar(plataforma, arroba, **kwargs):
-        if plataforma in {"instagram", "tiktok"}:
-            return {
-                "estado": "encontrado",
-                "plataforma": plataforma,
-                "arroba": arroba,
-                "nome": "Mari",
-                "foto": "",
-                "link": f"https://{plataforma}.com/@{arroba}",
-            }
-        return {"estado": "nao_encontrado"}
+    def fetch(urls, **kwargs):
+        chamadas.append(list(urls))
+        results, errors = [], []
+        for url in urls:
+            if "instagram.com" in url or "tiktok.com" in url:
+                results.append(
+                    {"url": url, "title": "Mari", "text": "@marianax", "links": []}
+                )
+            else:
+                errors.append({"url": url, "error": "page_not_found"})
+        return {"results": results, "errors": errors, "urls_consultadas": len(urls)}
 
-    with patch("app.main.perfil_publico.consultar", side_effect=consultar):
+    with (
+        patch.dict(
+            os.environ,
+            {"TINYFISH_API_KEY": "chave-teste", "SERPAPI_API_KEY": ""},
+        ),
+        patch(
+            "app.main.descoberta_contas.tinyfish.buscar_paginas", side_effect=fetch
+        ),
+    ):
         resposta = criadora.cliente.post(
             "/onboarding/perfis/buscar",
             data={"csrf_token": token, "entrada": "@Marianax"},
@@ -1044,42 +1053,72 @@ def test_busca_do_passo_1_procura_em_todas_as_plataformas(criadora):
     assert resposta.status_code == 200
     dados = resposta.json()
     assert dados["ok"] is True
+    # Uma chamada de Fetch cobre todos os sites oficiais.
+    assert len(chamadas) == 1
+    assert len(chamadas[0]) == 10
     assert {item["plataforma"] for item in dados["encontrados"]} == {
         "instagram",
         "tiktok",
     }
     assert {item["arroba"] for item in dados["encontrados"]} == {"marianax"}
     assert "Privacy" in dados["nao_encontradas"]
+    assert dados["consumo"]["tinyfish_fetch"] == 10
+    assert dados["consumo"]["serpapi"] == 0
 
 
 def test_busca_do_passo_1_com_link_consulta_so_a_plataforma_do_link(criadora):
     token = _csrf(criadora.cliente.get("/onboarding").text)
     chamadas = []
 
-    def consultar(plataforma, arroba, **kwargs):
-        chamadas.append((plataforma, arroba))
-        return {"estado": "encontrado", "arroba": arroba, "nome": "Mari", "link": ""}
+    def fetch(urls, **kwargs):
+        chamadas.append(list(urls))
+        return {
+            "results": [
+                {
+                    "url": urls[0],
+                    "title": "Mari",
+                    "text": "@marianax",
+                    "links": [],
+                }
+            ],
+            "errors": [],
+            "urls_consultadas": len(urls),
+        }
 
-    with patch("app.main.perfil_publico.consultar", side_effect=consultar):
+    with (
+        patch.dict(os.environ, {"TINYFISH_API_KEY": "chave-teste"}),
+        patch(
+            "app.main.descoberta_contas.tinyfish.buscar_paginas", side_effect=fetch
+        ),
+    ):
         resposta = criadora.cliente.post(
             "/onboarding/perfis/buscar",
             data={"csrf_token": token, "entrada": "https://www.tiktok.com/@marianax"},
         )
 
     assert resposta.status_code == 200
-    assert chamadas == [("tiktok", "marianax")]
+    assert chamadas == [["https://tiktok.com/@marianax"]]
     assert [item["plataforma"] for item in resposta.json()["encontrados"]] == ["tiktok"]
 
 
 def test_busca_do_passo_1_cobre_link_na_bio_reddit_e_onlyfans(criadora):
     token = _csrf(criadora.cliente.get("/onboarding").text)
-    consultadas = []
+    chamadas = []
 
-    def consultar(plataforma, arroba, **kwargs):
-        consultadas.append(plataforma)
-        return {"estado": "nao_encontrado"}
+    def fetch(urls, **kwargs):
+        chamadas.extend(urls)
+        return {
+            "results": [],
+            "errors": [{"url": url, "error": "page_not_found"} for url in urls],
+            "urls_consultadas": len(urls),
+        }
 
-    with patch("app.main.perfil_publico.consultar", side_effect=consultar):
+    with (
+        patch.dict(os.environ, {"TINYFISH_API_KEY": "chave-teste"}),
+        patch(
+            "app.main.descoberta_contas.tinyfish.buscar_paginas", side_effect=fetch
+        ),
+    ):
         resposta = criadora.cliente.post(
             "/onboarding/perfis/buscar",
             data={"csrf_token": token, "entrada": "@morph1ne"},
@@ -1087,20 +1126,41 @@ def test_busca_do_passo_1_cobre_link_na_bio_reddit_e_onlyfans(criadora):
 
     assert resposta.status_code == 200
     # As contas que ela usa além das cinco primeiras plataformas.
-    assert {"onlyfans", "linktree", "redlinks", "reddit", "facebook"} <= set(
-        consultadas
-    )
+    for dominio in (
+        "onlyfans.com/morph1ne",
+        "linktr.ee/morph1ne",
+        "redlinks.bio/morph1ne",
+        "reddit.com/user/morph1ne",
+        "facebook.com/morph1ne",
+    ):
+        assert any(dominio in url for url in chamadas), dominio
 
 
 def test_busca_do_passo_1_le_o_link_do_reddit_como_um_perfil(criadora):
     token = _csrf(criadora.cliente.get("/onboarding").text)
     chamadas = []
 
-    def consultar(plataforma, arroba, **kwargs):
-        chamadas.append((plataforma, arroba))
-        return {"estado": "encontrado", "arroba": arroba, "nome": "Morph1ne", "link": ""}
+    def fetch(urls, **kwargs):
+        chamadas.append(list(urls))
+        return {
+            "results": [
+                {
+                    "url": urls[0],
+                    "title": "Morph1ne",
+                    "text": "@morphine666",
+                    "links": [],
+                }
+            ],
+            "errors": [],
+            "urls_consultadas": len(urls),
+        }
 
-    with patch("app.main.perfil_publico.consultar", side_effect=consultar):
+    with (
+        patch.dict(os.environ, {"TINYFISH_API_KEY": "chave-teste"}),
+        patch(
+            "app.main.descoberta_contas.tinyfish.buscar_paginas", side_effect=fetch
+        ),
+    ):
         resposta = criadora.cliente.post(
             "/onboarding/perfis/buscar",
             data={
@@ -1110,20 +1170,35 @@ def test_busca_do_passo_1_le_o_link_do_reddit_como_um_perfil(criadora):
         )
 
     assert resposta.status_code == 200
-    # O link curto /u/ é o mesmo perfil de /user/: uma consulta só, na Reddit.
-    assert chamadas == [("reddit", "morphine666")]
+    # O link curto /u/ é o mesmo perfil de /user/: uma leitura só, na Reddit.
+    assert chamadas == [["https://www.reddit.com/user/morphine666"]]
+    assert [item["plataforma"] for item in resposta.json()["encontrados"]] == [
+        "reddit"
+    ]
 
 
 def test_busca_do_passo_1_marca_a_conta_que_ja_esta_salva(criadora):
     perfis_monitorados.salvar_perfil(criadora.id, "instagram", "marianax")
     token = _csrf(criadora.cliente.get("/onboarding").text)
-    achado = {
-        "estado": "encontrado",
-        "arroba": "marianax",
-        "nome": "Mari",
-        "link": "",
-    }
-    with patch("app.main.perfil_publico.consultar", return_value=achado):
+    chamadas = []
+
+    def fetch(urls, **kwargs):
+        chamadas.extend(urls)
+        return {
+            "results": [
+                {"url": url, "title": "Mari", "text": "@marianax", "links": []}
+                for url in urls
+            ],
+            "errors": [],
+            "urls_consultadas": len(urls),
+        }
+
+    with (
+        patch.dict(os.environ, {"TINYFISH_API_KEY": "chave-teste"}),
+        patch(
+            "app.main.descoberta_contas.tinyfish.buscar_paginas", side_effect=fetch
+        ),
+    ):
         resposta = criadora.cliente.post(
             "/onboarding/perfis/buscar",
             data={"csrf_token": token, "entrada": "marianax"},
@@ -1134,6 +1209,74 @@ def test_busca_do_passo_1_marca_a_conta_que_ja_esta_salva(criadora):
     }
     assert salvas["instagram"] is True
     assert salvas["tiktok"] is False
+    # A conta já salva volta marcada sem gastar leitura.
+    assert not any("instagram.com" in url for url in chamadas)
+
+
+def test_confirmar_e_rejeitar_conta_da_descoberta(criadora):
+    token = _csrf(criadora.cliente.get("/onboarding").text)
+
+    def fetch(urls, **kwargs):
+        results, errors = [], []
+        for url in urls:
+            if "instagram.com" in url or "tiktok.com" in url:
+                results.append(
+                    {
+                        "url": url,
+                        "title": "Mari",
+                        "text": "@marianax",
+                        "links": [],
+                    }
+                )
+            else:
+                errors.append({"url": url, "error": "page_not_found"})
+        return {
+            "results": results,
+            "errors": errors,
+            "urls_consultadas": len(urls),
+        }
+
+    with (
+        patch.dict(
+            os.environ,
+            {"TINYFISH_API_KEY": "chave-teste", "SERPAPI_API_KEY": ""},
+        ),
+        patch(
+            "app.main.descoberta_contas.tinyfish.buscar_paginas", side_effect=fetch
+        ),
+    ):
+        buscado = criadora.cliente.post(
+            "/onboarding/perfis/buscar",
+            data={"csrf_token": token, "entrada": "@marianax"},
+        ).json()
+
+    por_plataforma = {item["plataforma"]: item for item in buscado["encontrados"]}
+    confirmado = criadora.cliente.post(
+        f"/onboarding/descoberta/{por_plataforma['instagram']['id']}/confirmar",
+        data={"csrf_token": token},
+    )
+    assert confirmado.status_code == 200
+    assert confirmado.json()["ok"] is True
+    assert [p["plataforma"] for p in confirmado.json()["perfis"]] == ["instagram"]
+    perfis = db.listar_perfis_monitorados(criadora.id)
+    assert [(p["plataforma"], p["arroba"]) for p in perfis] == [
+        ("instagram", "marianax")
+    ]
+    assert perfis[0]["confirmado_como"] == "com_descoberta"
+    registros = db.listar_perfil_descoberta(criadora.id)
+    status_por_plataforma = {r["plataforma"]: r["status"] for r in registros}
+    assert status_por_plataforma["instagram"] == "confirmada"
+
+    rejeitado = criadora.cliente.post(
+        f"/onboarding/descoberta/{por_plataforma['tiktok']['id']}/rejeitar",
+        data={"csrf_token": token},
+    )
+    assert rejeitado.status_code == 200
+    assert rejeitado.json()["ok"] is True
+    registros = db.listar_perfil_descoberta(criadora.id)
+    status_por_plataforma = {r["plataforma"]: r["status"] for r in registros}
+    assert status_por_plataforma["tiktok"] == "rejeitada"
+    assert len(db.listar_perfis_monitorados(criadora.id)) == 1
 
 
 def test_nome_publico_vem_do_perfil_confirmado(criadora):

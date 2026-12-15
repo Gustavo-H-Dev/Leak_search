@@ -1,6 +1,7 @@
 """Fluxo unico de busca: Instagram primeiro, provedor de texto depois."""
 
 import logging
+import os
 from datetime import datetime, timezone
 
 from app import db
@@ -153,6 +154,7 @@ def executar(
     estrategia: dict | None = None,
     modo: str = "",
     progresso=None,
+    primeira_busca: bool = False,
 ) -> dict:
     """Executa a busca completa e devolve o resumo final da execucao.
 
@@ -210,6 +212,21 @@ def executar(
     avisar("Consultando o Instagram")
 
     nome = (criadora.get("public_name") or "").strip()
+    etapa_consumo = "Primeira busca" if primeira_busca else "Busca agendada"
+    instagram_serpapi = 0
+    try:
+        handle_instagram = (
+            perfis_monitorados.arroba_instagram(criadora_id)
+            or (criadora.get("public_handle") or "")
+        ).strip().lstrip("@")
+        if (
+            handle_instagram
+            and db.deve_buscar_instagram(criadora_id)
+            and os.getenv("SERPAPI_API_KEY", "").strip()
+        ):
+            instagram_serpapi = 1
+    except Exception:
+        instagram_serpapi = 0
     erro_instagram, arroba_invalida = _passo_instagram(criadora)
     arrobas, variantes, paginas_oficiais = dados_do_perfil(criadora)
     nome_base = variantes_nome.nome_base(arrobas)
@@ -285,7 +302,26 @@ def executar(
         "chamadas_por_provedor": {},
     }
 
+    def _registrar_consumo_da_etapa(chamadas: dict | None = None) -> None:
+        chamadas = chamadas or {}
+        try:
+            db.registrar_consumo_api(
+                criadora_id,
+                etapa_consumo,
+                "serpapi",
+                int(chamadas.get("serpapi", 0) or 0) + instagram_serpapi,
+            )
+            db.registrar_consumo_api(
+                criadora_id,
+                etapa_consumo,
+                "tinyfish_search",
+                int(chamadas.get("tinyfish", 0) or 0),
+            )
+        except Exception:
+            logger.warning("Falha ao registrar o consumo da busca", exc_info=True)
+
     if arroba_invalida:
+        _registrar_consumo_da_etapa()
         mensagem = erro_instagram or (
             "O Instagram nao encontrou o @ cadastrado. Corrija o perfil de busca."
         )
@@ -300,6 +336,7 @@ def executar(
         return resumo
 
     if not consultas:
+        _registrar_consumo_da_etapa()
         mensagem = (
             "Nenhuma consulta pode ser montada: cadastre o @ no perfil de busca."
         )
@@ -406,6 +443,7 @@ def executar(
         encontrados.extend(resultados)
         avisar(consulta, indice, len(todos_planos), len(encontrados))
 
+    _registrar_consumo_da_etapa(resumo.get("chamadas_por_provedor"))
     avisar("Pontuando e salvando os resultados", len(planos), len(planos), len(encontrados))
 
     unicos: dict[str, object] = {}

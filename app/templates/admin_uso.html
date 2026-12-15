@@ -74,6 +74,45 @@
     {% endif %}
   </section>
 
+  <section class="ds-card" aria-labelledby="consumo-etapas">
+    <h2 class="ds-card__titulo" id="consumo-etapas">Consumo por etapa do cadastro</h2>
+    <p class="ds-card__texto">
+      Quanto cada criadora gastou em cada etapa: SerpApi, TinyFish Search e
+      TinyFish Fetch. O Fetch conta URLs; hoje foram {{ uso_fetch_dia }} URLs
+      (limite global de {{ limite_fetch_minuto }} URLs/minuto).
+    </p>
+    {% if consumo %}
+    <div class="overflow-x-auto">
+      <table class="w-full border-collapse text-sm">
+        <thead>
+          <tr class="text-left text-texto-suave">
+            <th class="p-2">Conta</th>
+            <th class="p-2">Etapa</th>
+            <th class="p-2">SerpApi</th>
+            <th class="p-2">TinyFish Search</th>
+            <th class="p-2">TinyFish Fetch</th>
+            <th class="p-2">Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in consumo %}
+          <tr class="border-t border-borda">
+            <td class="p-2 break-words">{{ item.nome }}</td>
+            <td class="p-2">{{ item.etapa }}</td>
+            <td class="p-2">{{ item.serpapi }}</td>
+            <td class="p-2">{{ item.tinyfish_search }}</td>
+            <td class="p-2">{{ item.tinyfish_fetch }}</td>
+            <td class="p-2">{{ item.total }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="ds-card__texto">Nenhum consumo registrado no período.</p>
+    {% endif %}
+  </section>
+
   <section class="ds-card" aria-labelledby="por-dia">
     <h2 class="ds-card__titulo" id="por-dia">Buscas por dia</h2>
     <div class="overflow-x-auto">

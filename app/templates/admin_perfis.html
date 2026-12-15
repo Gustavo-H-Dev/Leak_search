@@ -114,6 +114,15 @@
         <input class="ds-input" id="modelo-{{ chave }}" name="modelo" value="{{ dados.modelo }}">
         <p class="ds-dica">Use {} no lugar do @.</p>
       </div>
+
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="marcador-{{ chave }}">Texto que confirma o perfil (opcional)</label>
+        <input class="ds-input" id="marcador-{{ chave }}" name="marcador" value="{{ dados.marcador }}" maxlength="200">
+        <p class="ds-dica">
+          A página do perfil precisa conter este texto. Vazio exige o próprio @.
+          Erro 404 ou página inexistente conta como perfil não encontrado.
+        </p>
+      </div>
       <div>
         <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Salvar plataforma</button>
       </div>

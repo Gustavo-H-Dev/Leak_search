@@ -386,8 +386,9 @@ as telas abaixo exigem admin e respondem 403 a uma conta cliente:
   registros recentes e a janela de 30/min. Fica no menu **Admin**, no topo do
   celular, e não gasta
   busca nenhuma ao consultar.
-- `/admin/uso` — buscas por criadora e por dia, falhas por tipo e uso do
-  limite global de 30/min (pico e última hora). Nenhum preço é inventado.
+- `/admin/uso` — buscas por criadora e por dia, falhas por tipo, uso do
+  limite global de 30/min (pico e última hora) e consumo por etapa do cadastro
+  (SerpApi, TinyFish Search e TinyFish Fetch). Nenhum preço é inventado.
 - `/admin/planos` — tabela `plano_limite` editável: perfis monitorados, buscas
   por dia e frequência mínima. Gratuito (5/4/24 h) já vale; Pro (20/12/6 h)
   está preparado, sem cobrança. O plano de cada conta é trocado na mesma tela.
@@ -735,6 +736,12 @@ apontando para o mesmo banco e o mesmo Redis.
 - `TINYFISH_REQUISICOES_POR_DIA` (padrão 12000) — teto **diário** (UTC) de
   buscas ao TinyFish, também global: ao atingir o número, o app para de chamar
   a API até a virada do dia, em vez de descobrir o esgotamento pelo HTTP 402.
+- `TINYFISH_FETCH_URLS_POR_MINUTO` (padrão 150) — teto global de URLs lidas
+  pelo TinyFish Fetch por minuto. O Fetch conta URLs, não chamadas: um lote com
+  10 URLs consome 10.
+- `TINYFISH_FETCH_URLS_POR_DIA` (padrão 1000) — teto diário de URLs do Fetch
+  (horário de Brasília). Ao atingir, a descoberta de contas avisa e o cadastro
+  segue sem travar.
 - `BUSCAS_POR_DIA_LIMITE` (padrão 4) — limite diário por criadora.
   `app_settings.buscas_por_dia_limite` sobrescreve sem reiniciar.
 - `AGENDAMENTO_INTERVALO_SEGUNDOS` (padrão 30) — de quanto em quanto tempo o
