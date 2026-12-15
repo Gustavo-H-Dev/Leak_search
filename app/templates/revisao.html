@@ -12,11 +12,13 @@
   <header>
     <span class="ds-eyebrow">Revisão</span>
     <h1 class="mt-2 mb-1 text-[clamp(1.6rem,5vw,2.25rem)] font-bold leading-tight tracking-tight text-texto">
-      O que apareceu
+      Possíveis vazamentos encontrados
     </h1>
     <p class="ds-card__texto">
-      Um card por site ou álbum. A nota é uma pista, não uma prova: quem decide
-      o que é seu é você. Abrir o site é sempre uma escolha sua.
+      Cada cartão é uma página ou link que achamos com o seu nome. Abra com
+      cuidado e confira: se for conteúdo seu publicado sem permissão, marque
+      “É um vazado”. A nota é uma pista, não uma prova: quem decide o que é seu
+      é você.
     </p>
   </header>
 
@@ -528,6 +530,7 @@
 
   {% for grupo in grupos %}
   {% set candidato = grupo.principal %}
+  {% set numero_resultado = loop.index %}
   {% set imagem_em_duvida = eh_minha_revisao and not candidato.eh_perfil
     and status_atual == "pending"
     and candidato.imagem_faixa in ("duvida", "sem_imagem") %}
@@ -547,7 +550,8 @@
         </span>
         <div class="min-w-0">
           <p class="ds-lista__texto m-0 break-words">
-            {{ candidato.dominio or "site" }}
+            <strong>Resultado {{ numero_resultado }} de {{ grupos|length }}</strong>
+            · {{ candidato.dominio or "site" }}
             {% if current_user.role != "cliente" %}· {{ candidato.engine_nome }}{% endif %}
             · {{ (candidato.created_at|string)[:10] }}
             {% if candidato.novo %}· <strong>novo</strong>{% endif %}
@@ -704,38 +708,48 @@
     </form>
     {% else %}
     {% if imagem_em_duvida %}
-    <form class="mt-4 flex flex-wrap gap-2" method="post"
+    <form class="mt-4 grid gap-2" method="post"
           action="/revisao/imagem/acao" data-revisao-imagem>
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="ids" value="{{ candidato.id }}">
-      <div class="ds-campo basis-full">
+      <p class="ds-rotulo m-0">Este conteúdo é seu?</p>
+      <div class="flex flex-wrap gap-2">
+        <button type="submit" name="decisao" value="meu"
+                class="ds-btn ds-btn--primario ds-btn--pequeno">É meu</button>
+        <button type="submit" name="decisao" value="outra_pessoa"
+                class="ds-btn ds-btn--secundario ds-btn--pequeno">É outra pessoa com o mesmo nome</button>
+        <button type="submit" name="decisao" value="nao_sei"
+                class="ds-btn ds-btn--fantasma ds-btn--pequeno">Não sei</button>
+      </div>
+      <div class="ds-campo">
         <label class="ds-rotulo" for="observacao-{{ candidato.id }}">Quer explicar para a equipe? (opcional)</label>
         <textarea class="ds-input" id="observacao-{{ candidato.id }}" name="observacao" rows="2" maxlength="500"
                   placeholder="Aparece só para a equipe, junto com o “não sei”."></textarea>
       </div>
-      <button type="submit" name="decisao" value="meu"
-              class="ds-btn ds-btn--primario ds-btn--pequeno">É meu</button>
-      <button type="submit" name="decisao" value="outra_pessoa"
-              class="ds-btn ds-btn--secundario ds-btn--pequeno">É outra pessoa com o mesmo nome</button>
-      <button type="submit" name="decisao" value="nao_sei"
-              class="ds-btn ds-btn--fantasma ds-btn--pequeno">Não sei</button>
     </form>
     {% else %}
-    <form class="mt-4 flex flex-wrap gap-2" method="post" action="/revisao/acao" data-revisao>
+    <form class="mt-4 grid gap-2" method="post" action="/revisao/acao" data-revisao>
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
       {% for id in grupo.ids %}
       <input type="hidden" name="ids" value="{{ id }}">
       {% endfor %}
-      <div class="ds-campo basis-full">
+      <p class="ds-rotulo m-0">O que este link é?</p>
+      <p class="ds-dica m-0">
+        <strong>É um vazado</strong> = conteúdo seu publicado sem permissão.
+        <strong>É minha página</strong> = perfil ou página oficial sua.
+      </p>
+      <div class="flex flex-wrap gap-2">
+        {% for valor, rotulo, variante in acoes %}
+        <button type="submit" name="status" value="{{ valor }}"
+                class="ds-btn ds-btn--{{ variante }} ds-btn--pequeno">{{ rotulo }}</button>
+        {% endfor %}
+      </div>
+      <div class="ds-campo">
         <label class="ds-rotulo" for="observacao-{{ candidato.id }}">Quer explicar para a equipe? (opcional)</label>
         <textarea class="ds-input" id="observacao-{{ candidato.id }}" name="observacao" rows="2" maxlength="500"
                   placeholder="Aparece só para a equipe, junto com o “não sei”."></textarea>
       </div>
-      {% for valor, rotulo, variante in acoes %}
-      <button type="submit" name="status" value="{{ valor }}"
-              class="ds-btn ds-btn--{{ variante }} ds-btn--pequeno">{{ rotulo }}</button>
-      {% endfor %}
     </form>
     {% endif %}
     {% if candidato.tipo_fonte == "forum" %}

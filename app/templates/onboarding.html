@@ -47,7 +47,8 @@
         <p class="ds-card__texto">
           Digite o seu @ (ou cole o link do perfil) e toque em buscar: lemos
           os seus perfis oficiais e mostramos as contas encontradas para você
-          confirmar qual é a sua. Depois você adiciona a próxima.
+          confirmar qual é a sua. Se você acabou de criar a conta, começamos
+          pelo nick do cadastro; troque se o seu @ nas redes for outro.
         </p>
       </div>
     </header>
@@ -84,7 +85,7 @@
       </li>
     </template>
 
-    <form method="post" action="/onboarding/perfis" class="ds-form mt-4" data-perfis-form>
+    <form method="post" action="/onboarding/perfis" class="ds-form mt-4" data-perfis-form{% if busca_automatica %} data-busca-automatica="{{ busca_automatica }}"{% endif %}>
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="voltar_para" value="{{ voltar }}">
       <p class="ds-alerta" data-perfis-retorno role="status" aria-live="polite" hidden></p>
@@ -95,6 +96,7 @@
           <div class="ds-campo">
             <label class="ds-rotulo" for="onboarding-arroba">Seu @ ou o link do perfil <span aria-hidden="true">*</span></label>
             <input class="ds-input" id="onboarding-arroba" name="arroba" maxlength="300"
+                   value="{{ ('@' ~ arroba_inicial) if arroba_inicial else '' }}"
                    placeholder="@seuuser ou https://…" autocomplete="off" required>
           </div>
           <select class="sr-only" name="plataforma" aria-hidden="true" tabindex="-1">

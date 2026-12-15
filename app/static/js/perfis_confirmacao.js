@@ -547,13 +547,19 @@
       if (c.arroba) c.arroba.focus();
       return;
     }
+    var alvoBusca =
+      entrada.indexOf("://") === -1 && entrada.indexOf("/") === -1
+        ? "@" + entrada.replace(/^@+/, "")
+        : "seu perfil";
     var corpo = new FormData();
     corpo.append("entrada", entrada);
     corpo.append("csrf_token", token ? token.value : "");
     caixa.innerHTML = "";
     caixa.hidden = true;
-    if (aviso) aviso.textContent = "Lendo os perfis oficiais…";
+    if (aviso) aviso.textContent = "Procurando " + alvoBusca + " nas suas redes…";
     botao.disabled = true;
+    botao.textContent = "Buscando…";
+    mostrarBusca(caixa, alvoBusca);
 
     fetch("/onboarding/perfis/buscar", {
       method: "POST",
@@ -568,7 +574,10 @@
       })
       .then(function (dados) {
         botao.disabled = false;
+        botao.textContent = "Buscar minhas contas";
         if (!dados || !dados.ok) {
+          caixa.innerHTML = "";
+          caixa.hidden = true;
           if (aviso) aviso.textContent = (dados && dados.erro) || "Não foi possível buscar agora.";
           return;
         }
@@ -576,8 +585,33 @@
       })
       .catch(function () {
         botao.disabled = false;
+        botao.textContent = "Buscar minhas contas";
+        caixa.innerHTML = "";
+        caixa.hidden = true;
         if (aviso) aviso.textContent = "Não foi possível buscar agora. Tente de novo.";
       });
+  }
+
+  function mostrarBusca(caixa, alvo) {
+    caixa.innerHTML = "";
+    var bloco = document.createElement("div");
+    bloco.className = "rounded-xl border border-borda bg-fundo px-3 py-2.5";
+    bloco.setAttribute("role", "status");
+    var titulo = document.createElement("p");
+    titulo.className = "ds-lista__titulo";
+    titulo.textContent = "Procurando " + alvo + " nas suas redes…";
+    bloco.appendChild(titulo);
+    var barra = document.createElement("progress");
+    barra.className = "usage-progress";
+    barra.setAttribute("aria-label", "Buscando contas");
+    bloco.appendChild(barra);
+    var dica = document.createElement("p");
+    dica.className = "ds-dica m-0";
+    dica.textContent =
+      "Estamos olhando as páginas públicas do seu @ nas redes e sites cadastrados. Pode levar até 1 minuto. Nada é salvo até você confirmar.";
+    bloco.appendChild(dica);
+    caixa.appendChild(bloco);
+    caixa.hidden = false;
   }
 
   function cartaoDescoberta(item, caixa) {
@@ -641,7 +675,7 @@
       var depois = document.createElement("button");
       depois.type = "button";
       depois.className = "ds-btn ds-btn--fantasma ds-btn--pequeno";
-      depois.textContent = "Adicionar depois";
+      depois.textContent = "Agora não";
       depois.setAttribute("data-descoberta-depois", "1");
       acoes.appendChild(depois);
       bloco.appendChild(acoes);
@@ -668,8 +702,15 @@
     }
     var titulo = document.createElement("p");
     titulo.className = "ds-card__titulo m-0";
-    titulo.textContent = "Encontramos estas contas, são suas?";
+    titulo.textContent = dados.arroba
+      ? "Achamos estas contas com o @" + dados.arroba + ". Quais são suas?"
+      : "Achamos estas contas. Quais são suas?";
     caixa.appendChild(titulo);
+    var dica = document.createElement("p");
+    dica.className = "ds-dica m-0";
+    dica.textContent =
+      "Confira nome, foto e @. Nada é salvo até você clicar em “Sim, é minha”.";
+    caixa.appendChild(dica);
     if (encontrados.length) {
       encontrados.forEach(function (item) {
         cartaoDescoberta(item, caixa);
@@ -693,6 +734,10 @@
     if (!cartao || !form) return;
     if (acao === "depois") {
       cartao.remove();
+      var caixa = form.querySelector("[data-busca-resultados]");
+      if (caixa && !caixa.querySelector("[data-descoberta-cartao]")) {
+        caixa.hidden = true;
+      }
       return;
     }
     var id = botao.getAttribute("data-descoberta-id") || cartao.getAttribute("data-descoberta-cartao");
@@ -832,6 +877,21 @@
   document.addEventListener("change", function (evento) {
     var linha = evento.target.closest("[data-perfil-linha]");
     if (linha && evento.target.name === "plataforma") esquecer(linha);
+  });
+
+  // O passo 1 já chega com o nick do cadastro: a busca começa sozinha. O
+  // servidor só manda o atributo uma vez, então recarregar não gasta Fetch.
+  document.addEventListener("DOMContentLoaded", function () {
+    var formAuto = document.querySelector(
+      "[data-perfis-form][data-busca-automatica]"
+    );
+    if (!formAuto) return;
+    var botaoAuto = formAuto.querySelector("[data-buscar-perfis]");
+    var campoAuto = formAuto.querySelector("input[name='arroba']");
+    if (!botaoAuto || !campoAuto || !(campoAuto.value || "").trim()) return;
+    if (formAuto.getAttribute("data-busca-auto-iniciada") === "1") return;
+    formAuto.setAttribute("data-busca-auto-iniciada", "1");
+    buscarContas(botaoAuto);
   });
 
   document.addEventListener("DOMContentLoaded", function () {

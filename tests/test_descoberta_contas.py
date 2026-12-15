@@ -144,20 +144,40 @@ def test_limite_do_fetch_nao_trava_a_descoberta(criadora):
 
 def test_links_da_bio_viram_sugestoes(criadora):
     def fetch(urls, **kwargs):
-        links = []
-        if "instagram.com" in urls[0]:
-            links = [
-                "https://linktr.ee/marianax",
-                "https://onlyfans.com/marianax",
-                "https://outro-site.com/marianax",
-            ]
+        results, errors = [], []
+        for url in urls:
+            if "instagram.com" in url:
+                # Página comum traz sugestões e rodapé: não podem virar conta.
+                results.append(
+                    {
+                        "url": url,
+                        "title": "Mari",
+                        "text": "@marianax",
+                        "links": [
+                            "https://instagram.com/conta_sugerida",
+                            "https://facebook.com/outra_conta",
+                            "https://linktr.ee/marianax",
+                        ],
+                    }
+                )
+            elif "linktr.ee" in url:
+                # Página de bio: os links foram escolhidos pela criadora.
+                results.append(
+                    {
+                        "url": url,
+                        "title": "Mari",
+                        "text": "links da Mari",
+                        "links": [
+                            "https://onlyfans.com/mari.oficial",
+                            "https://linktr.ee/login",
+                        ],
+                    }
+                )
+            else:
+                errors.append({"url": url, "error": "page_not_found"})
         return {
-            "results": [
-                {"url": urls[0], "title": "Mari", "text": "@marianax", "links": links}
-            ],
-            "errors": [
-                {"url": url, "error": "page_not_found"} for url in urls[1:]
-            ],
+            "results": results,
+            "errors": errors,
             "urls_consultadas": len(urls),
         }
 
@@ -172,15 +192,20 @@ def test_links_da_bio_viram_sugestoes(criadora):
                     "plataforma_nome": "Instagram",
                     "arroba": "marianax",
                     "url": "https://instagram.com/marianax",
-                }
+                },
+                {
+                    "plataforma": "linktree",
+                    "plataforma_nome": "Linktree",
+                    "arroba": "marianax",
+                    "url": "https://linktr.ee/marianax",
+                },
             ],
         ),
     ):
         dados = descoberta_contas.descobrir("marianax", criadora)
 
     sugeridas = {(item["plataforma"], item["arroba"]) for item in dados["sugestoes"]}
-    assert ("linktree", "marianax") in sugeridas
-    assert ("onlyfans", "marianax") in sugeridas
+    assert sugeridas == {("onlyfans", "mari.oficial")}
     assert all(item["id"] for item in dados["sugestoes"])
 
 
@@ -326,3 +351,7 @@ def test_consumo_por_etapa_agrupa_por_provedor(criadora):
     assert primeira["tinyfish_search"] == 15
     assert primeira["serpapi"] == 3
     assert primeira["total"] == 18
+    hoje = db.consumo_api_hoje()
+    assert hoje["tinyfish_fetch"] == 10
+    assert hoje["tinyfish_search"] == 15
+    assert hoje["serpapi"] == 5

@@ -9,24 +9,107 @@
       Perfis e plataformas
     </h1>
     <p class="ds-card__texto">
-      Como cada plataforma é consultada quando a criadora confirma um perfil.
-      A tela mostra só metadados: plataforma, estratégia, estado e duração.
+      Como o TinyFish Fetch encontra as contas oficiais a partir do @: o modelo
+      de URL de cada site ativo é lido em lote, e a página precisa mostrar o
+      texto que confirma o perfil. O SerpApi só entra como reserva quando o
+      Fetch não consegue concluir.
+    </p>
+    <p class="ds-dica">
+      TinyFish Fetch hoje: {{ uso_fetch_dia }} de {{ limite_fetch_dia }} URLs
+      lidas (limite de {{ limite_fetch_minuto }} URLs por minuto).
+      <a class="text-primaria-clara" href="/limites">Ver limites</a>.
     </p>
   </header>
 
   {% if erro %}<p class="ds-alerta ds-alerta--erro" role="alert">{{ erro }}</p>{% endif %}
   {% if mensagem %}<p class="ds-alerta ds-alerta--sucesso" role="status">{{ mensagem }}</p>{% endif %}
 
-  <nav class="flex flex-wrap gap-2" aria-label="Período">
-    {% for opcao in [1, 7, 30] %}
-    <a class="ds-btn ds-btn--pequeno {{ 'ds-btn--primario' if dias == opcao else 'ds-btn--secundario' }}"
-       href="/admin/perfis?dias={{ opcao }}">{{ opcao }} dia{{ "" if opcao == 1 else "s" }}</a>
-    {% endfor %}
-    <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/admin">Voltar ao admin</a>
-  </nav>
+  <section aria-labelledby="registro" class="grid gap-4">
+    <header>
+      <h2 class="ds-card__titulo" id="registro">Sites oficiais da descoberta</h2>
+      <p class="ds-card__texto">
+        Cada site ativo entra na mesma chamada do TinyFish Fetch (até 10 URLs
+        por vez). Use {} no lugar do @ no modelo de URL. A página do perfil
+        precisa mostrar o texto que confirma a conta; se ficar vazio, o próprio
+        @ vale. Erro 404 conta como perfil não encontrado.
+      </p>
+    </header>
 
-  <section class="ds-card" aria-labelledby="cota-serpapi">
-    <h2 class="ds-card__titulo" id="cota-serpapi">Cota da SerpApi</h2>
+    {% for chave, dados in plataformas.items() %}
+    <form method="post" action="/admin/perfis/plataformas/{{ chave }}" class="ds-card ds-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <header class="ds-card__cabecalho">
+        <div>
+          <p class="ds-card__titulo">{{ dados.nome }}</p>
+          <p class="ds-card__texto">Domínios: {{ dados.dominios|join(", ") }}</p>
+        </div>
+        <label class="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="ativo" value="1" {% if dados.ativo %}checked{% endif %}>
+          Ativa
+        </label>
+      </header>
+
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="modelo-{{ chave }}">URL do perfil</label>
+        <input class="ds-input" id="modelo-{{ chave }}" name="modelo" value="{{ dados.modelo }}">
+        <p class="ds-dica">
+          Endereço que o Fetch lê. Use {} no lugar do @.
+        </p>
+      </div>
+
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="marcador-{{ chave }}">Texto que confirma o perfil (opcional)</label>
+        <input class="ds-input" id="marcador-{{ chave }}" name="marcador" value="{{ dados.marcador }}" maxlength="200">
+        <p class="ds-dica">
+          A página do perfil precisa conter este texto. Vazio exige o próprio @.
+          Erro 404 ou página inexistente conta como perfil não encontrado.
+        </p>
+      </div>
+
+      <details class="mt-1">
+        <summary class="cursor-pointer text-sm font-semibold text-primaria-clara">
+          Avançado: reserva no SerpApi
+        </summary>
+        <p class="ds-dica mt-2">
+          Usado só quando o Fetch deixa o site inconclusivo e ainda há cota.
+          As estratégias são tentadas nesta ordem.
+        </p>
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="estrategias-{{ chave }}">Ordem das estratégias</label>
+          <input class="ds-input" id="estrategias-{{ chave }}" name="estrategias_ordem"
+                 value="{{ dados.estrategias|join(', ') }}">
+          <p class="ds-dica">
+            Separe por vírgula. Disponíveis:
+            {% for id, nome in estrategias_catalogo.items() %}{{ id }} ({{ nome }}){% if not loop.last %}; {% endif %}{% endfor %}.
+          </p>
+        </div>
+      </details>
+
+      <div>
+        <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Salvar plataforma</button>
+      </div>
+    </form>
+    {% endfor %}
+  </section>
+
+  <details class="ds-card" aria-labelledby="reserva-serpapi">
+    <summary class="cursor-pointer text-sm font-semibold text-primaria-clara" id="reserva-serpapi">
+      Reserva no SerpApi (quando o Fetch não conclui)
+    </summary>
+    <p class="ds-card__texto mt-2">
+      O SerpApi só é chamado para os sites que ficaram inconclusivos no Fetch
+      e somente quando ainda há cota. A cota e o histórico abaixo são dessa
+      reserva.
+    </p>
+
+    <nav class="flex flex-wrap gap-2" aria-label="Período">
+      {% for opcao in [1, 7, 30] %}
+      <a class="ds-btn ds-btn--pequeno {{ 'ds-btn--primario' if dias == opcao else 'ds-btn--secundario' }}"
+         href="/admin/perfis?dias={{ opcao }}">{{ opcao }} dia{{ "" if opcao == 1 else "s" }}</a>
+      {% endfor %}
+    </nav>
+
+    <h3 class="ds-card__titulo mt-4">Cota da SerpApi</h3>
     {% if cota %}
     <ul class="ds-lista">
       <li class="ds-lista__item">
@@ -47,10 +130,8 @@
     {% else %}
     <p class="ds-card__texto">Não foi possível consultar a conta agora.</p>
     {% endif %}
-  </section>
 
-  <section class="ds-card" aria-labelledby="taxa-sucesso">
-    <h2 class="ds-card__titulo" id="taxa-sucesso">Sucesso por plataforma e estratégia</h2>
+    <h3 class="ds-card__titulo mt-4">Sucesso por plataforma e estratégia</h3>
     {% if resumo %}
     <div class="overflow-x-auto">
       <table class="w-full border-collapse text-sm">
@@ -81,57 +162,8 @@
     {% else %}
     <p class="ds-card__texto">Nenhuma consulta no período.</p>
     {% endif %}
-  </section>
 
-  <section aria-labelledby="registro" class="grid gap-4">
-    <h2 class="ds-card__titulo" id="registro">Registro de plataformas</h2>
-    {% for chave, dados in plataformas.items() %}
-    <form method="post" action="/admin/perfis/plataformas/{{ chave }}" class="ds-card ds-form">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <header class="ds-card__cabecalho">
-        <div>
-          <p class="ds-card__titulo">{{ dados.nome }}</p>
-          <p class="ds-card__texto">Domínios: {{ dados.dominios|join(", ") }}</p>
-        </div>
-        <label class="flex items-center gap-2 text-sm">
-          <input type="checkbox" name="ativo" value="1" {% if dados.ativo %}checked{% endif %}>
-          Ativa
-        </label>
-      </header>
-
-      <div class="ds-campo">
-        <label class="ds-rotulo" for="estrategias-{{ chave }}">Ordem das estratégias</label>
-        <input class="ds-input" id="estrategias-{{ chave }}" name="estrategias_ordem"
-               value="{{ dados.estrategias|join(', ') }}">
-        <p class="ds-dica">
-          Separe por vírgula. Disponíveis:
-          {% for id, nome in estrategias_catalogo.items() %}{{ id }} ({{ nome }}){% if not loop.last %}; {% endif %}{% endfor %}.
-        </p>
-      </div>
-
-      <div class="ds-campo">
-        <label class="ds-rotulo" for="modelo-{{ chave }}">URL do perfil</label>
-        <input class="ds-input" id="modelo-{{ chave }}" name="modelo" value="{{ dados.modelo }}">
-        <p class="ds-dica">Use {} no lugar do @.</p>
-      </div>
-
-      <div class="ds-campo">
-        <label class="ds-rotulo" for="marcador-{{ chave }}">Texto que confirma o perfil (opcional)</label>
-        <input class="ds-input" id="marcador-{{ chave }}" name="marcador" value="{{ dados.marcador }}" maxlength="200">
-        <p class="ds-dica">
-          A página do perfil precisa conter este texto. Vazio exige o próprio @.
-          Erro 404 ou página inexistente conta como perfil não encontrado.
-        </p>
-      </div>
-      <div>
-        <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Salvar plataforma</button>
-      </div>
-    </form>
-    {% endfor %}
-  </section>
-
-  <section class="ds-card" aria-labelledby="ultimas-consultas">
-    <h2 class="ds-card__titulo" id="ultimas-consultas">Últimas consultas</h2>
+    <h3 class="ds-card__titulo mt-4">Últimas consultas</h3>
     {% if resolucoes %}
     <div class="overflow-x-auto">
       <table class="w-full border-collapse text-sm">
@@ -171,6 +203,8 @@
     {% else %}
     <p class="ds-card__texto">Nenhuma consulta registrada ainda.</p>
     {% endif %}
-  </section>
+  </details>
+
+  <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/admin">Voltar ao admin</a>
 </div>
 {% endblock %}

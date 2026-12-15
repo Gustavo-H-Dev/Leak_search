@@ -176,6 +176,38 @@ def test_admin_uso_mostra_consumo_por_etapa_do_cadastro(ambiente):
     assert "Cliente" in pagina.text
 
 
+def test_limites_mostra_o_fetch_e_o_search_gravados_hoje(ambiente, monkeypatch):
+    monkeypatch.setenv("TINYFISH_API_KEY", "chave-teste")
+    monkeypatch.setenv("SERPAPI_API_KEY", "")
+    db.registrar_consumo_api(
+        ambiente["cliente"], "Descoberta de contas", "tinyfish_fetch", 10
+    )
+    db.registrar_consumo_api(
+        ambiente["cliente"], "Primeira busca", "tinyfish_search", 3
+    )
+    uso_vazio = {
+        "total": 0,
+        "pagina": 1,
+        "paginas": 1,
+        "limite_pagina": 50,
+        "registros": [],
+        "concluidas": 0,
+        "falhas": 0,
+    }
+    with patch("app.main.tinyfish.obter_uso", return_value=uso_vazio):
+        admin = TestClient(app)
+        _entrar(admin, "admin_fase7")
+        pagina = admin.get("/limites")
+    assert pagina.status_code == 200
+    assert "TinyFish Fetch" in pagina.text
+    assert "URLs lidas hoje" in pagina.text
+    assert "Hoje, gravado pelo app" in pagina.text
+    assert re.search(r"<strong>10</strong>\s*URL\(s\) Fetch", pagina.text)
+    assert re.search(r"<strong>3</strong>\s*busca\(s\) Search", pagina.text)
+    # O contador do dia do Fetch aparece no teto diário do app.
+    assert "URLs do limite diário do app" in pagina.text
+
+
 def test_planos_editaveis_e_aplicados_ao_limite(ambiente):
     admin = TestClient(app)
     _entrar(admin, "admin_fase7")
@@ -417,7 +449,8 @@ def test_admin_perfis_edita_as_estrategias_da_plataforma(ambiente, monkeypatch):
     _entrar(admin, "admin_fase7")
     pagina = admin.get("/admin/perfis")
     assert pagina.status_code == 200
-    assert "Registro de plataformas" in pagina.text
+    assert "Sites oficiais da descoberta" in pagina.text
+    assert "TinyFish Fetch" in pagina.text
 
     token = _csrf(pagina.text)
     resposta = admin.post(

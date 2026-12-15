@@ -9276,6 +9276,27 @@ def consumo_api_por_cadastro(dias=7):
     ]
 
 
+def consumo_api_hoje():
+    """Consumo de hoje (dia de Brasilia) por provedor, em todas as etapas."""
+    from app.core import datas
+
+    inicio = datas.inicio_do_dia().isoformat()
+    with conexao() as conn:
+        linhas = conn.execute(
+            """
+            SELECT provedor, SUM(quantidade) AS total
+            FROM consumo_api
+            WHERE criado_em >= ?
+            GROUP BY provedor
+            """,
+            (inicio,),
+        ).fetchall()
+    totais = {"serpapi": 0, "tinyfish_search": 0, "tinyfish_fetch": 0}
+    for linha in linhas:
+        totais[str(linha["provedor"] or "")] = int(linha["total"] or 0)
+    return totais
+
+
 def listar_resolucoes_perfil(limite=100):
     with conexao() as conn:
         return [

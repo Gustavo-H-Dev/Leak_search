@@ -24,9 +24,9 @@ STATUS = {
     "official": "Oficiais",
 }
 ACOES = (
-    ("leaked", "Vazado", "primario"),
-    ("official", "Minha página", "secundario"),
-    ("not_me", "Outra pessoa", "fantasma"),
+    ("leaked", "É um vazado", "primario"),
+    ("official", "É minha página", "secundario"),
+    ("not_me", "É de outra pessoa", "fantasma"),
     ("unsure", "Não sei", "fantasma"),
 )
 # (confirmados, falsos) somados no dominio a cada decisao.

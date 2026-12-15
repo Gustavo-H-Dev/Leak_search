@@ -350,9 +350,8 @@ def uso_do_dia_fetch() -> int:
         return 0
 
 
-def estatisticas() -> dict:
-    """Uso do limite de 30/min: minuto atual, pico e total da ultima hora."""
-    limitador = obter()
+def _estatisticas_de(limitador: Limitador, limite: int) -> dict:
+    """Minuto atual, pico e total da ultima hora de um limitador."""
     try:
         dados = limitador._store.estatisticas(limitador._chave, time.time())
         minutos = list(dados.get("minutos") or [])
@@ -369,9 +368,19 @@ def estatisticas() -> dict:
         for indice in range(len(minutos) - 1, -1, -1)
     ]
     return {
-        "limite": limite_por_minuto(),
+        "limite": limite,
         "minutos": list(zip(rotulos, minutos)),
         "ultimo_minuto": minutos[-1] if minutos else 0,
         "pico": max(minutos) if minutos else 0,
         "total_60min": sum(minutos),
     }
+
+
+def estatisticas() -> dict:
+    """Uso do limite de 30/min: minuto atual, pico e total da ultima hora."""
+    return _estatisticas_de(obter(), limite_por_minuto())
+
+
+def estatisticas_fetch() -> dict:
+    """Uso do limite de URLs/min do Fetch, no mesmo formato do Search."""
+    return _estatisticas_de(obter_fetch(), limite_fetch_por_minuto())

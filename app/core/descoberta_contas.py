@@ -39,6 +39,8 @@ STATUS_REJEITADA = "rejeitada"
 _CODIGOS_NAO_ENCONTRADO = {"page_not_found"}
 _HTTP_NAO_ENCONTRADO = {404, 410}
 _IMAGENS_AVATAR = ("avatar", "profile_pic", "profile-pic", "profilepic", "pfp")
+# Páginas que listam só os links escolhidos pela criadora.
+_PLATAFORMAS_BIO = {"linktree", "redlinks"}
 MAX_SUGESTOES_BIO = 10
 
 CHAVE_COTA_SERPAPI = "serpapi_cota_cache"
@@ -174,21 +176,42 @@ def _classificar(
     }
 
 
-def _links_da_bio(resultados: list[dict], candidatas: list[dict], existentes: set) -> list[dict]:
-    """Contas em outras plataformas citadas nos links da bio dos perfis achados."""
+def _links_da_bio(
+    resultados: list[dict],
+    candidatas: list[dict],
+    existentes: set,
+    arroba_informado: str = "",
+) -> list[dict]:
+    """Contas em outras plataformas citadas nos links da bio dos perfis achados.
+
+    Página de perfil comum devolve todos os links do HTML (contas sugeridas,
+    rodapé, navegação). Nesses casos só entra o mesmo @ informado. Links de
+    páginas de bio (Linktree, Redlinks) são escolhidos pela criadora e podem
+    apontar para outro @.
+    """
     ja_vistas = {(item["plataforma"], item["arroba"]) for item in candidatas}
     oferecidas = set(perfis_monitorados.PLATAFORMAS_OFERECIDAS)
+    alvo = perfis_monitorados.normalizar_arroba(arroba_informado)
     sugestoes: list[dict] = []
     for resultado in resultados:
+        origem = plataformas_perfil.detectar(
+            str(resultado.get("final_url") or resultado.get("url") or "")
+        )
+        plataforma_origem = origem.get("plataforma") if origem else ""
         for link in resultado.get("links") or []:
             if not isinstance(link, str):
                 continue
             detectado = plataformas_perfil.detectar(link)
             if not detectado:
                 continue
-            chave = (detectado["plataforma"], detectado["arroba"])
-            if detectado["plataforma"] not in oferecidas:
+            plataforma_link = detectado["plataforma"]
+            if plataforma_link not in oferecidas:
                 continue
+            if plataforma_origem not in _PLATAFORMAS_BIO and detectado["arroba"] != alvo:
+                continue
+            if plataforma_origem in _PLATAFORMAS_BIO and plataforma_link == plataforma_origem:
+                continue
+            chave = (plataforma_link, detectado["arroba"])
             if chave in ja_vistas or chave in existentes:
                 continue
             ja_vistas.add(chave)
@@ -518,7 +541,9 @@ def descobrir(arroba: str, criadora_id: int, alvos=None) -> dict:
                 cand["motivo"] = reserva.get("motivo", cand.get("motivo", ""))
 
     # Sugestões a partir dos links da bio dos perfis encontrados.
-    sugestoes = _links_da_bio(respostas, candidatas, chaves_salvas)
+    sugestoes = _links_da_bio(
+        respostas, candidatas, chaves_salvas, arroba_informado
+    )
 
     # Fase 4: guarda cada site checado (status, provedor, data e consumo).
     for cand in candidatas:

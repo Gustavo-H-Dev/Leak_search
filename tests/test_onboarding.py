@@ -1313,3 +1313,22 @@ def test_sem_nome_no_perfil_o_arroba_vira_o_nome(criadora):
 
     usuario = dict(db.obter_usuario_por_id(criadora.id))
     assert usuario["public_name"] == "marianax"
+
+
+def test_onboarding_busca_sozinho_o_nick_do_cadastro_uma_vez(criadora):
+    pagina = criadora.cliente.get("/onboarding")
+    assert pagina.status_code == 200
+    # O campo já vem preenchido e o formulário dispara a busca sozinho.
+    assert 'data-busca-automatica="marianax"' in pagina.text
+    assert 'value="@marianax"' in pagina.text
+
+    # Recarregar não repete a busca nem gasta Fetch de novo.
+    denovo = criadora.cliente.get("/onboarding?passo=1")
+    assert "data-busca-automatica" not in denovo.text
+    assert 'value="@marianax"' in denovo.text
+
+
+def test_onboarding_nao_busca_sozinho_com_perfil_ja_salvo(criadora):
+    perfis_monitorados.salvar_perfil(criadora.id, "instagram", "marianax")
+    pagina = criadora.cliente.get("/onboarding?passo=1")
+    assert "data-busca-automatica" not in pagina.text
