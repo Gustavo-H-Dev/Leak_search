@@ -109,6 +109,44 @@ def test_fluxo_acha_album_com_modelos_e_registra_log(monkeypatch):
     assert resumo["grupos"] == 1
 
 
+def test_sem_sinal_da_criadora_nao_entra_na_fila(monkeypatch):
+    """Album de hospedagem sem o nome/@ dela fica de fora, mesmo com 'porn'."""
+    criadora = _criadora_teste()
+    generico = _candidato(
+        "https://bunkr.cr/a/OutroAlbum1",
+        "Bunkr - porn videos",
+        "porn download pack",
+    )
+    relacionado = _candidato(ALBUM_BUNKR, "morph1ne - Videos", "album de videos")
+    monkeypatch.setattr(fluxo_busca, "_passo_instagram", lambda alvo: ("", False))
+    monkeypatch.setattr(
+        fluxo_busca,
+        "dados_do_perfil",
+        lambda alvo: (
+            ["Morph1ne2.0", "Morph1neee_"],
+            ["morph1ne2.0", "morph1ne", "morph1neee"],
+            [],
+        ),
+    )
+    monkeypatch.setattr(
+        busca_provedores,
+        "buscar",
+        lambda provedor, consulta, **opcoes: [generico, relacionado],
+    )
+
+    resumo = fluxo_busca.executar(
+        criadora, "tinyfish", termos=["vazado"], sites=[], limite=2
+    )
+
+    salvos = {
+        linha["url"]
+        for linha in db.listar_candidatos_revisao(criadora["id"], "pending", 0)
+    }
+    assert ALBUM_BUNKR in salvos
+    assert generico.url not in salvos
+    assert resumo["descartados"] >= 1
+
+
 def test_executar_informa_o_progresso_de_cada_consulta(monkeypatch):
     criadora = _criadora_teste()
     monkeypatch.setattr(fluxo_busca, "_passo_instagram", lambda alvo: ("", False))

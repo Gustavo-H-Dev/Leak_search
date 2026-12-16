@@ -2251,3 +2251,19 @@ autorização (status, vigência, escopo e perfil coberto pela `representacao`) 
 cota. A tela usa essa função e toda ação a revalida no servidor. O status segue
 `pendente → em_andamento → removido | recusado`, com `reapareceu` depois de
 removido. O envio em lote recusa o lote inteiro se algum item estiver bloqueado.
+
+## D154 — Resultado sem sinal da criadora não entra na fila
+
+**Contexto:** a fila de revisão recebia álbuns genéricos do bunkr (e de outras
+hospedagens) sem relação com a criadora. O motivo mostrado era só "termos
+suspeitos: porn" e o domínio conhecido: domínio aprovado (+40) mais "porn"
+(+10) passava do corte de 30 sem nada que ligasse o resultado a ela.
+
+- **Escolhido:** `pontuacao.avaliar` devolve `sinal_identidade` e o fluxo de
+  busca descarta o candidato sem esse sinal antes de salvar, mesmo acima do
+  corte. O sinal continua sendo o @, o nome público, uma variante, o nome-base
+  no título de host aprovado ou a imagem da criadora (Lens).
+- **Palavra genérica:** "porn" saiu de `PALAVRAS_SUSPEITAS`; ela aparece em
+  qualquer página adulta e não diz nada sobre a criadora.
+- **Mantido:** `avaliar` continua devolvendo `indefinido` para nota alta sem
+  identidade; o que mudou é que esses itens não são mais gravados na fila.

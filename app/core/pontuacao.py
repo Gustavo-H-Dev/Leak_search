@@ -75,7 +75,6 @@ PALAVRAS_SUSPEITAS = (
     "conteúdo completo",
     "download",
     "xvideos",
-    "porn",
 )
 
 # Ajuste fino dos termos da criadora (card 04). Valores fixos nesta fase.
@@ -346,6 +345,7 @@ def avaliar(
             "nota": 0,
             "motivos": ["URL inválida ou sem domínio"],
             "classificacao": "falso_positivo",
+            "sinal_identidade": False,
         }
 
     host = dominio_de(normalizada)
@@ -366,6 +366,7 @@ def avaliar(
             "nota": 0,
             "motivos": ["página oficial da própria criadora"],
             "classificacao": "oficial",
+            "sinal_identidade": False,
         }
 
     for arroba in arrobas:
@@ -374,6 +375,7 @@ def avaliar(
                 "nota": 0,
                 "motivos": [f"perfil oficial da própria criadora (@{arroba})"],
                 "classificacao": "oficial",
+                "sinal_identidade": False,
             }
 
     if pagina_de_busca(normalizada):
@@ -381,6 +383,7 @@ def avaliar(
             "nota": 0,
             "motivos": ["página de busca/lista com vários autores"],
             "classificacao": "falso_positivo",
+            "sinal_identidade": False,
         }
 
     dominio_vazamento = _em_dominio(host, dominios_vazamento)
@@ -393,6 +396,7 @@ def avaliar(
                     "nota": 0,
                     "motivos": [f"espelho do perfil de @{arroba}"],
                     "classificacao": "falso_positivo",
+                    "sinal_identidade": False,
                 }
 
     nota = 0
@@ -521,4 +525,9 @@ def avaliar(
 
     if not motivos:
         motivos.append("sem sinais de vazamento nas regras atuais")
-    return {"nota": nota, "motivos": motivos, "classificacao": classificacao}
+    return {
+        "nota": nota,
+        "motivos": motivos,
+        "classificacao": classificacao,
+        "sinal_identidade": sinal_identidade,
+    }

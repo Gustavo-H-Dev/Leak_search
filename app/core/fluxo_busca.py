@@ -484,6 +484,12 @@ def executar(
         if avaliacao["classificacao"] == "oficial":
             resumo["oficiais"] += 1
             continue
+        # Sem @, nome, variante ou imagem da criadora o resultado nao entra na
+        # fila: dominio conhecido e palavra generica sozinhos nao ligam o
+        # resultado a ela (era o caso dos albuns genericos de hospedagem).
+        if not avaliacao.get("sinal_identidade"):
+            resumo["descartados"] += 1
+            continue
         # A mesma foto achada pelo Lens entra mesmo com a nota do texto abaixo
         # do corte: sem os +35, quem decide é a validação por imagem, e o item
         # vai para a mesma fila (nada de fila separada).

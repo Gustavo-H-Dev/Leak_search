@@ -58,6 +58,17 @@ class AvaliacaoTest(unittest.TestCase):
             any("indefinido" in motivo for motivo in resultado["motivos"])
         )
 
+    def test_termo_porn_nao_conta_como_palavra_suspeita(self):
+        resultado = pontuacao.avaliar(
+            "https://www.erome.com/a/xyz",
+            "Bunkr - porn videos",
+            "porn download",
+        )
+        self.assertFalse(
+            any("porn" in motivo for motivo in resultado["motivos"]), resultado
+        )
+        self.assertFalse(resultado["sinal_identidade"])
+
     def test_pagina_de_busca_generica(self):
         resultado = pontuacao.avaliar(
             "https://www.google.com/search?q=ana+vazado",
