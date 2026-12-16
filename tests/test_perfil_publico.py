@@ -203,6 +203,34 @@ def test_pagina_de_perfil_indisponivel_nao_vira_conta_encontrada(
     assert "Não encontramos esse perfil no Instagram" in perfil["aviso"]
 
 
+def test_pagina_de_tiktok_sem_conta_nao_vira_perfil(banco, monkeypatch):
+    """"Couldn't find this account" no corpo da página do TikTok não é perfil."""
+    monkeypatch.setattr(coletor, "ativo", lambda: True)
+    pagina = {
+        "estado": "ok",
+        "titulo": "TikTok - Make Your Day",
+        "texto": (
+            "Couldn\u2019t find this account. Visit TikTok to discover more "
+            "trending creators, hashtags, and sounds. @morph1ne"
+        ),
+        "descricao": "",
+        "previa_imagem": "",
+        "final_url": "https://www.tiktok.com/@morph1ne",
+        "motivo_codigo": "",
+    }
+    with (
+        patch.object(
+            perfil_publico, "_requisitar", return_value=_resposta(status=404)
+        ),
+        patch.object(coletor, "ler_pagina", return_value=pagina),
+    ):
+        perfil = perfil_publico.consultar("tiktok", "morph1ne")
+
+    assert perfil["consulta"] is False
+    assert perfil["estado"] == "nao_encontrado"
+    assert "Não encontramos esse perfil no TikTok" in perfil["aviso"]
+
+
 def test_login_ou_captcha_vira_estado_bloqueado(banco, monkeypatch):
     monkeypatch.setattr(coletor, "ativo", lambda: True)
     pagina = {

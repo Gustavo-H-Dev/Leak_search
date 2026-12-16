@@ -163,12 +163,15 @@ def _classificar(
     if not isinstance(resultado, dict):
         return {"status": STATUS_INCONCLUSIVA, "motivo": "sem resposta"}
 
-    # Página de erro da plataforma ("Profile isn't available") não é conta.
-    titulo = str(resultado.get("title") or "").lower()
-    descricao = str(resultado.get("description") or "").lower()
-    if any(
-        marca in titulo or marca in descricao
-        for marca in perfil_publico._TITULOS_SEM_PERFIL
+    # Página de erro da plataforma ("Profile isn't available", "Couldn't find
+    # this account") não é conta. O texto é conferido só no início: é onde a
+    # mensagem de erro aparece.
+    texto = resultado.get("text")
+    inicio = texto[:1500] if isinstance(texto, str) else ""
+    if (
+        perfil_publico.sem_perfil(resultado.get("title"))
+        or perfil_publico.sem_perfil(resultado.get("description"))
+        or perfil_publico.sem_perfil(inicio, incluir_corpo=True)
     ):
         return {"status": STATUS_NAO_ENCONTRADA, "motivo": "página sem o perfil"}
 

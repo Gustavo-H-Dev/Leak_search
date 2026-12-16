@@ -162,6 +162,74 @@ def test_pagina_de_perfil_indisponivel_nao_vira_conta(criadora):
     assert guardados["instagram"] == descoberta_contas.STATUS_NAO_ENCONTRADA
 
 
+def test_pagina_de_tiktok_sem_conta_nao_vira_conta(criadora):
+    """"Couldn't find this account" no TikTok não é conta."""
+
+    def fetch(urls, **kwargs):
+        results, errors = [], []
+        for url in urls:
+            if "tiktok.com" in url:
+                results.append(
+                    {
+                        "url": url,
+                        # A página real usa apóstrofo tipográfico no título.
+                        "title": (
+                            "Couldn\u2019t find this account. Visit TikTok to "
+                            "discover more trending creators, hashtags, and sounds."
+                        ),
+                        "text": "@morph1ne",
+                        "links": [],
+                    }
+                )
+            else:
+                errors.append({"url": url, "error": "page_not_found"})
+        return {"results": results, "errors": errors, "urls_consultadas": len(urls)}
+
+    with patch.object(tinyfish, "buscar_paginas", side_effect=fetch):
+        dados = descoberta_contas.descobrir("morph1ne", criadora)
+
+    assert dados["encontrados"] == []
+    assert dados["sugestoes"] == []
+    assert "TikTok" in dados["nao_encontradas"]
+    assert "TikTok" not in dados["inconclusivas"]
+    assert dados["aviso"]
+    guardados = {
+        item["plataforma"]: item["status"]
+        for item in db.listar_perfil_descoberta(criadora)
+    }
+    assert guardados["tiktok"] == descoberta_contas.STATUS_NAO_ENCONTRADA
+
+
+def test_titulo_generico_com_texto_de_conta_inexistente_nao_vira_conta(criadora):
+    """Título genérico ("TikTok - Make Your Day") com erro no corpo não é conta."""
+
+    def fetch(urls, **kwargs):
+        results, errors = [], []
+        for url in urls:
+            if "tiktok.com" in url:
+                results.append(
+                    {
+                        "url": url,
+                        "title": "TikTok - Make Your Day",
+                        "text": (
+                            "Couldn't find this account. Visit TikTok to discover "
+                            "more trending creators, hashtags, and sounds. @morph1ne"
+                        ),
+                        "links": [],
+                    }
+                )
+            else:
+                errors.append({"url": url, "error": "page_not_found"})
+        return {"results": results, "errors": errors, "urls_consultadas": len(urls)}
+
+    with patch.object(tinyfish, "buscar_paginas", side_effect=fetch):
+        dados = descoberta_contas.descobrir("morph1ne", criadora)
+
+    assert dados["encontrados"] == []
+    assert "TikTok" in dados["nao_encontradas"]
+    assert dados["aviso"]
+
+
 def test_limite_do_fetch_nao_trava_a_descoberta(criadora):
     for erro in (
         tinyfish.TinyFishLimiteTaxa("HTTP 429", retry_after=60),

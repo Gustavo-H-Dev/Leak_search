@@ -106,6 +106,16 @@ _TITULOS_SEM_PERFIL = (
     "couldn't find",
 )
 
+# Marcas fortes de página de erro no corpo da página (não só no título).
+_MARCAS_ERRO_DA_PAGINA = (
+    "couldn't find this account",
+    "couldn't find this user",
+    "profile isn't available",
+    "this page isn't available",
+    "page not found",
+    "account suspended",
+)
+
 
 class PerfilNaoEncontrado(Exception):
     """A plataforma respondeu que o @ não existe."""
@@ -125,6 +135,24 @@ class LimiteDeTentativas(Exception):
 
 def _limpo(valor) -> str:
     return " ".join(html.unescape(str(valor or "")).split())
+
+
+def normalizar_titulo(valor) -> str:
+    """Minúsculas, espaço simples e apóstrofo reto para comparar títulos."""
+    texto = str(valor or "").lower()
+    for aspa in ("\u2019", "\u2018", "\u00b4", "`"):
+        texto = texto.replace(aspa, "'")
+    return " ".join(texto.split())
+
+
+def sem_perfil(valor, incluir_corpo: bool = False) -> bool:
+    """True quando o texto é página de erro da plataforma, não de perfil."""
+    normalizado = normalizar_titulo(valor)
+    if any(marca in normalizado for marca in _TITULOS_SEM_PERFIL):
+        return True
+    return incluir_corpo and any(
+        marca in normalizado for marca in _MARCAS_ERRO_DA_PAGINA
+    )
 
 
 def _numero(valor) -> str:
@@ -209,10 +237,7 @@ def _cache_lido(plataforma: str, arroba: str) -> tuple[dict, bool] | None:
     if not isinstance(perfil, dict):
         return None
     # Entrada antiga de página de erro ("Profile isn't available") não vale.
-    if any(
-        marca in str(perfil.get("nome") or "").lower()
-        for marca in _TITULOS_SEM_PERFIL
-    ):
+    if sem_perfil(perfil.get("nome")):
         return None
     sem_avatar = not perfil.get("foto_remota") and dados.get("versao") != CACHE_VERSAO
     return perfil, sem_avatar
@@ -482,11 +507,12 @@ def _coletor(plataforma: str, arroba: str, link: str) -> dict:
     estado = pagina.get("estado") or ""
     if estado == "ok":
         titulo = _limpo(pagina.get("titulo"))
-        titulo_normalizado = titulo.strip(" .|-").lower()
+        titulo_normalizado = normalizar_titulo(titulo).strip(" .|-")
         if (
             not titulo
             or titulo_normalizado in _TITULOS_GENERICOS
-            or any(marca in titulo_normalizado for marca in _TITULOS_SEM_PERFIL)
+            or sem_perfil(titulo)
+            or sem_perfil(pagina.get("texto"), incluir_corpo=True)
         ):
             raise PerfilNaoEncontrado(
                 f"a página não tem o perfil: {titulo[:120]}"
@@ -593,10 +619,8 @@ def _serpapi_site(plataforma: str, arroba: str, link: str) -> dict:
         item
         for item in serpapi.normalizar_resultados(resposta, "google")
         if _dominio_da_plataforma(dados_plataforma, item.get("link") or "")
-        and not any(
-            marca in str(item.get("titulo") or "").lower()
-            for marca in _TITULOS_SEM_PERFIL
-        )
+        and not sem_perfil(item.get("titulo"))
+        and not sem_perfil(item.get("resumo"))
     ]
 
     candidatos = []
