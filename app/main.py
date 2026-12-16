@@ -1432,6 +1432,9 @@ def _perfis_para_json(criadora_id: int) -> list[dict]:
                 perfil["plataforma"], perfil["plataforma"]
             ),
             "status": perfil["status"],
+            "foto": perfil_publico.foto_do_perfil(
+                perfil["plataforma"], perfil["arroba"]
+            ),
         }
         for perfil in db.listar_perfis_monitorados(criadora_id)
     ]
@@ -1440,6 +1443,15 @@ def _perfis_para_json(criadora_id: int) -> list[dict]:
 def _contexto_perfis(request: Request, erro: str = "", mensagem: str = "") -> dict:
     criadora_id = request.state.user["id"]
     dados = perfis_core.estado(criadora_id)
+    dados["perfis"] = [
+        {
+            **dict(perfil),
+            "foto": perfil_publico.foto_do_perfil(
+                perfil["plataforma"], perfil["arroba"]
+            ),
+        }
+        for perfil in dados["perfis"]
+    ]
     textos = {variante["texto"] for variante in dados["variantes"]}
     return {
         "estado": dados,

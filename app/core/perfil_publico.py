@@ -305,12 +305,69 @@ def foto_do_perfil(plataforma: str, arroba: str, remota: str = "") -> str:
     return f"/perfil-foto/{plataforma}/{arroba}"
 
 
+CHAVE_AVATAR = "perfil_avatar_remoto"
+
+
+def _chave_avatar(plataforma: str, arroba: str) -> str:
+    return (
+        f"{CHAVE_AVATAR}:{(plataforma or '').strip().lower()}"
+        f":{(arroba or '').strip().lower()}"
+    )
+
+
+def _guardar_remota(plataforma: str, arroba: str, remota: str) -> None:
+    """Guarda o endereço do avatar lido na descoberta para as próximas telas."""
+    if not remota or not (plataforma or "").strip() or not (arroba or "").strip():
+        return
+    try:
+        db.salvar_configuracao(
+            _chave_avatar(plataforma, arroba),
+            json.dumps(
+                {
+                    "em": datetime.now(timezone.utc).isoformat(),
+                    "url": remota,
+                },
+                ensure_ascii=False,
+            ),
+        )
+    except Exception:
+        logger.warning("Não foi possível guardar o endereço do avatar", exc_info=True)
+
+
+def _remota_guardada(plataforma: str, arroba: str) -> str:
+    if not (plataforma or "").strip() or not (arroba or "").strip():
+        return ""
+    try:
+        bruto = db.obter_configuracao(_chave_avatar(plataforma, arroba), "")
+    except Exception:
+        return ""
+    if not bruto:
+        return ""
+    try:
+        dados = json.loads(bruto)
+    except (TypeError, ValueError):
+        return ""
+    if not isinstance(dados, dict):
+        return ""
+    try:
+        quando = datetime.fromisoformat(str(dados.get("em") or ""))
+    except ValueError:
+        return ""
+    if quando.tzinfo is None:
+        quando = quando.replace(tzinfo=timezone.utc)
+    if datetime.now(timezone.utc) - quando > timedelta(days=30):
+        return ""
+    url = str(dados.get("url") or "")
+    return url if url.startswith(("http://", "https://")) else ""
+
+
 def avatar_da_descoberta(plataforma: str, arroba: str, remota: str = "") -> str:
     """Endereço local do avatar lido na descoberta (sem gravar imagem)."""
     remota = (remota or "").strip()
     if not remota.startswith(("http://", "https://")):
         return ""
     _lembrar_remota(plataforma, arroba, remota)
+    _guardar_remota(plataforma, arroba, remota)
     return foto_do_perfil(plataforma, arroba, remota=remota)
 
 
@@ -347,6 +404,10 @@ def foto_remota(plataforma: str, arroba: str) -> str:
     lembrada = _remota_lembrada(plataforma, arroba)
     if lembrada:
         return lembrada
+    guardada = _remota_guardada(plataforma, arroba)
+    if guardada:
+        _lembrar_remota(plataforma, arroba, guardada)
+        return guardada
     dados = _cache_obter(plataforma, arroba)
     if not dados:
         return ""

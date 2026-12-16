@@ -18,25 +18,32 @@
   <ul class="ds-lista" data-perfis-lista{% if not estado.perfis %} hidden{% endif %}>
     {% for perfil in estado.perfis %}
     <li class="ds-lista__item">
-      <div>
-        <p class="ds-lista__titulo">@{{ perfil.arroba }}</p>
-        <p class="ds-lista__texto">
-          {{ plataformas.get(perfil.plataforma, perfil.plataforma) }} ·
-          {% if perfil.status == "ativo" %}ativo{% else %}pausado{% endif %}
-        </p>
+      <div class="flex min-w-0 items-center gap-3">
+        {% if perfil.foto %}
+        <img class="ds-conta-encontrada__foto" src="{{ perfil.foto }}" alt="">
+        {% else %}
+        <span class="ds-conta-encontrada__iniciais" aria-hidden="true">{{ (perfil.arroba or "?")[:2]|upper }}</span>
+        {% endif %}
+        <div class="min-w-0">
+          <p class="ds-lista__titulo">@{{ perfil.arroba }}</p>
+          <p class="ds-lista__texto">
+            {{ plataformas.get(perfil.plataforma, perfil.plataforma) }} ·
+            {% if perfil.status == "ativo" %}ativo{% else %}pausado{% endif %}
+          </p>
+        </div>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <form method="post" action="/onboarding/perfis/{{ perfil.id }}/status">
+        <form class="m-0" method="post" action="/onboarding/perfis/{{ perfil.id }}/status">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="voltar_para" value="{{ voltar }}">
-          <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">
+          <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno m-0">
             {% if perfil.status == "ativo" %}Pausar{% else %}Reativar{% endif %}
           </button>
         </form>
-        <form method="post" action="/onboarding/perfis/{{ perfil.id }}/excluir">
+        <form class="m-0" method="post" action="/onboarding/perfis/{{ perfil.id }}/excluir">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="voltar_para" value="{{ voltar }}">
-          <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">Remover</button>
+          <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno m-0">Remover</button>
         </form>
       </div>
     </li>
@@ -49,20 +56,24 @@
   {% endif %}
   <template id="modelo-perfil-salvo">
     <li class="ds-lista__item">
-      <div>
-        <p class="ds-lista__titulo" data-perfil-arroba></p>
-        <p class="ds-lista__texto" data-perfil-plataforma></p>
+      <div class="flex min-w-0 items-center gap-3">
+        <img class="ds-conta-encontrada__foto" data-perfil-foto alt="" hidden>
+        <span class="ds-conta-encontrada__iniciais" data-perfil-iniciais aria-hidden="true"></span>
+        <div class="min-w-0">
+          <p class="ds-lista__titulo" data-perfil-arroba></p>
+          <p class="ds-lista__texto" data-perfil-plataforma></p>
+        </div>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <form method="post" action="" data-perfil-pausar>
+        <form class="m-0" method="post" action="" data-perfil-pausar>
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="voltar_para" value="{{ voltar }}">
-          <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno" data-perfil-pausar-texto>Pausar</button>
+          <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno m-0" data-perfil-pausar-texto>Pausar</button>
         </form>
-        <form method="post" action="" data-perfil-remover>
+        <form class="m-0" method="post" action="" data-perfil-remover>
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="voltar_para" value="{{ voltar }}">
-          <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">Remover</button>
+          <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno m-0">Remover</button>
         </form>
       </div>
     </li>

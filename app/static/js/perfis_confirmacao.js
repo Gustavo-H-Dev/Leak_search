@@ -320,6 +320,20 @@
       var plataforma = item.querySelector("[data-perfil-plataforma]");
       var remover = item.querySelector("[data-perfil-remover]");
       var pausar = item.querySelector("[data-perfil-pausar]");
+      var foto = item.querySelector("[data-perfil-foto]");
+      var iniciaisEl = item.querySelector("[data-perfil-iniciais]");
+      if (foto && iniciaisEl) {
+        if (perfil.foto) {
+          foto.src = perfil.foto;
+          foto.hidden = false;
+          iniciaisEl.hidden = true;
+        } else {
+          foto.hidden = true;
+          foto.removeAttribute("src");
+          iniciaisEl.textContent = iniciais("", perfil.arroba);
+          iniciaisEl.hidden = false;
+        }
+      }
       if (arroba) arroba.textContent = "@" + perfil.arroba;
       if (plataforma) {
         plataforma.textContent =
