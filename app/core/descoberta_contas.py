@@ -115,13 +115,26 @@ def _marcador(plataforma: str, arroba: str) -> str:
     return (str(dados.get("marcador") or "").strip() or arroba).lower()
 
 
-def _texto_da_pagina(resultado: dict) -> str:
+def _texto_da_pagina(resultado: dict, incluir_url: bool = False) -> str:
+    """Texto lido da página. O endereço montado só entra quando pedido.
+
+    O endereço do perfil já tem o @ (ele foi montado com o @). Contar o
+    endereço como prova fazia qualquer página aberta virar "conta encontrada",
+    inclusive bloqueio ou login. Páginas de bio (Linktree, Redlinks) são
+    listas de links e podem não mostrar o @ no texto, então nelas o endereço
+    ainda vale.
+    """
     partes = [
-        str(resultado.get("url") or ""),
-        str(resultado.get("final_url") or ""),
         str(resultado.get("title") or ""),
         str(resultado.get("description") or ""),
     ]
+    if incluir_url:
+        partes.extend(
+            [
+                str(resultado.get("url") or ""),
+                str(resultado.get("final_url") or ""),
+            ]
+        )
     texto = resultado.get("text")
     if isinstance(texto, str):
         partes.append(texto[:30000])
@@ -175,8 +188,21 @@ def _classificar(
     ):
         return {"status": STATUS_NAO_ENCONTRADA, "motivo": "página sem o perfil"}
 
+    # Bloqueio, login ou página da marca não são conta: o @ pode estar só no
+    # endereço montado (ex.: "Acesso Bloqueado — Privacy" no lugar do perfil).
+    if (
+        perfil_publico.pagina_bloqueada(resultado.get("title"))
+        or perfil_publico.pagina_bloqueada(resultado.get("description"))
+        or perfil_publico.pagina_bloqueada(inicio, incluir_corpo=True)
+        or perfil_publico.titulo_generico(resultado.get("title"))
+    ):
+        return {"status": STATUS_INCONCLUSIVA, "motivo": "página bloqueada"}
+
     marcador = _marcador(plataforma, arroba)
-    if not marcador or marcador not in _texto_da_pagina(resultado):
+    texto_pagina = _texto_da_pagina(
+        resultado, incluir_url=plataforma in _PLATAFORMAS_BIO
+    )
+    if not marcador or marcador not in texto_pagina:
         # Página abriu, mas não mostra o perfil: login, marca ou bloqueio.
         return {"status": STATUS_INCONCLUSIVA, "motivo": "página sem o perfil"}
     return {

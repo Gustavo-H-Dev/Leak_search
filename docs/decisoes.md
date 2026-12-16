@@ -2210,3 +2210,24 @@ páginas em lote.
   perfil, primeira busca, busca agendada) e aparece em `/admin/uso`.
 - **Sem mexer em:** importação de imagens do perfil (SerpApi Instagram com cache
   de 24 h), primeira busca de vazados, Autorizações e varredura semanal.
+
+## D152 — Página bloqueada ou genérica não vira conta na descoberta
+
+**Contexto:** a Privacy devolve "Acesso Bloqueado — Privacy" (bloqueio do WAF)
+no lugar do perfil quando o @ não existe, e a descoberta mostrava essa página
+como conta encontrada, sem aviso. O mesmo valia para qualquer página aberta que
+não mostrava o perfil.
+
+**Causa:** `descoberta_contas._classificar` procurava o @ também no endereço
+montado (`privacy.com.br/checkout/<@>`), então o próprio endereço provava a
+conta. Além disso, a reserva no Google aceitava uma conta parecida
+(`@marianax2` para `@marianax`) como se fosse a conta pedida.
+
+- **Escolhido:** o endereço só conta como prova nas páginas de bio (Linktree,
+  Redlinks); nas demais o @ precisa aparecer no título, na descrição ou no
+  texto da página.
+- **Bloqueio e página da marca:** título ou texto de bloqueio (WAF, acesso
+  negado) e título só com o nome da plataforma viram "inconclusivo", não conta.
+  Na confirmação do perfil, a página de bloqueio vira estado "bloqueado".
+- **Conta parecida:** no Google, só há "encontrado" quando o @ do link é o
+  mesmo @ pedido. Resultados parecidos viram candidatos para escolher.

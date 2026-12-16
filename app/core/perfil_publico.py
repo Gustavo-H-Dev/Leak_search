@@ -116,6 +116,23 @@ _MARCAS_ERRO_DA_PAGINA = (
     "account suspended",
 )
 
+# Títulos e trechos de página de bloqueio (WAF, acesso negado). A Privacy
+# devolve "Acesso Bloqueado — Privacy" no lugar do perfil quando o @ não existe
+# ou quando o site barra a leitura; isso não prova que a conta é da criadora.
+_TITULOS_BLOQUEADOS = (
+    "acesso bloqueado",
+    "acesso negado",
+    "acesso restrito",
+    "access denied",
+    "access blocked",
+)
+_MARCAS_BLOQUEIO_DA_PAGINA = (
+    "sua solicitação foi bloqueada",
+    "comportamento incomum",
+    "you have been blocked",
+    "acesso bloqueado",
+)
+
 
 class PerfilNaoEncontrado(Exception):
     """A plataforma respondeu que o @ não existe."""
@@ -152,6 +169,21 @@ def sem_perfil(valor, incluir_corpo: bool = False) -> bool:
         return True
     return incluir_corpo and any(
         marca in normalizado for marca in _MARCAS_ERRO_DA_PAGINA
+    )
+
+
+def titulo_generico(valor) -> bool:
+    """True quando o título é só a marca ou o nome da plataforma."""
+    return normalizar_titulo(valor).strip(" .|-") in _TITULOS_GENERICOS
+
+
+def pagina_bloqueada(valor, incluir_corpo: bool = False) -> bool:
+    """True quando a página é aviso de bloqueio (WAF, acesso negado)."""
+    normalizado = normalizar_titulo(valor)
+    if any(marca in normalizado for marca in _TITULOS_BLOQUEADOS):
+        return True
+    return incluir_corpo and any(
+        marca in normalizado for marca in _MARCAS_BLOQUEIO_DA_PAGINA
     )
 
 
@@ -568,17 +600,19 @@ def _coletor(plataforma: str, arroba: str, link: str) -> dict:
     estado = pagina.get("estado") or ""
     if estado == "ok":
         titulo = _limpo(pagina.get("titulo"))
-        titulo_normalizado = normalizar_titulo(titulo).strip(" .|-")
+        texto = pagina.get("texto") or ""
+        if pagina_bloqueada(titulo) or pagina_bloqueada(texto, incluir_corpo=True):
+            raise Bloqueado(f"página bloqueada: {titulo[:120]}")
         if (
             not titulo
-            or titulo_normalizado in _TITULOS_GENERICOS
+            or titulo_generico(titulo)
             or sem_perfil(titulo)
-            or sem_perfil(pagina.get("texto"), incluir_corpo=True)
+            or sem_perfil(texto, incluir_corpo=True)
         ):
             raise PerfilNaoEncontrado(
                 f"a página não tem o perfil: {titulo[:120]}"
             )
-        if arroba.lower() not in f"{titulo} {pagina.get('texto', '')}".lower():
+        if arroba.lower() not in f"{titulo} {texto}".lower():
             raise ConsultaIndisponivel("a página não devolveu o perfil")
         return {
             "nome": titulo,
@@ -708,7 +742,11 @@ def _serpapi_site(plataforma: str, arroba: str, link: str) -> dict:
 
     if not candidatos:
         raise PerfilNaoEncontrado("nenhum resultado do perfil")
-    if len(candidatos) > 1:
+    # Conta com o mesmo @ só vale como "encontrada". Um resultado parecido
+    # (@marianax2 para @marianax) vira candidato para escolher, nunca a conta
+    # pedida: mostrar o link de outra conta como se fosse a criadora engana.
+    exatos = [(item, dono) for item, dono in candidatos if dono == arroba.lower()]
+    if not exatos or len(candidatos) > 1:
         itens = []
         for item, dono in candidatos[:5]:
             itens.append(
@@ -725,7 +763,7 @@ def _serpapi_site(plataforma: str, arroba: str, link: str) -> dict:
             "fonte": "Google (SerpApi)",
             "candidatos": itens,
         }
-    item, dono = candidatos[0]
+    item, dono = exatos[0]
     return {
         "nome": _limpo(item.get("titulo")),
         "bio": _limpo(item.get("resumo")),

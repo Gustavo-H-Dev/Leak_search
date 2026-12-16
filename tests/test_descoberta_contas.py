@@ -230,6 +230,74 @@ def test_titulo_generico_com_texto_de_conta_inexistente_nao_vira_conta(criadora)
     assert dados["aviso"]
 
 
+def test_pagina_bloqueada_da_privacy_nao_vira_conta(criadora):
+    """"Acesso Bloqueado — Privacy" não é a conta: o @ só está no endereço."""
+
+    def fetch(urls, **kwargs):
+        results, errors = [], []
+        for url in urls:
+            if "privacy.com.br" in url:
+                results.append(
+                    {
+                        "url": url,
+                        "final_url": (
+                            "https://privacy.com.br/auth?route=sign-in"
+                            "&returnUrl=%2Fcheckout%2Fmorph1ne"
+                        ),
+                        "title": "Acesso Bloqueado — Privacy",
+                        "text": (
+                            "Acesso Bloqueado · 403. Sua solicitação foi "
+                            "bloqueada. Nosso sistema de segurança identificou "
+                            "um comportamento incomum."
+                        ),
+                        "links": [],
+                    }
+                )
+            else:
+                errors.append({"url": url, "error": "page_not_found"})
+        return {"results": results, "errors": errors, "urls_consultadas": len(urls)}
+
+    with patch.object(tinyfish, "buscar_paginas", side_effect=fetch):
+        dados = descoberta_contas.descobrir("morph1ne", criadora)
+
+    assert dados["encontrados"] == []
+    assert dados["sugestoes"] == []
+    assert "Privacy" in dados["inconclusivas"]
+    assert "Privacy" not in dados["nao_encontradas"]
+    assert dados["aviso"]
+    guardados = {
+        item["plataforma"]: item["status"]
+        for item in db.listar_perfil_descoberta(criadora)
+    }
+    assert guardados["privacy"] == descoberta_contas.STATUS_INCONCLUSIVA
+
+
+def test_pagina_generica_da_privacy_com_o_arroba_so_no_endereco_nao_vira_conta(
+    criadora,
+):
+    def fetch(urls, **kwargs):
+        results, errors = [], []
+        for url in urls:
+            if "privacy.com.br" in url:
+                results.append(
+                    {
+                        "url": url,
+                        "title": "Privacy",
+                        "text": "Venda conteúdo exclusivo e receba em dia.",
+                        "links": [],
+                    }
+                )
+            else:
+                errors.append({"url": url, "error": "page_not_found"})
+        return {"results": results, "errors": errors, "urls_consultadas": len(urls)}
+
+    with patch.object(tinyfish, "buscar_paginas", side_effect=fetch):
+        dados = descoberta_contas.descobrir("morph1ne", criadora)
+
+    assert dados["encontrados"] == []
+    assert "Privacy" in dados["inconclusivas"]
+
+
 def test_limite_do_fetch_nao_trava_a_descoberta(criadora):
     for erro in (
         tinyfish.TinyFishLimiteTaxa("HTTP 429", retry_after=60),

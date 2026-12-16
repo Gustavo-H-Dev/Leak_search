@@ -570,6 +570,55 @@ def test_perfil_do_x_encontrado_pelo_post_quando_a_pagina_nao_aparece(banco, sem
     assert perfil["link"] == "https://x.com/morph1ne"
 
 
+def test_pagina_bloqueada_da_privacy_nao_vira_perfil(banco, monkeypatch):
+    """"Acesso Bloqueado — Privacy" é bloqueio, não conta encontrada."""
+    monkeypatch.setattr(coletor, "ativo", lambda: True)
+    pagina = {
+        "estado": "ok",
+        "titulo": "Acesso Bloqueado — Privacy",
+        "texto": (
+            "Acesso Bloqueado · 403. Sua solicitação foi bloqueada. Nosso "
+            "sistema de segurança identificou um comportamento incomum."
+        ),
+        "descricao": "",
+        "previa_imagem": "",
+        "final_url": (
+            "https://privacy.com.br/auth?route=sign-in"
+            "&returnUrl=%2Fcheckout%2Fmorph1ne"
+        ),
+        "motivo_codigo": "",
+    }
+    with (
+        patch.object(coletor, "ler_pagina", return_value=pagina),
+        patch.object(
+            serpapi, "pesquisar", side_effect=serpapi.SerpApiNaoConfigurada("sem chave")
+        ),
+    ):
+        perfil = perfil_publico.consultar("privacy", "morph1ne")
+
+    assert perfil["consulta"] is False
+    assert perfil["estado"] == "bloqueado"
+    assert "Privacy" in perfil["aviso"]
+
+
+def test_conta_parecida_nao_vira_a_conta_pedida(banco, sem_chaves):
+    resposta = {
+        "organic_results": [
+            {
+                "title": "Marianax (@marianax2) | Privacy",
+                "link": "https://privacy.com.br/checkout/marianax2",
+                "snippet": "outra conta",
+            }
+        ]
+    }
+    with patch.object(serpapi, "pesquisar", return_value=resposta):
+        perfil = perfil_publico.consultar("privacy", "marianax")
+
+    assert perfil["estado"] == "varios_candidatos"
+    assert perfil["consulta"] is False
+    assert perfil["candidatos"][0]["arroba"] == "marianax2"
+
+
 def test_privacy_usa_a_miniatura_do_resultado_como_avatar(banco, monkeypatch):
     monkeypatch.setattr(coletor, "ativo", lambda: True)
     monkeypatch.delenv("SERPAPI_API_KEY", raising=False)
