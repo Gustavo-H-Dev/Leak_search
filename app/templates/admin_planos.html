@@ -11,7 +11,8 @@
     <p class="ds-card__texto">
       Limites por plano em uma tabela editável: perfis monitorados, buscas por
       dia e frequência mínima. Ainda não há cobrança; o plano Gratuito é o que
-      vale para todas as contas.
+      vale para todas as contas. A permissão de remoção e a cota de derrubadas
+      (0 = sem cota) valem para a fila de derrubada.
     </p>
   </header>
 
@@ -50,6 +51,19 @@
       <label class="ds-rotulo" for="desc-{{ plano.plano }}">Descrição</label>
       <input class="ds-input" id="desc-{{ plano.plano }}" name="descricao" value="{{ plano.descricao }}" maxlength="500">
     </div>
+    <div class="grid gap-3 sm:grid-cols-2">
+      <div class="ds-campo">
+        <span class="ds-rotulo">Remoção</span>
+        <label class="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="permite_remocao" value="1"{% if plano.permite_remocao %} checked{% endif %}>
+          <span>Permite ação de derrubada</span>
+        </label>
+      </div>
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="limite-{{ plano.plano }}">Cota de derrubadas (0 = sem cota)</label>
+        <input class="ds-input" id="limite-{{ plano.plano }}" name="limite_remocao" type="number" min="0" max="100000" value="{{ plano.limite_remocao or 0 }}">
+      </div>
+    </div>
     <button type="submit" class="ds-btn ds-btn--primario ds-btn--pequeno">Salvar limites</button>
   </form>
   {% endfor %}
@@ -77,6 +91,17 @@
       <div class="ds-campo">
         <label class="ds-rotulo" for="novo-freq">Frequência mínima (horas)</label>
         <input class="ds-input" id="novo-freq" name="frequencia_horas" type="number" min="1" max="8760" value="12" required>
+      </div>
+      <div class="ds-campo">
+        <span class="ds-rotulo">Remoção</span>
+        <label class="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="permite_remocao" value="1">
+          <span>Permite ação de derrubada</span>
+        </label>
+      </div>
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="novo-limite">Cota de derrubadas (0 = sem cota)</label>
+        <input class="ds-input" id="novo-limite" name="limite_remocao" type="number" min="0" max="100000" value="0">
       </div>
     </div>
     <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Criar plano</button>

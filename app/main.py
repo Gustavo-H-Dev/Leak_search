@@ -44,6 +44,7 @@ from app.core import (
     coletor,
     consentimento as consentimento_core,
     descoberta_contas,
+    derrubadas as derrubadas_core,
     consultas_vazamento,
     dashboard as dashboard_core,
     estrategias_busca,
@@ -6547,10 +6548,19 @@ def salvar_plano_admin(
     buscas_dia: int = Form(...),
     frequencia_horas: int = Form(...),
     descricao: str = Form(""),
+    permite_remocao: str = Form(""),
+    limite_remocao: int = Form(0),
 ):
     try:
         db.salvar_plano(
-            plano, nome, max_perfis, buscas_dia, frequencia_horas, descricao
+            plano,
+            nome,
+            max_perfis,
+            buscas_dia,
+            frequencia_horas,
+            descricao,
+            permite_remocao=permite_remocao,
+            limite_remocao=limite_remocao,
         )
     except (ValueError, TypeError) as falha:
         return RedirectResponse(
@@ -6589,6 +6599,174 @@ def mudar_plano_do_usuario(
     )
     return RedirectResponse(
         "/admin/planos?mensagem=" + quote("Plano da conta atualizado."),
+        status_code=303,
+    )
+
+
+# ------------------------------------------------------------ fila de derrubada
+
+
+def _url_derrubadas(filtros=None, **extra) -> str:
+    filtros = filtros or {}
+    params = {}
+    for chave in ("criadora", "status", "host", "situacao", "tipo"):
+        valor = filtros.get(chave)
+        if valor not in (None, "", 0, "0"):
+            params[chave] = valor
+    if filtros.get("agrupar"):
+        params["agrupar"] = "1"
+    for chave, valor in extra.items():
+        if valor in (None, "", 0, "0"):
+            params.pop(chave, None)
+        else:
+            params[chave] = valor
+    return "/admin/derrubadas" + ("?" + urlencode(params) if params else "")
+
+
+@app.get(
+    "/admin/derrubadas",
+    response_class=HTMLResponse,
+    dependencies=[Depends(exigir_admin)],
+)
+def admin_derrubadas(
+    request: Request,
+    criadora: int = 0,
+    status: str = "",
+    host: str = "",
+    situacao: str = "",
+    tipo: str = "",
+    agrupar: int = 0,
+    pagina: int = 1,
+    mensagem: str = "",
+    erro: str = "",
+):
+    """Fila de derrubada: links confirmados e o que o admin pode fazer."""
+    filtros = {
+        "criadora": criadora or "",
+        "status": status if status in derrubadas_core.STATUS else "",
+        "host": host,
+        "situacao": situacao if situacao in {"liberado", "bloqueado"} else "",
+        "tipo": tipo if tipo in derrubadas_core.TIPOS else "",
+        "agrupar": 1 if agrupar else 0,
+    }
+    dados = derrubadas_core.listar_fila(filtros, pagina=pagina)
+    pagina_atual = dados["pagina"]
+    return templates.TemplateResponse(
+        request,
+        "admin_derrubadas.html",
+        {
+            "titulo": "Fila de derrubada",
+            "mensagem": mensagem,
+            "erro": erro,
+            "filtros": filtros,
+            "agrupar": bool(agrupar),
+            "criadora_atual": filtros["criadora"],
+            "status_atual": filtros["status"],
+            "host_atual": filtros["host"],
+            "situacao_atual": filtros["situacao"],
+            "tipo_atual": filtros["tipo"],
+            "link_limpar": "/admin/derrubadas",
+            "link_agrupar": _url_derrubadas(
+                filtros, agrupar=0 if agrupar else 1, pagina=1
+            ),
+            "link_pagina_anterior": (
+                _url_derrubadas(filtros, pagina=pagina_atual - 1)
+                if pagina_atual > 1
+                else ""
+            ),
+            "link_proxima_pagina": (
+                _url_derrubadas(filtros, pagina=pagina_atual + 1)
+                if pagina_atual < dados["total_paginas"]
+                else ""
+            ),
+            "aviso_modelo": remocao_core.AVISO_MODELO,
+            **dados,
+        },
+    )
+
+
+@app.post(
+    "/admin/derrubadas/{item_id:int}/status", dependencies=_admin_csrf()
+)
+def admin_derrubada_status(
+    request: Request,
+    item_id: int,
+    status: str = Form(...),
+    canal: str = Form(""),
+    nota: str = Form(""),
+):
+    try:
+        derrubadas_core.executar_status(
+            item_id,
+            status,
+            ator=request.state.user,
+            canal=canal,
+            nota=nota,
+        )
+    except derrubadas_core.Bloqueado as falha:
+        return RedirectResponse(
+            "/admin/derrubadas?erro=" + quote(f"Bloqueado: {falha.mensagem}"),
+            status_code=303,
+        )
+    except (ValueError, LookupError) as falha:
+        return RedirectResponse(
+            "/admin/derrubadas?erro=" + quote(str(falha)), status_code=303
+        )
+    return RedirectResponse(
+        "/admin/derrubadas?mensagem=" + quote(f"Item #{item_id} atualizado."),
+        status_code=303,
+    )
+
+
+@app.post(
+    "/admin/derrubadas/{item_id:int}/nota", dependencies=_admin_csrf()
+)
+def admin_derrubada_nota(
+    request: Request,
+    item_id: int,
+    nota: str = Form(""),
+    canal: str = Form(""),
+):
+    try:
+        derrubadas_core.adicionar_nota(
+            item_id, nota, ator=request.state.user, canal=canal
+        )
+    except (ValueError, LookupError) as falha:
+        return RedirectResponse(
+            "/admin/derrubadas?erro=" + quote(str(falha)), status_code=303
+        )
+    return RedirectResponse(
+        "/admin/derrubadas?mensagem=" + quote("Nota salva no histórico."),
+        status_code=303,
+    )
+
+
+@app.post("/admin/derrubadas/lote", dependencies=_admin_csrf())
+def admin_derrubada_lote(
+    request: Request,
+    item_ids: list[int] = Form([]),
+    canal: str = Form(""),
+    nota: str = Form(""),
+):
+    try:
+        total = derrubadas_core.executar_lote(
+            item_ids,
+            ator=request.state.user,
+            canal=canal,
+            nota=nota,
+        )
+    except derrubadas_core.Bloqueado as falha:
+        return RedirectResponse(
+            "/admin/derrubadas?erro=" + quote(f"Bloqueado: {falha.mensagem}"),
+            status_code=303,
+        )
+    except (ValueError, LookupError) as falha:
+        return RedirectResponse(
+            "/admin/derrubadas?erro=" + quote(str(falha)), status_code=303
+        )
+    return RedirectResponse(
+        "/admin/derrubadas?mensagem="
+        + quote(f"{total} item(ns) marcados como em andamento."),
         status_code=303,
     )
 

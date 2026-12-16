@@ -180,6 +180,7 @@ def iniciar_banco():
         _criar_tabelas_fase_r()
         _migrar_fase_r()
         _migrar_avisos_resultado()
+        _migrar_derrubadas()
         _semear_planos()
         purgar_auditoria()
         try:
@@ -286,6 +287,9 @@ def iniciar_banco():
                 situacao TEXT NOT NULL DEFAULT 'no_ar',
                 situacao_em TEXT,
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                derrubada_status TEXT NOT NULL DEFAULT 'pendente',
+                derrubada_canal TEXT NOT NULL DEFAULT '',
+                derrubada_atualizado_em TEXT,
                 UNIQUE (user_id, url)
             );
             CREATE TABLE IF NOT EXISTS contato_abuso_dominio (
@@ -456,6 +460,8 @@ def iniciar_banco():
                 frequencia_horas INTEGER NOT NULL DEFAULT 24,
                 preco_centavos INTEGER NOT NULL DEFAULT 0,
                 descricao TEXT NOT NULL DEFAULT '',
+                permite_remocao INTEGER NOT NULL DEFAULT 0,
+                limite_remocao INTEGER NOT NULL DEFAULT 0,
                 atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
             CREATE TABLE IF NOT EXISTS modelo_texto (
@@ -699,6 +705,7 @@ def iniciar_banco():
     _criar_tabelas_fase_r()
     _migrar_fase_r()
     _migrar_avisos_resultado()
+    _migrar_derrubadas()
     _semear_planos()
     _semear_dominios_iniciais()
     purgar_auditoria()
@@ -818,6 +825,9 @@ def _iniciar_banco_postgresql():
             situacao TEXT NOT NULL DEFAULT 'no_ar',
             situacao_em TEXT,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            derrubada_status TEXT NOT NULL DEFAULT 'pendente',
+            derrubada_canal TEXT NOT NULL DEFAULT '',
+            derrubada_atualizado_em TEXT,
             UNIQUE (user_id, url)
         )
         """,
@@ -1003,6 +1013,8 @@ def _iniciar_banco_postgresql():
             frequencia_horas INTEGER NOT NULL DEFAULT 24,
             preco_centavos INTEGER NOT NULL DEFAULT 0,
             descricao TEXT NOT NULL DEFAULT '',
+            permite_remocao INTEGER NOT NULL DEFAULT 0,
+            limite_remocao INTEGER NOT NULL DEFAULT 0,
             atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
         """,
@@ -5841,6 +5853,178 @@ def salvar_texto_pedido(user_id, pedido_id, texto):
         return cur.rowcount > 0
 
 
+# --- Fila de derrubada ------------------------------------------------------
+
+STATUS_DERRUBADA = (
+    "pendente",
+    "em_andamento",
+    "removido",
+    "recusado",
+    "reapareceu",
+)
+SITUACAO_POR_STATUS_DERRUBADA = {
+    "pendente": "no_ar",
+    "em_andamento": "em_remocao",
+    "removido": "removido",
+    "recusado": "no_ar",
+    "reapareceu": "no_ar",
+}
+STATUS_DERRUBADA_EM_USO = ("em_andamento", "removido")
+
+
+def _ator_de(ator=None) -> tuple:
+    dados = dict(ator) if ator else {}
+    return (
+        dados.get("id"),
+        (dados.get("username") or dados.get("public_name") or "")[:80],
+    )
+
+
+def listar_itens_derrubada():
+    """Todos os links confirmados, com o estado da fila e o plano da criadora."""
+    with conexao() as conn:
+        linhas = conn.execute(
+            """
+            SELECT l.id, l.user_id, l.url, l.title, l.source, l.engine,
+                   l.situacao, l.situacao_em, l.created_at, l.derrubada_status,
+                   l.derrubada_canal, l.derrubada_atualizado_em,
+                   u.username, u.public_name, u.public_handle, u.plano
+            FROM leak_reports l
+            JOIN users u ON u.id = l.user_id
+            ORDER BY l.created_at ASC, l.id ASC
+            """
+        ).fetchall()
+    return [dict(linha) for linha in linhas]
+
+
+def obter_item_derrubada(item_id):
+    with conexao() as conn:
+        linha = conn.execute(
+            """
+            SELECT l.id, l.user_id, l.url, l.title, l.source, l.engine,
+                   l.situacao, l.situacao_em, l.created_at, l.derrubada_status,
+                   l.derrubada_canal, l.derrubada_atualizado_em,
+                   u.username, u.public_name, u.public_handle, u.plano
+            FROM leak_reports l
+            JOIN users u ON u.id = l.user_id
+            WHERE l.id = ?
+            """,
+            (item_id,),
+        ).fetchone()
+    return dict(linha) if linha else None
+
+
+def listar_eventos_derrubada(leak_id):
+    with conexao() as conn:
+        linhas = conn.execute(
+            """
+            SELECT id, leak_id, status, canal, nota, ator_user_id, ator_label,
+                   criado_em
+            FROM derrubada_evento WHERE leak_id = ?
+            ORDER BY criado_em ASC, id ASC
+            """,
+            (leak_id,),
+        ).fetchall()
+    return [dict(linha) for linha in linhas]
+
+
+def contar_derrubadas_em_uso(criadora_id):
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT COUNT(*) AS total FROM leak_reports"
+            " WHERE user_id = ? AND derrubada_status IN ('em_andamento', 'removido')",
+            (criadora_id,),
+        ).fetchone()
+    return int((linha["total"] if linha else 0) or 0)
+
+
+def atualizar_derrubada(leak_id, novo_status, *, canal="", nota="", ator=None):
+    """Grava o novo status do item, espelha em `situacao` e guarda o evento.
+
+    A validação de plano, autorização, cota e transição fica no serviço
+    (`app.core.derrubadas`); aqui só grava o que foi autorizado.
+    """
+    if novo_status not in STATUS_DERRUBADA:
+        raise ValueError("Status de derrubada inválido.")
+    ator_id, ator_label = _ator_de(ator)
+    agora = _agora_utc()
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT id, situacao, derrubada_canal FROM leak_reports WHERE id = ?",
+            (leak_id,),
+        ).fetchone()
+        if linha is None:
+            return None
+        canal_final = (canal or "").strip().lower()[:40] or (
+            linha["derrubada_canal"] or ""
+        )
+        nova_situacao = SITUACAO_POR_STATUS_DERRUBADA[novo_status]
+        situacao_atual = linha["situacao"] or "no_ar"
+        if nova_situacao != situacao_atual:
+            conn.execute(
+                """
+                UPDATE leak_reports SET derrubada_status = ?,
+                    derrubada_canal = ?, derrubada_atualizado_em = ?,
+                    situacao = ?, situacao_em = ?
+                WHERE id = ?
+                """,
+                (novo_status, canal_final, agora, nova_situacao, agora, leak_id),
+            )
+        else:
+            conn.execute(
+                """
+                UPDATE leak_reports SET derrubada_status = ?,
+                    derrubada_canal = ?, derrubada_atualizado_em = ?
+                WHERE id = ?
+                """,
+                (novo_status, canal_final, agora, leak_id),
+            )
+        conn.execute(
+            """
+            INSERT INTO derrubada_evento
+                (leak_id, status, canal, nota, ator_user_id, ator_label, criado_em)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                leak_id,
+                novo_status,
+                (canal or "").strip().lower()[:40],
+                (nota or "").strip()[:1000],
+                ator_id,
+                ator_label,
+                agora,
+            ),
+        )
+    return True
+
+
+def registrar_nota_derrubada(leak_id, nota, *, ator=None, canal=""):
+    ator_id, ator_label = _ator_de(ator)
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT derrubada_status FROM leak_reports WHERE id = ?", (leak_id,)
+        ).fetchone()
+        if linha is None:
+            return None
+        conn.execute(
+            """
+            INSERT INTO derrubada_evento
+                (leak_id, status, canal, nota, ator_user_id, ator_label, criado_em)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                leak_id,
+                linha["derrubada_status"] or "pendente",
+                (canal or "").strip().lower()[:40],
+                (nota or "").strip()[:1000],
+                ator_id,
+                ator_label,
+                _agora_utc(),
+            ),
+        )
+    return True
+
+
 PLANOS_PADRAO = {
     "gratis": {
         "nome": "Gratuito",
@@ -5849,6 +6033,8 @@ PLANOS_PADRAO = {
         "frequencia_horas": 24,
         "preco_centavos": 0,
         "descricao": "Conta atual. Sem cobrança; os limites valem desde já.",
+        "permite_remocao": 0,
+        "limite_remocao": 0,
     },
     "pro": {
         "nome": "Pro (futuro)",
@@ -5857,6 +6043,8 @@ PLANOS_PADRAO = {
         "frequencia_horas": 6,
         "preco_centavos": 0,
         "descricao": "Preparado para quando houver cobrança. Ainda não é vendido.",
+        "permite_remocao": 1,
+        "limite_remocao": 0,
     },
 }
 
@@ -5881,6 +6069,10 @@ ACAO_AUDITORIA = {
     "estrategia_padrao": "Estratégia de busca padrão alterada",
     "estrategia_duplicada": "Estratégia de busca duplicada",
     "usuario_estrategia": "Estratégia de busca da conta alterada",
+    "derrubada_status": "Status da fila de derrubada alterado",
+    "derrubada_lote": "Fila de derrubada: envio em lote",
+    "derrubada_nota": "Nota adicionada à fila de derrubada",
+    "derrubada_bloqueada": "Ação da fila de derrubada bloqueada",
 }
 
 
@@ -5899,6 +6091,77 @@ def _migrar_plano_usuario():
                 conn.execute(
                     "ALTER TABLE users ADD COLUMN plano TEXT NOT NULL DEFAULT 'gratis'"
                 )
+
+
+def _migrar_derrubadas():
+    """Fila de derrubada: status e histórico por link confirmado, e flag de plano.
+
+    `leak_reports` continua sendo o item (nenhuma tabela de vazados é duplicada).
+    Entram só o estado da derrubada, o histórico com quem agiu e o canal, e nas
+    planilhas de plano a permissão de remoção com cota opcional (0 = sem cota).
+    """
+    pk = (
+        "BIGSERIAL PRIMARY KEY"
+        if usando_postgresql()
+        else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    )
+    leak = "BIGINT" if usando_postgresql() else "INTEGER"
+    ator = "BIGINT" if usando_postgresql() else "INTEGER"
+    with conexao() as conn:
+        colunas_leak = _colunas_de_tabela(conn, "leak_reports")
+        nova_coluna_status = "derrubada_status" not in colunas_leak
+        _adicionar_colunas(
+            conn,
+            "leak_reports",
+            {
+                "derrubada_status": "TEXT NOT NULL DEFAULT 'pendente'",
+                "derrubada_canal": "TEXT NOT NULL DEFAULT ''",
+                "derrubada_atualizado_em": "TEXT",
+            },
+        )
+        if nova_coluna_status:
+            conn.execute(
+                """
+                UPDATE leak_reports SET derrubada_status = CASE
+                    WHEN situacao = 'removido' THEN 'removido'
+                    WHEN situacao = 'em_remocao' THEN 'em_andamento'
+                    ELSE 'pendente' END
+                """
+            )
+        colunas_plano = _colunas_de_tabela(conn, "plano_limite")
+        nova_permissao = "permite_remocao" not in colunas_plano
+        _adicionar_colunas(
+            conn,
+            "plano_limite",
+            {
+                "permite_remocao": "INTEGER NOT NULL DEFAULT 0",
+                "limite_remocao": "INTEGER NOT NULL DEFAULT 0",
+            },
+        )
+        if nova_permissao:
+            # Plano gratuito (busca pessoal) não derruba; os pagos sim.
+            conn.execute(
+                "UPDATE plano_limite SET permite_remocao = CASE"
+                " WHEN plano = 'gratis' THEN 0 ELSE 1 END"
+            )
+        conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS derrubada_evento (
+                id {pk},
+                leak_id {leak} NOT NULL REFERENCES leak_reports(id) ON DELETE CASCADE,
+                status TEXT NOT NULL DEFAULT '',
+                canal TEXT NOT NULL DEFAULT '',
+                nota TEXT NOT NULL DEFAULT '',
+                ator_user_id {ator},
+                ator_label TEXT NOT NULL DEFAULT '',
+                criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS derrubada_evento_item"
+            " ON derrubada_evento (leak_id, criado_em)"
+        )
 
 
 def _migrar_perfil_resolucao():
@@ -6259,8 +6522,9 @@ def _semear_planos():
                 """
                 INSERT INTO plano_limite
                     (plano, nome, max_perfis, buscas_dia, frequencia_horas,
-                     preco_centavos, descricao, atualizado_em)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                     preco_centavos, descricao, permite_remocao,
+                     limite_remocao, atualizado_em)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (plano) DO NOTHING
                 """,
                 (
@@ -6271,6 +6535,8 @@ def _semear_planos():
                     dados["frequencia_horas"],
                     dados["preco_centavos"],
                     dados["descricao"],
+                    int(dados.get("permite_remocao") or 0),
+                    max(0, int(dados.get("limite_remocao") or 0)),
                     agora,
                 ),
             )
@@ -6282,7 +6548,8 @@ def listar_planos():
             dict(linha)
             for linha in conn.execute(
                 "SELECT plano, nome, max_perfis, buscas_dia, frequencia_horas,"
-                " preco_centavos, descricao, atualizado_em FROM plano_limite"
+                " preco_centavos, descricao, permite_remocao, limite_remocao,"
+                " atualizado_em FROM plano_limite"
                 " ORDER BY preco_centavos, plano"
             ).fetchall()
         ]
@@ -6292,13 +6559,23 @@ def obter_plano(plano):
     with conexao() as conn:
         linha = conn.execute(
             "SELECT plano, nome, max_perfis, buscas_dia, frequencia_horas,"
-            " preco_centavos, descricao FROM plano_limite WHERE plano = ?",
+            " preco_centavos, descricao, permite_remocao, limite_remocao"
+            " FROM plano_limite WHERE plano = ?",
             ((plano or "gratis").strip().lower(),),
         ).fetchone()
     return dict(linha) if linha else None
 
 
-def salvar_plano(plano, nome, max_perfis, buscas_dia, frequencia_horas, descricao=""):
+def salvar_plano(
+    plano,
+    nome,
+    max_perfis,
+    buscas_dia,
+    frequencia_horas,
+    descricao="",
+    permite_remocao=0,
+    limite_remocao=0,
+):
     plano = (plano or "").strip().lower()
     if not plano or not re.fullmatch(r"[a-z0-9_-]{2,32}", plano):
         raise ValueError("Código de plano inválido.")
@@ -6308,20 +6585,25 @@ def salvar_plano(plano, nome, max_perfis, buscas_dia, frequencia_horas, descrica
         "max_perfis": max(1, int(max_perfis)),
         "buscas_dia": max(1, int(buscas_dia)),
         "frequencia_horas": max(1, int(frequencia_horas)),
+        "permite_remocao": 1 if str(permite_remocao).strip().lower() in {"1", "true", "sim", "on", "yes"} else 0,
+        "limite_remocao": max(0, int(limite_remocao or 0)),
     }
     with conexao() as conn:
         conn.execute(
             """
             INSERT INTO plano_limite
                 (plano, nome, max_perfis, buscas_dia, frequencia_horas,
-                 preco_centavos, descricao, atualizado_em)
-            VALUES (?, ?, ?, ?, ?, 0, ?, ?)
+                 preco_centavos, descricao, permite_remocao, limite_remocao,
+                 atualizado_em)
+            VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
             ON CONFLICT (plano) DO UPDATE SET
                 nome = excluded.nome,
                 max_perfis = excluded.max_perfis,
                 buscas_dia = excluded.buscas_dia,
                 frequencia_horas = excluded.frequencia_horas,
                 descricao = excluded.descricao,
+                permite_remocao = excluded.permite_remocao,
+                limite_remocao = excluded.limite_remocao,
                 atualizado_em = excluded.atualizado_em
             """,
             (
@@ -6331,6 +6613,8 @@ def salvar_plano(plano, nome, max_perfis, buscas_dia, frequencia_horas, descrica
                 valores["buscas_dia"],
                 valores["frequencia_horas"],
                 (descricao or "").strip()[:500],
+                valores["permite_remocao"],
+                valores["limite_remocao"],
                 _agora_utc(),
             ),
         )

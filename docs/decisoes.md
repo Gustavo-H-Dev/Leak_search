@@ -2231,3 +2231,23 @@ conta. Além disso, a reserva no Google aceitava uma conta parecida
   Na confirmação do perfil, a página de bloqueio vira estado "bloqueado".
 - **Conta parecida:** no Google, só há "encontrado" quando o @ do link é o
   mesmo @ pedido. Resultados parecidos viram candidatos para escolher.
+
+## D153 — Fila de derrubada em /admin/derrubadas
+
+**Contexto:** faltava uma tela única para o admin ver todos os vazados já
+confirmados pelas criadoras, com o que pode ou não ser feito em cada item. O
+item foi reaproveitado: é o `leak_reports` (link confirmado), sem tabela nova de
+vazados.
+
+**O que faltava e entrou na migração `_migrar_derrubadas`:**
+- `leak_reports` ganhou `derrubada_status`, `derrubada_canal` e
+  `derrubada_atualizado_em`; a tabela nova `derrubada_evento` guarda histórico
+  com status, canal, nota, quem agiu e quando.
+- `plano_limite` ganhou `permite_remocao` (0 no plano gratuito, 1 nos pagos) e
+  `limite_remocao` (0 = sem cota; nenhuma cota foi inventada).
+
+**Regras:** uma única função (`app.core.derrubadas.avaliar`) aplica plano,
+autorização (status, vigência, escopo e perfil coberto pela `representacao`) e
+cota. A tela usa essa função e toda ação a revalida no servidor. O status segue
+`pendente → em_andamento → removido | recusado`, com `reapareceu` depois de
+removido. O envio em lote recusa o lote inteiro se algum item estiver bloqueado.

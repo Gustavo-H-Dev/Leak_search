@@ -1,0 +1,342 @@
+{% extends "base.html" %}
+{% block titulo %}Fila de derrubada{% endblock %}
+{% block conteudo %}
+{% macro tabela(itens, canais, status_nomes, csrf_token, aviso_modelo) %}
+<div class="overflow-x-auto">
+  <table class="ds-tabela">
+    <thead>
+      <tr>
+        <th>Criadora</th>
+        <th>URL</th>
+        <th>Site</th>
+        <th>Tipo</th>
+        <th>Detectado em</th>
+        <th>Status</th>
+        <th>Situação de limite</th>
+        <th>Ações</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in itens %}
+      <tr id="item-{{ item.id }}">
+        <td data-rotulo="Criadora">
+          <span class="min-w-0 break-words">{{ item.criadora_nome }}</span>
+          {% if item.criadora_handle %}<br><span class="ds-dica">@{{ item.criadora_handle }}</span>{% endif %}
+        </td>
+        <td data-rotulo="URL" class="max-w-[18rem]">
+          <a class="break-all text-primaria-clara" href="{{ item.url }}" target="_blank" rel="noopener noreferrer nofollow">Abrir URL</a>
+          <br><span class="ds-dica break-all">{{ item.url }}</span>
+        </td>
+        <td data-rotulo="Site"><span class="min-w-0 break-words">{{ item.host }}</span></td>
+        <td data-rotulo="Tipo">{{ item.tipo_rotulo }}</td>
+        <td data-rotulo="Detectado em">{{ item.created_at|quando }}</td>
+        <td data-rotulo="Status">
+          <span class="ds-badge ds-badge--{% if item.status == 'removido' %}sucesso{% elif item.status == 'recusado' %}perigo{% elif item.status == 'em_andamento' %}info{% elif item.status == 'reapareceu' %}alerta{% else %}neutro{% endif %}">
+            {{ item.status_rotulo }}
+          </span>
+        </td>
+        <td data-rotulo="Situação de limite">
+          {% if item.liberado %}
+          <span class="ds-badge ds-badge--sucesso">Liberado</span>
+          {% else %}
+          <span class="ds-badge ds-badge--perigo">Bloqueado</span>
+          <br><span class="ds-dica">{{ item.avaliacao.motivo_texto }}</span>
+          {% if item.avaliacao.detalhe %}<br><span class="ds-dica">{{ item.avaliacao.detalhe }}</span>{% endif %}
+          {% endif %}
+        </td>
+        <td data-rotulo="Ações" class="min-w-[16rem]">
+          {% if item.pode_lote %}
+          <label class="flex items-center gap-2 text-sm">
+            <input type="checkbox" name="item_ids" value="{{ item.id }}" form="lote-form">
+            <span>Incluir no lote</span>
+          </label>
+          {% endif %}
+          <details class="mt-2">
+            <summary class="cursor-pointer text-sm font-semibold text-primaria-clara">Abrir ações</summary>
+
+            {% if item.contato %}
+            <div class="mt-2 grid gap-1 text-sm">
+              {% if item.contato.email %}
+              <p class="m-0 break-all">
+                E-mail de remoção: <span id="contato-{{ item.id }}">{{ item.contato.email }}</span>
+                <button type="button" class="ds-btn ds-btn--fantasma ds-btn--pequeno" data-copiar="#contato-{{ item.id }}">Copiar e-mail</button>
+              </p>
+              {% endif %}
+              {% if item.contato.url_formulario %}
+              <p class="m-0 break-all">
+                Formulário: <span id="form-{{ item.id }}">{{ item.contato.url_formulario }}</span>
+                <button type="button" class="ds-btn ds-btn--fantasma ds-btn--pequeno" data-copiar="#form-{{ item.id }}">Copiar formulário</button>
+              </p>
+              {% endif %}
+              {% if item.contato.observacao %}
+              <p class="ds-dica m-0">{{ item.contato.observacao }}</p>
+              {% endif %}
+            </div>
+            {% else %}
+            <p class="ds-dica mt-2">Sem contato de remoção cadastrado para {{ item.host }}.</p>
+            {% endif %}
+
+            <details class="mt-2">
+              <summary class="cursor-pointer text-sm font-semibold text-primaria-clara">Ver e-mail pronto</summary>
+              <p class="ds-dica mt-1">{{ aviso_modelo }}</p>
+              <label class="sr-only" for="email-{{ item.id }}">E-mail do pedido</label>
+              <textarea class="ds-input" id="email-{{ item.id }}" rows="8" readonly>{{ item.email_texto }}</textarea>
+              <button type="button" class="ds-btn ds-btn--secundario ds-btn--pequeno mt-1" data-copiar="#email-{{ item.id }}">Copiar e-mail</button>
+            </details>
+
+            {% if item.pode_agir %}
+            <form method="post" action="/admin/derrubadas/{{ item.id }}/status" class="ds-form mt-3 grid gap-2">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <div class="ds-campo">
+                <label class="ds-rotulo" for="status-{{ item.id }}">Novo status</label>
+                <select class="ds-input" id="status-{{ item.id }}" name="status">
+                  {% for opcao in item.proximos_status %}
+                  <option value="{{ opcao.chave }}">{{ opcao.rotulo }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="ds-campo">
+                <label class="ds-rotulo" for="canal-{{ item.id }}">Canal usado</label>
+                <select class="ds-input" id="canal-{{ item.id }}" name="canal">
+                  {% for chave, rotulo in canais.items() %}
+                  <option value="{{ chave }}">{{ rotulo }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="ds-campo">
+                <label class="ds-rotulo" for="nota-status-{{ item.id }}">Nota (opcional)</label>
+                <input class="ds-input" id="nota-status-{{ item.id }}" name="nota" maxlength="1000">
+              </div>
+              <button type="submit" class="ds-btn ds-btn--primario ds-btn--pequeno">Salvar status</button>
+            </form>
+            {% else %}
+            <p class="ds-dica mt-3">Ações bloqueadas: {{ item.avaliacao.motivo_texto }}.</p>
+            <button type="button" class="ds-btn ds-btn--secundario ds-btn--pequeno" disabled>Salvar status</button>
+            {% endif %}
+
+            <form method="post" action="/admin/derrubadas/{{ item.id }}/nota" class="ds-form mt-2 grid gap-2">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <div class="ds-campo">
+                <label class="ds-rotulo" for="nota-{{ item.id }}">Adicionar nota</label>
+                <input class="ds-input" id="nota-{{ item.id }}" name="nota" maxlength="1000" required>
+              </div>
+              <div>
+                <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Salvar nota</button>
+              </div>
+            </form>
+
+            <h3 class="mt-3 text-sm font-semibold text-texto">Histórico</h3>
+            {% if item.eventos %}
+            <ul class="ds-lista">
+              {% for evento in item.eventos %}
+              <li class="ds-lista__item">
+                <div class="min-w-0">
+                  <p class="ds-lista__titulo break-words">
+                    {{ status_nomes.get(evento.status, evento.status) }}
+                    {% if evento.canal %}· {{ canais.get(evento.canal, evento.canal) }}{% endif %}
+                  </p>
+                  <p class="ds-lista__texto break-words">
+                    {{ evento.ator_label or "—" }} · {{ evento.criado_em|quando }}
+                    {% if evento.nota %}· {{ evento.nota }}{% endif %}
+                  </p>
+                </div>
+              </li>
+              {% endfor %}
+            </ul>
+            {% else %}
+            <p class="ds-dica">Sem histórico ainda.</p>
+            {% endif %}
+          </details>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endmacro %}
+<div class="mx-auto grid w-full max-w-6xl gap-5 py-2">
+
+  <header>
+    <span class="ds-eyebrow">Admin</span>
+    <h1 class="mt-2 mb-1 text-[clamp(1.6rem,5vw,2.25rem)] font-bold leading-tight tracking-tight text-texto">
+      Fila de derrubada
+    </h1>
+    <p class="ds-card__texto">
+      Todos os vazados confirmados pelas criadoras, do mais antigo para o mais
+      novo, com o que pode ou não ser feito em cada item. O app não envia nada
+      sozinho: você abre a URL, copia o contato, usa o e-mail pronto e marca o
+      que aconteceu.
+    </p>
+  </header>
+
+  {% if mensagem %}<p class="ds-alerta ds-alerta--sucesso" role="status">{{ mensagem }}</p>{% endif %}
+  {% if erro %}<p class="ds-alerta ds-alerta--erro" role="alert">{{ erro }}</p>{% endif %}
+
+  <section aria-label="Resumo" class="grid grid-cols-2 gap-3 sm:grid-cols-5">
+    <div class="ds-card min-w-0">
+      <p class="m-0 text-[1.6rem] font-bold leading-none text-texto">{{ resumo.pendentes }}</p>
+      <p class="ds-card__texto mb-0 mt-2">Pendentes</p>
+    </div>
+    <div class="ds-card min-w-0">
+      <p class="m-0 text-[1.6rem] font-bold leading-none text-texto">{{ resumo.bloqueados_plano }}</p>
+      <p class="ds-card__texto mb-0 mt-2">Bloqueados por plano</p>
+    </div>
+    <div class="ds-card min-w-0">
+      <p class="m-0 text-[1.6rem] font-bold leading-none text-texto">{{ resumo.bloqueados_autorizacao }}</p>
+      <p class="ds-card__texto mb-0 mt-2">Bloqueados por autorização</p>
+    </div>
+    <div class="ds-card min-w-0">
+      <p class="m-0 text-[1.6rem] font-bold leading-none text-texto">{{ resumo.em_andamento }}</p>
+      <p class="ds-card__texto mb-0 mt-2">Em andamento</p>
+    </div>
+    <div class="ds-card min-w-0">
+      <p class="m-0 text-[1.6rem] font-bold leading-none text-texto">{{ resumo.removidos }}</p>
+      <p class="ds-card__texto mb-0 mt-2">Removidos</p>
+    </div>
+  </section>
+  {% if resumo.bloqueados_cota %}
+  <section aria-label="Bloqueios por cota" class="grid grid-cols-1 gap-3 sm:grid-cols-5">
+    <div class="ds-card min-w-0">
+      <p class="m-0 text-[1.6rem] font-bold leading-none text-texto">{{ resumo.bloqueados_cota }}</p>
+      <p class="ds-card__texto mb-0 mt-2">Bloqueados por cota do plano</p>
+    </div>
+  </section>
+  {% endif %}
+
+  <form class="ds-card grid gap-3" method="get" action="/admin/derrubadas">
+    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="filtro-criadora">Criadora</label>
+        <select class="ds-input" id="filtro-criadora" name="criadora">
+          <option value="">Todas</option>
+          {% for criadora in criadoras %}
+          <option value="{{ criadora.id }}"{% if criadora.id == criadora_atual %} selected{% endif %}>{{ criadora.nome }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="filtro-status">Status</label>
+        <select class="ds-input" id="filtro-status" name="status">
+          <option value="">Todos</option>
+          {% for chave, rotulo in status_nomes.items() %}
+          <option value="{{ chave }}"{% if chave == status_atual %} selected{% endif %}>{{ rotulo }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="filtro-tipo">Tipo</label>
+        <select class="ds-input" id="filtro-tipo" name="tipo">
+          <option value="">Todos</option>
+          {% for chave, rotulo in tipos.items() %}
+          <option value="{{ chave }}"{% if chave == tipo_atual %} selected{% endif %}>{{ rotulo }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="filtro-situacao">Limite</label>
+        <select class="ds-input" id="filtro-situacao" name="situacao">
+          <option value="">Todos</option>
+          <option value="liberado"{% if situacao_atual == "liberado" %} selected{% endif %}>Liberado</option>
+          <option value="bloqueado"{% if situacao_atual == "bloqueado" %} selected{% endif %}>Bloqueado</option>
+        </select>
+      </div>
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="filtro-host">Site / host</label>
+        <input class="ds-input" id="filtro-host" name="host" value="{{ host_atual }}" placeholder="ex.: telegram.org" autocapitalize="none">
+      </div>
+      <div class="ds-campo">
+        <span class="ds-rotulo">Visão</span>
+        <label class="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="agrupar" value="1"{% if agrupar %} checked{% endif %}>
+          <span>Agrupar por criadora</span>
+        </label>
+      </div>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Filtrar</button>
+      <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="{{ link_limpar }}">Limpar filtros</a>
+      <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="{{ link_agrupar }}">
+        {% if agrupar %}Ver em lista{% else %}Agrupar por criadora{% endif %}
+      </a>
+    </div>
+  </form>
+
+  <form id="lote-form" class="ds-card grid gap-3" method="post" action="/admin/derrubadas/lote">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <header class="ds-card__cabecalho">
+      <div>
+        <h2 class="ds-card__titulo">Ação em lote</h2>
+        <p class="ds-card__texto">
+          Marque na lista os itens liberados e envie. O lote inteiro é recusado
+          se algum item escolhido estiver bloqueado.
+        </p>
+      </div>
+    </header>
+    <div class="grid gap-3 sm:grid-cols-2">
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="lote-canal">Canal usado</label>
+        <select class="ds-input" id="lote-canal" name="canal">
+          {% for chave, rotulo in canais.items() %}
+          <option value="{{ chave }}">{{ rotulo }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="ds-campo">
+        <label class="ds-rotulo" for="lote-nota">Nota (opcional)</label>
+        <input class="ds-input" id="lote-nota" name="nota" maxlength="1000">
+      </div>
+    </div>
+    <div>
+      <button type="submit" class="ds-btn ds-btn--primario ds-btn--pequeno">Marcar selecionados como enviados</button>
+    </div>
+  </form>
+
+  {% if not itens %}
+  <section class="ds-card">
+    <h2 class="ds-card__titulo">Nenhum item nesta visão</h2>
+    <p class="ds-card__texto">
+      Não há vazados confirmados com estes filtros. Limpe os filtros ou aguarde
+      novas confirmações das criadoras.
+    </p>
+  </section>
+  {% elif agrupar %}
+    {% for grupo in grupos %}
+    <section class="ds-card" aria-labelledby="grupo-{{ grupo.criadora_id }}">
+      <header class="ds-card__cabecalho">
+        <div class="min-w-0">
+          <h2 class="ds-card__titulo break-words" id="grupo-{{ grupo.criadora_id }}">
+            {{ grupo.nome }}
+            {% if grupo.handle %}<span class="ds-dica">@{{ grupo.handle }}</span>{% endif %}
+          </h2>
+          <p class="ds-card__texto break-words">
+            Plano: {{ grupo.plano_nome }} · Cota usada: {{ grupo.cota_texto }} ·
+            Autorização: {{ grupo.autorizacao_estado_rotulo }}
+            {% if grupo.autorizacao_mensagem %} ({{ grupo.autorizacao_mensagem }}){% endif %}
+          </p>
+        </div>
+        <span class="ds-badge shrink-0">{{ grupo.itens|length }} item(ns)</span>
+      </header>
+      {{ tabela(grupo.itens, canais, status_nomes, csrf_token, aviso_modelo) }}
+    </section>
+    {% endfor %}
+  {% else %}
+  <section class="ds-card">
+    {{ tabela(itens, canais, status_nomes, csrf_token, aviso_modelo) }}
+  </section>
+  {% endif %}
+
+  <nav class="flex flex-wrap items-center gap-2" aria-label="Paginação">
+    <span class="ds-dica">{{ total }} item(ns) · Página {{ pagina }} de {{ total_paginas }}</span>
+    {% if link_pagina_anterior %}
+    <a class="ds-btn ds-btn--secundario ds-btn--pequeno" href="{{ link_pagina_anterior }}">Anterior</a>
+    {% endif %}
+    {% if link_proxima_pagina %}
+    <a class="ds-btn ds-btn--secundario ds-btn--pequeno" href="{{ link_proxima_pagina }}">Próxima</a>
+    {% endif %}
+  </nav>
+
+  <div class="flex flex-wrap gap-2">
+    <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/admin">Voltar para o admin</a>
+  </div>
+</div>
+{% endblock %}
