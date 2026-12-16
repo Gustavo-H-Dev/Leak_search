@@ -20,12 +20,16 @@
       {% for item in itens %}
       <tr id="item-{{ item.id }}">
         <td data-rotulo="Criadora">
-          <span class="min-w-0 break-words">{{ item.criadora_nome }}</span>
-          {% if item.criadora_handle %}<br><span class="ds-dica">@{{ item.criadora_handle }}</span>{% endif %}
+          <div class="min-w-0 break-words">
+            {{ item.criadora_nome }}
+            {% if item.criadora_handle %}<br><span class="ds-dica">@{{ item.criadora_handle }}</span>{% endif %}
+          </div>
         </td>
         <td data-rotulo="URL" class="max-w-[18rem]">
-          <a class="break-all text-primaria-clara" href="{{ item.url }}" target="_blank" rel="noopener noreferrer nofollow">Abrir URL</a>
-          <br><span class="ds-dica break-all">{{ item.url }}</span>
+          <div class="min-w-0 break-all">
+            <a class="break-all text-primaria-clara" href="{{ item.url }}" target="_blank" rel="noopener noreferrer nofollow">Abrir URL</a>
+            <br><span class="ds-dica break-all">{{ item.url }}</span>
+          </div>
         </td>
         <td data-rotulo="Site"><span class="min-w-0 break-words">{{ item.host }}</span></td>
         <td data-rotulo="Tipo">{{ item.tipo_rotulo }}</td>
@@ -36,15 +40,18 @@
           </span>
         </td>
         <td data-rotulo="Situação de limite">
-          {% if item.liberado %}
-          <span class="ds-badge ds-badge--sucesso">Liberado</span>
-          {% else %}
-          <span class="ds-badge ds-badge--perigo">Bloqueado</span>
-          <br><span class="ds-dica">{{ item.avaliacao.motivo_texto }}</span>
-          {% if item.avaliacao.detalhe %}<br><span class="ds-dica">{{ item.avaliacao.detalhe }}</span>{% endif %}
-          {% endif %}
+          <div class="min-w-0 break-words">
+            {% if item.liberado %}
+            <span class="ds-badge ds-badge--sucesso">Liberado</span>
+            {% else %}
+            <span class="ds-badge ds-badge--perigo">Bloqueado</span>
+            <br><span class="ds-dica">{{ item.avaliacao.motivo_texto }}</span>
+            {% if item.avaliacao.detalhe %}<br><span class="ds-dica">{{ item.avaliacao.detalhe }}</span>{% endif %}
+            {% endif %}
+          </div>
         </td>
         <td data-rotulo="Ações" class="min-w-[16rem]">
+          <div class="min-w-0 flex-1">
           {% if item.pode_lote %}
           <label class="flex items-center gap-2 text-sm">
             <input type="checkbox" name="item_ids" value="{{ item.id }}" form="lote-form">
@@ -147,6 +154,7 @@
             <p class="ds-dica">Sem histórico ainda.</p>
             {% endif %}
           </details>
+          </div>
         </td>
       </tr>
       {% endfor %}
