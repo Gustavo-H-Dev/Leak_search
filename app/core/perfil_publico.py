@@ -85,6 +85,27 @@ _TITULOS_GENERICOS = {
     "instagram",
 }
 
+# Títulos de página de erro no lugar do perfil (conta que não existe ou
+# página fora do ar). Sem isso, "Profile isn't available • Instagram" virava
+# uma conta encontrada no passo 1.
+_TITULOS_SEM_PERFIL = (
+    "isn't available",
+    "is not available",
+    "no longer available",
+    "not found",
+    "página não encontrada",
+    "página não existe",
+    "página indisponível",
+    "perfil não encontrado",
+    "conta não encontrada",
+    "conteúdo não disponível",
+    "não está disponível",
+    "doesn't exist",
+    "does not exist",
+    "account suspended",
+    "couldn't find",
+)
+
 
 class PerfilNaoEncontrado(Exception):
     """A plataforma respondeu que o @ não existe."""
@@ -186,6 +207,12 @@ def _cache_lido(plataforma: str, arroba: str) -> tuple[dict, bool] | None:
         return None
     perfil = dados.get("perfil")
     if not isinstance(perfil, dict):
+        return None
+    # Entrada antiga de página de erro ("Profile isn't available") não vale.
+    if any(
+        marca in str(perfil.get("nome") or "").lower()
+        for marca in _TITULOS_SEM_PERFIL
+    ):
         return None
     sem_avatar = not perfil.get("foto_remota") and dados.get("versao") != CACHE_VERSAO
     return perfil, sem_avatar
@@ -450,8 +477,12 @@ def _coletor(plataforma: str, arroba: str, link: str) -> dict:
         if (
             not titulo
             or titulo_normalizado in _TITULOS_GENERICOS
-            or arroba.lower() not in f"{titulo} {pagina.get('texto', '')}".lower()
+            or any(marca in titulo_normalizado for marca in _TITULOS_SEM_PERFIL)
         ):
+            raise PerfilNaoEncontrado(
+                f"a página não tem o perfil: {titulo[:120]}"
+            )
+        if arroba.lower() not in f"{titulo} {pagina.get('texto', '')}".lower():
             raise ConsultaIndisponivel("a página não devolveu o perfil")
         return {
             "nome": titulo,
@@ -553,6 +584,10 @@ def _serpapi_site(plataforma: str, arroba: str, link: str) -> dict:
         item
         for item in serpapi.normalizar_resultados(resposta, "google")
         if _dominio_da_plataforma(dados_plataforma, item.get("link") or "")
+        and not any(
+            marca in str(item.get("titulo") or "").lower()
+            for marca in _TITULOS_SEM_PERFIL
+        )
     ]
 
     candidatos = []

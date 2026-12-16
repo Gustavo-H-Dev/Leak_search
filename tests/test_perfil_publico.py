@@ -178,6 +178,31 @@ def test_leitura_do_coletor_entrega_a_previa_da_pagina(banco):
     assert lido["html"] == ""
 
 
+def test_pagina_de_perfil_indisponivel_nao_vira_conta_encontrada(
+    banco, sem_chaves, monkeypatch
+):
+    """"Profile isn't available" não é uma conta: o @morph1ne não existe."""
+    monkeypatch.setattr(coletor, "ativo", lambda: True)
+    with patch.object(
+        serpapi, "pesquisar", side_effect=serpapi.SerpApiNaoConfigurada("sem chave")
+    ):
+        pagina = {
+            "estado": "ok",
+            "titulo": "Profile isn't available • Instagram",
+            "texto": "morph1ne",
+            "descricao": "",
+            "previa_imagem": "",
+            "final_url": "https://www.instagram.com/morph1ne/",
+            "motivo_codigo": "",
+        }
+        with patch.object(coletor, "ler_pagina", return_value=pagina):
+            perfil = perfil_publico.consultar("instagram", "morph1ne")
+
+    assert perfil["consulta"] is False
+    assert perfil["estado"] == "nao_encontrado"
+    assert "Não encontramos esse perfil no Instagram" in perfil["aviso"]
+
+
 def test_login_ou_captcha_vira_estado_bloqueado(banco, monkeypatch):
     monkeypatch.setattr(coletor, "ativo", lambda: True)
     pagina = {

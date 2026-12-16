@@ -565,12 +565,14 @@
     caixa.innerHTML = "";
     var encontrados = dados.encontrados || [];
     if (!encontrados.length) {
-      caixa.hidden = true;
-      if (aviso) {
-        aviso.textContent =
-          dados.aviso ||
-          "Não encontramos esse @ agora. Confira o @ ou cole o link do perfil.";
-      }
+      var vazio = document.createElement("p");
+      vazio.className = "ds-dica m-0";
+      vazio.textContent =
+        dados.aviso ||
+        "Não encontramos esse @ agora. Confira o @ ou cole o link do perfil.";
+      caixa.appendChild(vazio);
+      caixa.hidden = false;
+      if (aviso) aviso.textContent = "Nenhuma conta encontrada.";
       return;
     }
     if (aviso) {
@@ -613,6 +615,17 @@
         "@" + item.arroba + " · " + (item.plataforma_nome || item.plataforma);
       info.appendChild(detalhe);
       bloco.appendChild(info);
+
+      var link = item.link || "";
+      if (link) {
+        var ver = document.createElement("a");
+        ver.className = "ds-btn ds-btn--fantasma ds-btn--pequeno";
+        ver.href = link;
+        ver.target = "_blank";
+        ver.rel = "noopener";
+        ver.textContent = "Ver conta";
+        bloco.appendChild(ver);
+      }
 
       if (item.ja_salvo) {
         var salva = document.createElement("span");
