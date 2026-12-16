@@ -2265,5 +2265,9 @@ suspeitos: porn" e o domínio conhecido: domínio aprovado (+40) mais "porn"
   no título de host aprovado ou a imagem da criadora (Lens).
 - **Palavra genérica:** "porn" saiu de `PALAVRAS_SUSPEITAS`; ela aparece em
   qualquer página adulta e não diz nada sobre a criadora.
+- **Página do próprio site:** a página inicial (raiz, sem caminho nem consulta)
+  e as listas de fórum (`/forums/...`) são sempre `falso_positivo`, mesmo que o
+  título traga o nome da criadora. A mesma regra vale na captura da vigilância
+  (`reupload._candidatos_para_salvar`).
 - **Mantido:** `avaliar` continua devolvendo `indefinido` para nota alta sem
   identidade; o que mudou é que esses itens não são mais gravados na fila.

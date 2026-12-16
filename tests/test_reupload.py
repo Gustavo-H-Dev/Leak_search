@@ -269,6 +269,37 @@ def test_mesmo_album_em_dois_links_vira_um_alerta_so(ambiente):
     assert len(db.listar_possiveis_reuploads(ambiente["criadora"], "novo")) == 1
 
 
+def test_vigilancia_ignora_resultado_sem_sinal_da_criadora(ambiente):
+    from types import SimpleNamespace
+
+    achados = [
+        SimpleNamespace(
+            url="https://socialmediagirls.com/forums/requests.12/",
+            dominio="socialmediagirls.com",
+            titulo="Requests onlyfans. Latest: outro",
+            trecho="Requests Thyara Moira. Latest: outro.",
+            miniatura_url="",
+            provedor="serpapi",
+            resposta_bruta={},
+        ),
+        SimpleNamespace(
+            url="https://site-b.example/album/xyz789",
+            dominio="site-b.example",
+            titulo="anaclara album completo",
+            trecho="",
+            miniatura_url="",
+            provedor="serpapi",
+            resposta_bruta={},
+        ),
+    ]
+
+    itens = reupload._candidatos_para_salvar(ambiente["criadora"], achados)
+
+    assert [item["url_normalizada"] for item in itens] == [
+        "https://site-b.example/album/xyz789"
+    ]
+
+
 def test_vigilancia_encerrada_nao_enfileira_mais_consultas(ambiente):
     _origem_confirmada(ambiente, _execucao(ambiente["criadora"]))
     _pedido, _acao_id, vigilancia = _criar_pedido_removido(ambiente)

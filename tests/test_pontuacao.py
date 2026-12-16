@@ -69,6 +69,36 @@ class AvaliacaoTest(unittest.TestCase):
         )
         self.assertFalse(resultado["sinal_identidade"])
 
+    def test_pagina_inicial_do_site_nao_e_conteudo_mesmo_com_o_nome(self):
+        resultado = pontuacao.avaliar(
+            "https://bunkrsearch.com/",
+            "Morph1ne - Videos, Images & Leaks | Search Bunkr Albums",
+            "Find video albums indexed from Bunkr file hosts.",
+            arrobas=["morph1ne2.0"],
+            nome="Morph1ne",
+            variantes=["morph1ne2.0", "morph1ne"],
+            nome_base="morph1ne",
+            dominios_aprovados=["bunkrsearch.com"],
+            tipos_aprovados={"bunkrsearch.com": "indice_albuns"},
+        )
+        self.assertEqual(resultado["classificacao"], "falso_positivo")
+        self.assertEqual(resultado["nota"], 0)
+        self.assertIn("página inicial", resultado["motivos"][0])
+        self.assertFalse(resultado["sinal_identidade"])
+
+    def test_lista_de_forum_nao_e_conteudo_da_criadora(self):
+        resultado = pontuacao.avaliar(
+            "https://socialmediagirls.com/forums/requests.12/",
+            "Requests Breeboo onlyfans. Latest: Muddywater",
+            "Requests Thyara Moira. Latest: birodoido.",
+            arrobas=["ana"],
+            dominios_vazamento=["socialmediagirls.com"],
+        )
+        self.assertEqual(resultado["classificacao"], "falso_positivo")
+        self.assertEqual(resultado["nota"], 0)
+        self.assertIn("busca/lista", resultado["motivos"][0])
+        self.assertFalse(resultado["sinal_identidade"])
+
     def test_pagina_de_busca_generica(self):
         resultado = pontuacao.avaliar(
             "https://www.google.com/search?q=ana+vazado",

@@ -147,6 +147,50 @@ def test_sem_sinal_da_criadora_nao_entra_na_fila(monkeypatch):
     assert resumo["descartados"] >= 1
 
 
+def test_paginas_do_site_nao_entram_na_fila(monkeypatch):
+    """Home do indice de albuns e lista de forum sao o site, nao a criadora."""
+    criadora = _criadora_teste()
+    home = _candidato(
+        "https://bunkrsearch.com/",
+        "morph1ne - Videos, Images & Leaks | Search Bunkr Albums",
+        "Find video albums indexed from Bunkr file hosts.",
+    )
+    forum = _candidato(
+        "https://socialmediagirls.com/forums/requests.12/",
+        "Requests onlyfans. Latest: outro",
+        "Requests Thyara Moira. Latest: outro.",
+    )
+    relacionado = _candidato(ALBUM_BUNKR, "morph1ne - Videos", "album de videos")
+    monkeypatch.setattr(fluxo_busca, "_passo_instagram", lambda alvo: ("", False))
+    monkeypatch.setattr(
+        fluxo_busca,
+        "dados_do_perfil",
+        lambda alvo: (
+            ["Morph1ne2.0", "Morph1neee_"],
+            ["morph1ne2.0", "morph1ne", "morph1neee"],
+            [],
+        ),
+    )
+    monkeypatch.setattr(
+        busca_provedores,
+        "buscar",
+        lambda provedor, consulta, **opcoes: [home, forum, relacionado],
+    )
+
+    resumo = fluxo_busca.executar(
+        criadora, "tinyfish", termos=["vazado"], sites=[], limite=1
+    )
+
+    salvos = {
+        linha["url"]
+        for linha in db.listar_candidatos_revisao(criadora["id"], "pending", 0)
+    }
+    assert ALBUM_BUNKR in salvos
+    assert home.url not in salvos
+    assert forum.url not in salvos
+    assert resumo["descartados"] >= 2
+
+
 def test_executar_informa_o_progresso_de_cada_consulta(monkeypatch):
     criadora = _criadora_teste()
     monkeypatch.setattr(fluxo_busca, "_passo_instagram", lambda alvo: ("", False))

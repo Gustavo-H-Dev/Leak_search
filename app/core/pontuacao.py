@@ -94,6 +94,8 @@ _ROTAS_BUSCA = {
     "discover",
     "results",
     "resultados",
+    "forum",
+    "forums",
 }
 _DOMINIOS_BUSCA = {
     "google.com",
@@ -162,6 +164,15 @@ def _segmentos(url: str) -> list[str]:
         return [parte for parte in urlsplit(url).path.split("/") if parte]
     except ValueError:
         return []
+
+
+def _pagina_inicial(url: str) -> bool:
+    """Raiz do site, sem caminho nem consulta: e o site, nao um conteudo."""
+    try:
+        partes = urlsplit(url)
+    except ValueError:
+        return False
+    return not _segmentos(url) and not partes.query
 
 
 def _arroba_em_texto(texto: str, arroba: str) -> bool:
@@ -377,6 +388,16 @@ def avaliar(
                 "classificacao": "oficial",
                 "sinal_identidade": False,
             }
+
+    if _pagina_inicial(normalizada):
+        # A home do site e o proprio site, nao um conteudo da criadora, mesmo
+        # que o titulo traga o nome dela (ex.: indice de albuns).
+        return {
+            "nota": 0,
+            "motivos": ["página inicial do site: não é conteúdo da criadora"],
+            "classificacao": "falso_positivo",
+            "sinal_identidade": False,
+        }
 
     if pagina_de_busca(normalizada):
         return {

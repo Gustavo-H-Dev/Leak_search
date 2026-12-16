@@ -835,6 +835,10 @@ def _candidatos_para_salvar(criadora_id, achados) -> list[dict]:
         )
         if aval["classificacao"] == "oficial":
             continue
+        # Mesma regra do fluxo de busca: sem nome, @, variante ou imagem da
+        # criadora o resultado nao entra na fila.
+        if not aval.get("sinal_identidade"):
+            continue
         itens.append(
             {
                 "url_normalizada": candidato.url,
