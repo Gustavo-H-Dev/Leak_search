@@ -163,6 +163,15 @@ def _classificar(
     if not isinstance(resultado, dict):
         return {"status": STATUS_INCONCLUSIVA, "motivo": "sem resposta"}
 
+    # Página de erro da plataforma ("Profile isn't available") não é conta.
+    titulo = str(resultado.get("title") or "").lower()
+    descricao = str(resultado.get("description") or "").lower()
+    if any(
+        marca in titulo or marca in descricao
+        for marca in perfil_publico._TITULOS_SEM_PERFIL
+    ):
+        return {"status": STATUS_NAO_ENCONTRADA, "motivo": "página sem o perfil"}
+
     marcador = _marcador(plataforma, arroba)
     if not marcador or marcador not in _texto_da_pagina(resultado):
         # Página abriu, mas não mostra o perfil: login, marca ou bloqueio.

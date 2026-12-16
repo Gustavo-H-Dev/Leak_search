@@ -128,6 +128,40 @@ def test_404_e_nao_encontrado_e_login_e_inconclusivo(criadora):
     assert guardados["privacy"] == descoberta_contas.STATUS_NAO_ENCONTRADA
 
 
+def test_pagina_de_perfil_indisponivel_nao_vira_conta(criadora):
+    """"Profile isn't available" não é conta: o @morph1ne não existe."""
+
+    def fetch(urls, **kwargs):
+        results, errors = [], []
+        for url in urls:
+            if "instagram.com" in url:
+                results.append(
+                    {
+                        "url": url,
+                        "title": "Profile isn't available • Instagram",
+                        "text": "@morph1ne",
+                        "links": [],
+                    }
+                )
+            else:
+                errors.append({"url": url, "error": "page_not_found"})
+        return {"results": results, "errors": errors, "urls_consultadas": len(urls)}
+
+    with patch.object(tinyfish, "buscar_paginas", side_effect=fetch):
+        dados = descoberta_contas.descobrir("morph1ne", criadora)
+
+    assert dados["encontrados"] == []
+    assert dados["sugestoes"] == []
+    assert "Instagram" in dados["nao_encontradas"]
+    assert "Instagram" not in dados["inconclusivas"]
+    assert dados["aviso"]
+    guardados = {
+        item["plataforma"]: item["status"]
+        for item in db.listar_perfil_descoberta(criadora)
+    }
+    assert guardados["instagram"] == descoberta_contas.STATUS_NAO_ENCONTRADA
+
+
 def test_limite_do_fetch_nao_trava_a_descoberta(criadora):
     for erro in (
         tinyfish.TinyFishLimiteTaxa("HTTP 429", retry_after=60),
