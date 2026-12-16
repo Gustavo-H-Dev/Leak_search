@@ -9,6 +9,11 @@ from app.core import limite_taxa
 
 API_URL = "https://api.search.tinyfish.ai"
 USAGE_URL = f"{API_URL}/usage"
+FETCH_URL = "https://api.fetch.tinyfish.ai"
+FETCH_MAX_URLS_POR_CHAMADA = 10
+FETCH_PER_URL_TIMEOUT_MS = 45000
+FETCH_TIMEOUT = 150
+FETCH_ESPERA_429_MAXIMA = 10.0
 TIMEOUT = 30
 LOCATION = "BR"
 LANGUAGE = "pt"
@@ -17,6 +22,14 @@ TENTATIVAS = 3
 
 class ErroTinyFish(Exception):
     pass
+
+
+class TinyFishLimiteTaxa(ErroTinyFish):
+    """O TinyFish Fetch respondeu 429; `retry_after` diz quanto esperar."""
+
+    def __init__(self, mensagem: str, retry_after: float = 0.0):
+        super().__init__(mensagem)
+        self.retry_after = float(retry_after or 0.0)
 
 
 class TinyFishNaoConfigurada(ErroTinyFish):
@@ -40,6 +53,10 @@ def _mensagem_limite_diario(limite: int) -> str:
 
 def _limite_por_minuto() -> int:
     return limite_taxa.limite_por_minuto()
+
+
+def configurada() -> bool:
+    return bool(os.getenv("TINYFISH_API_KEY", "").strip())
 
 
 def _chave() -> str:
@@ -198,3 +215,139 @@ def pesquisar(query: str) -> dict:
         return dados
 
     raise ErroTinyFish(ultima_falha or "O TinyFish não concluiu a busca.")
+
+
+def _espera_do_429(resposta: httpx.Response) -> float:
+    valor = (resposta.headers.get("retry-after") or "").strip()
+    try:
+        return max(0.0, float(valor))
+    except ValueError:
+        return max(1.0, 60.0 / limite_taxa.limite_fetch_por_minuto() * 2)
+
+
+def _mensagem_limite_fetch(limite: int) -> str:
+    return (
+        f"O limite diário de {limite:,} URLs do TinyFish Fetch foi atingido; "
+        "o contador reseta à meia-noite."
+    ).replace(",", ".")
+
+
+def _limpar_urls(urls) -> list[str]:
+    vistas = set()
+    limpas = []
+    for url in urls or []:
+        texto = str(url or "").strip()
+        if not texto.startswith(("http://", "https://")) or texto in vistas:
+            continue
+        vistas.add(texto)
+        limpas.append(texto)
+    return limpas
+
+
+def buscar_paginas(
+    urls,
+    *,
+    timeout_ms: int | None = None,
+    finalidade: str = "",
+) -> dict:
+    """Le paginas em lote pelo TinyFish Fetch (ate 10 URLs por chamada).
+
+    O limite do Fetch conta URLs, nao chamadas: cada URL do lote passa pela
+    fila do limite por minuto e pelo teto diario antes do pedido. Devolve
+    `results` e `errors` com a URL em cada item (quem chama casa pela URL,
+    nunca pela posicao) e quantas URLs foram consumidas.
+    """
+    chave = _chave()
+    lista = _limpar_urls(urls)
+    if not lista:
+        return {"results": [], "errors": [], "urls_consultadas": 0}
+
+    espera_timeout = FETCH_PER_URL_TIMEOUT_MS
+    if timeout_ms:
+        try:
+            espera_timeout = max(1, min(110000, int(timeout_ms)))
+        except (TypeError, ValueError):
+            espera_timeout = FETCH_PER_URL_TIMEOUT_MS
+
+    resultados: list[dict] = []
+    erros: list[dict] = []
+    consumidas = 0
+    limite_dia = limite_taxa.limite_fetch_por_dia()
+    for inicio in range(0, len(lista), FETCH_MAX_URLS_POR_CHAMADA):
+        lote = lista[inicio : inicio + FETCH_MAX_URLS_POR_CHAMADA]
+        if limite_taxa.reservar_dia_tinyfish_fetch(len(lote)) > limite_dia:
+            raise TinyFishLimiteDiario(_mensagem_limite_fetch(limite_dia))
+        limite_taxa.aguardar_tinyfish_fetch(len(lote))
+        corpo = {
+            "urls": lote,
+            "format": "markdown",
+            "links": True,
+            "image_links": True,
+            "per_url_timeout_ms": espera_timeout,
+        }
+        if (finalidade or "").strip():
+            corpo["purpose"] = finalidade.strip()[:2000]
+
+        ultima_falha = ""
+        for tentativa in range(2):
+            try:
+                resposta = httpx.post(
+                    FETCH_URL,
+                    json=corpo,
+                    headers={"X-API-Key": chave},
+                    timeout=FETCH_TIMEOUT,
+                )
+            except httpx.RequestError as erro:
+                ultima_falha = "Não foi possível conectar ao TinyFish Fetch."
+                if tentativa == 1:
+                    raise ErroTinyFish(ultima_falha) from erro
+                time.sleep(1)
+                continue
+
+            if resposta.status_code == 429:
+                pausa = _espera_do_429(resposta)
+                mensagem = "TinyFish Fetch: limite de requisições atingido (HTTP 429)."
+                if tentativa == 0 and pausa <= FETCH_ESPERA_429_MAXIMA:
+                    time.sleep(max(1.0, pausa))
+                    continue
+                raise TinyFishLimiteTaxa(mensagem, retry_after=pausa)
+
+            if resposta.status_code == 402:
+                raise TinyFishSemCreditos(
+                    "O TinyFish Fetch chegou ao limite gratuito do dia e a "
+                    "carteira está sem saldo. Adicione créditos em "
+                    "agent.tinyfish.ai/wallet ou aguarde a renovação diária."
+                )
+
+            if resposta.status_code in {500, 503}:
+                ultima_falha = _mensagem_de_erro(resposta)
+                if tentativa == 1:
+                    raise ErroTinyFish(ultima_falha)
+                time.sleep(1)
+                continue
+
+            if resposta.status_code >= 400:
+                raise ErroTinyFish(_mensagem_de_erro(resposta))
+
+            try:
+                dados = resposta.json()
+            except ValueError as erro:
+                raise ErroTinyFish(
+                    "O TinyFish Fetch retornou uma resposta inválida."
+                ) from erro
+            if not isinstance(dados, dict):
+                raise ErroTinyFish(
+                    "O TinyFish Fetch retornou uma resposta inválida."
+                )
+            consumidas += len(lote)
+            resultados.extend(
+                item for item in dados.get("results") or [] if isinstance(item, dict)
+            )
+            erros.extend(
+                item for item in dados.get("errors") or [] if isinstance(item, dict)
+            )
+            break
+        else:  # pragma: no cover - o laço sempre sai por break ou raise
+            raise ErroTinyFish(ultima_falha or "O TinyFish Fetch não concluiu.")
+
+    return {"results": resultados, "errors": erros, "urls_consultadas": consumidas}

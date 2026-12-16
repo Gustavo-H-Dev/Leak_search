@@ -506,6 +506,25 @@
       return;
     }
 
+    var simDescoberta = evento.target.closest("[data-descoberta-sim]");
+    if (simDescoberta) {
+      evento.preventDefault();
+      responderDescoberta(simDescoberta, "confirmar");
+      return;
+    }
+    var naoDescoberta = evento.target.closest("[data-descoberta-nao]");
+    if (naoDescoberta) {
+      evento.preventDefault();
+      responderDescoberta(naoDescoberta, "rejeitar");
+      return;
+    }
+    var depoisDescoberta = evento.target.closest("[data-descoberta-depois]");
+    if (depoisDescoberta) {
+      evento.preventDefault();
+      responderDescoberta(depoisDescoberta, "depois");
+      return;
+    }
+
     var usar = evento.target.closest("[data-usar-descoberto]");
     if (usar) {
       evento.preventDefault();
@@ -528,13 +547,19 @@
       if (c.arroba) c.arroba.focus();
       return;
     }
+    var alvoBusca =
+      entrada.indexOf("://") === -1 && entrada.indexOf("/") === -1
+        ? "@" + entrada.replace(/^@+/, "")
+        : "seu perfil";
     var corpo = new FormData();
     corpo.append("entrada", entrada);
     corpo.append("csrf_token", token ? token.value : "");
     caixa.innerHTML = "";
     caixa.hidden = true;
-    if (aviso) aviso.textContent = "Procurando as contas…";
+    if (aviso) aviso.textContent = "Procurando " + alvoBusca + " nas suas redes…";
     botao.disabled = true;
+    botao.textContent = "Buscando…";
+    mostrarBusca(caixa, alvoBusca);
 
     fetch("/onboarding/perfis/buscar", {
       method: "POST",
@@ -549,7 +574,10 @@
       })
       .then(function (dados) {
         botao.disabled = false;
+        botao.textContent = "Buscar minhas contas";
         if (!dados || !dados.ok) {
+          caixa.innerHTML = "";
+          caixa.hidden = true;
           if (aviso) aviso.textContent = (dados && dados.erro) || "Não foi possível buscar agora.";
           return;
         }
@@ -557,14 +585,121 @@
       })
       .catch(function () {
         botao.disabled = false;
+        botao.textContent = "Buscar minhas contas";
+        caixa.innerHTML = "";
+        caixa.hidden = true;
         if (aviso) aviso.textContent = "Não foi possível buscar agora. Tente de novo.";
       });
+  }
+
+  function mostrarBusca(caixa, alvo) {
+    caixa.innerHTML = "";
+    var bloco = document.createElement("div");
+    bloco.className = "rounded-xl border border-borda bg-fundo px-3 py-2.5";
+    bloco.setAttribute("role", "status");
+    var titulo = document.createElement("p");
+    titulo.className = "ds-lista__titulo";
+    titulo.textContent = "Procurando " + alvo + " nas suas redes…";
+    bloco.appendChild(titulo);
+    var barra = document.createElement("progress");
+    barra.className = "usage-progress";
+    barra.setAttribute("aria-label", "Buscando contas");
+    bloco.appendChild(barra);
+    var dica = document.createElement("p");
+    dica.className = "ds-dica m-0";
+    dica.textContent =
+      "Estamos olhando as páginas públicas do seu @ nas redes e sites cadastrados. Pode levar até 1 minuto. Nada é salvo até você confirmar.";
+    bloco.appendChild(dica);
+    caixa.appendChild(bloco);
+    caixa.hidden = false;
+  }
+
+  function cartaoDescoberta(item, caixa) {
+    var bloco = document.createElement("div");
+    bloco.className =
+      "flex flex-wrap items-center gap-2 rounded-xl border border-borda bg-fundo px-3 py-2";
+    bloco.setAttribute("data-descoberta-cartao", String(item.id || ""));
+    var foto = document.createElement("img");
+    foto.className = "ds-conta-encontrada__foto";
+    foto.alt = "";
+    if (item.foto) foto.src = item.foto;
+    else foto.hidden = true;
+    bloco.appendChild(foto);
+    var bolinha = document.createElement("span");
+    bolinha.className = "ds-conta-encontrada__iniciais";
+    bolinha.setAttribute("aria-hidden", "true");
+    bolinha.textContent = iniciais(item.nome, item.arroba);
+    bolinha.hidden = !!item.foto;
+    bloco.appendChild(bolinha);
+    fotoComTentativa(foto, function () {
+      foto.hidden = true;
+      foto.removeAttribute("src");
+      bolinha.hidden = false;
+    });
+
+    var info = document.createElement("div");
+    info.className = "min-w-0 flex-1";
+    var titulo = document.createElement("p");
+    titulo.className = "ds-lista__titulo";
+    titulo.textContent = item.nome || "@" + item.arroba;
+    info.appendChild(titulo);
+    var detalhe = document.createElement("p");
+    detalhe.className = "ds-lista__texto";
+    detalhe.textContent =
+      "@" + item.arroba + " · " + (item.plataforma_nome || item.plataforma);
+    info.appendChild(detalhe);
+    bloco.appendChild(info);
+
+    var link = item.link || "";
+    if (link) {
+      var ver = document.createElement("a");
+      ver.className = "ds-btn ds-btn--fantasma ds-btn--pequeno";
+      ver.href = link;
+      ver.target = "_blank";
+      ver.rel = "noopener";
+      ver.textContent = "Ver conta";
+      bloco.appendChild(ver);
+    }
+
+    if (item.ja_salvo) {
+      var salva = document.createElement("span");
+      salva.className = "ds-dica";
+      salva.textContent = "Já salva";
+      bloco.appendChild(salva);
+    } else {
+      var acoes = document.createElement("div");
+      acoes.className = "flex flex-wrap items-center gap-2";
+      var sim = document.createElement("button");
+      sim.type = "button";
+      sim.className = "ds-btn ds-btn--primario ds-btn--pequeno";
+      sim.textContent = "Sim, é minha";
+      sim.setAttribute("data-descoberta-sim", "1");
+      sim.setAttribute("data-descoberta-id", String(item.id || ""));
+      acoes.appendChild(sim);
+      var nao = document.createElement("button");
+      nao.type = "button";
+      nao.className = "ds-btn ds-btn--secundario ds-btn--pequeno";
+      nao.textContent = "Não é minha";
+      nao.setAttribute("data-descoberta-nao", "1");
+      nao.setAttribute("data-descoberta-id", String(item.id || ""));
+      acoes.appendChild(nao);
+      var depois = document.createElement("button");
+      depois.type = "button";
+      depois.className = "ds-btn ds-btn--fantasma ds-btn--pequeno";
+      depois.textContent = "Agora não";
+      depois.setAttribute("data-descoberta-depois", "1");
+      acoes.appendChild(depois);
+      bloco.appendChild(acoes);
+    }
+    caixa.appendChild(bloco);
   }
 
   function renderContas(dados, caixa, aviso) {
     caixa.innerHTML = "";
     var encontrados = dados.encontrados || [];
-    if (!encontrados.length) {
+    var sugestoes = dados.sugestoes || [];
+    var total = encontrados.length + sugestoes.length;
+    if (!total) {
       var vazio = document.createElement("p");
       vazio.className = "ds-dica m-0";
       vazio.textContent =
@@ -576,81 +711,104 @@
       return;
     }
     if (aviso) {
-      aviso.textContent =
-        encontrados.length === 1
-          ? "Encontramos uma conta. Confirme se é a sua."
-          : "Encontramos " + encontrados.length + " contas. Confirme quais são suas.";
+      aviso.textContent = dados.aviso || "";
     }
-    encontrados.forEach(function (item) {
-      var bloco = document.createElement("div");
-      bloco.className =
-        "flex flex-wrap items-center gap-2 rounded-xl border border-borda bg-fundo px-3 py-2";
-      var foto = document.createElement("img");
-      foto.className = "ds-conta-encontrada__foto";
-      foto.alt = "";
-      if (item.foto) foto.src = item.foto;
-      else foto.hidden = true;
-      bloco.appendChild(foto);
-      var bolinha = document.createElement("span");
-      bolinha.className = "ds-conta-encontrada__iniciais";
-      bolinha.setAttribute("aria-hidden", "true");
-      bolinha.textContent = iniciais(item.nome, item.arroba);
-      bolinha.hidden = !!item.foto;
-      bloco.appendChild(bolinha);
-      fotoComTentativa(foto, function () {
-        foto.hidden = true;
-        foto.removeAttribute("src");
-        bolinha.hidden = false;
+    var titulo = document.createElement("p");
+    titulo.className = "ds-card__titulo m-0";
+    titulo.textContent = dados.arroba
+      ? "Achamos estas contas com o @" + dados.arroba + ". Quais são suas?"
+      : "Achamos estas contas. Quais são suas?";
+    caixa.appendChild(titulo);
+    var dica = document.createElement("p");
+    dica.className = "ds-dica m-0";
+    dica.textContent =
+      "Confira nome, foto e @. Nada é salvo até você clicar em “Sim, é minha”.";
+    caixa.appendChild(dica);
+    if (encontrados.length) {
+      encontrados.forEach(function (item) {
+        cartaoDescoberta(item, caixa);
       });
-
-      var info = document.createElement("div");
-      info.className = "min-w-0 flex-1";
-      var titulo = document.createElement("p");
-      titulo.className = "ds-lista__titulo";
-      titulo.textContent = item.nome || "@" + item.arroba;
-      info.appendChild(titulo);
-      var detalhe = document.createElement("p");
-      detalhe.className = "ds-lista__texto";
-      detalhe.textContent =
-        "@" + item.arroba + " · " + (item.plataforma_nome || item.plataforma);
-      info.appendChild(detalhe);
-      bloco.appendChild(info);
-
-      var link = item.link || "";
-      if (link) {
-        var ver = document.createElement("a");
-        ver.className = "ds-btn ds-btn--fantasma ds-btn--pequeno";
-        ver.href = link;
-        ver.target = "_blank";
-        ver.rel = "noopener";
-        ver.textContent = "Ver conta";
-        bloco.appendChild(ver);
-      }
-
-      if (item.ja_salvo) {
-        var salva = document.createElement("span");
-        salva.className = "ds-dica";
-        salva.textContent = "Já salva";
-        bloco.appendChild(salva);
-      } else {
-        var usar = document.createElement("button");
-        usar.type = "button";
-        usar.className = "ds-btn ds-btn--secundario ds-btn--pequeno";
-        usar.textContent = "Essa é a minha conta";
-        usar.setAttribute("data-usar-descoberto", "1");
-        usar.setAttribute("data-plataforma", item.plataforma);
-        usar.setAttribute("data-plataforma-nome", item.plataforma_nome || "");
-        usar.setAttribute("data-arroba", item.arroba);
-        usar.setAttribute("data-nome", item.nome || "");
-        // A foto e o link ja vieram na busca; o modal mostra os dois sem
-        // consultar o perfil de novo.
-        usar.setAttribute("data-foto", item.foto || "");
-        usar.setAttribute("data-link", item.link || "");
-        bloco.appendChild(usar);
-      }
-      caixa.appendChild(bloco);
-    });
+    }
+    if (sugestoes.length) {
+      var subtitulo = document.createElement("p");
+      subtitulo.className = "ds-rotulo m-0 mt-2";
+      subtitulo.textContent = "Também aparecem nos links da sua bio";
+      caixa.appendChild(subtitulo);
+      sugestoes.forEach(function (item) {
+        cartaoDescoberta(item, caixa);
+      });
+    }
     caixa.hidden = false;
+  }
+
+  function responderDescoberta(botao, acao) {
+    var cartao = botao.closest("[data-descoberta-cartao]");
+    var form = botao.closest("[data-perfis-form]");
+    if (!cartao || !form) return;
+    if (acao === "depois") {
+      cartao.remove();
+      var caixa = form.querySelector("[data-busca-resultados]");
+      if (caixa && !caixa.querySelector("[data-descoberta-cartao]")) {
+        caixa.hidden = true;
+      }
+      return;
+    }
+    var id = botao.getAttribute("data-descoberta-id") || cartao.getAttribute("data-descoberta-cartao");
+    if (!id) return;
+    var token = form.querySelector("input[name='csrf_token']");
+    var corpo = new FormData();
+    corpo.append("csrf_token", token ? token.value : "");
+    Array.prototype.forEach.call(cartao.querySelectorAll("button"), function (b) {
+      b.disabled = true;
+    });
+    fetch("/onboarding/descoberta/" + encodeURIComponent(id) + "/" + (acao === "confirmar" ? "confirmar" : "rejeitar"), {
+      method: "POST",
+      body: corpo,
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    })
+      .then(function (resposta) {
+        return resposta
+          .json()
+          .catch(function () {
+            return {};
+          })
+          .then(function (json) {
+            return { ok: resposta.ok && json && json.ok, json: json || {} };
+          });
+      })
+      .then(function (resultado) {
+        if (!resultado.ok) {
+          Array.prototype.forEach.call(cartao.querySelectorAll("button"), function (b) {
+            b.disabled = false;
+          });
+          mensagem(form, resultado.json.erro || "Não foi possível salvar agora.", "erro");
+          return;
+        }
+        if (acao === "confirmar") {
+          listaAtualizada(resultado.json.perfis, form);
+          mensagem(form, resultado.json.mensagem || "Conta confirmada.", "sucesso");
+          Array.prototype.forEach.call(
+            document.querySelectorAll("[data-continuar-perfil]"),
+            function (link) {
+              link.hidden = false;
+            }
+          );
+        } else {
+          mensagem(form, "Conta descartada.", "sucesso");
+        }
+        cartao.remove();
+        var caixa = form.querySelector("[data-busca-resultados]");
+        if (caixa && !caixa.querySelector("[data-descoberta-cartao]")) {
+          caixa.hidden = true;
+        }
+      })
+      .catch(function () {
+        Array.prototype.forEach.call(cartao.querySelectorAll("button"), function (b) {
+          b.disabled = false;
+        });
+        mensagem(form, "Não foi possível salvar agora. Tente de novo.", "erro");
+      });
   }
 
   function usarDescoberto(botao) {
@@ -732,6 +890,21 @@
   document.addEventListener("change", function (evento) {
     var linha = evento.target.closest("[data-perfil-linha]");
     if (linha && evento.target.name === "plataforma") esquecer(linha);
+  });
+
+  // O passo 1 já chega com o nick do cadastro: a busca começa sozinha. O
+  // servidor só manda o atributo uma vez, então recarregar não gasta Fetch.
+  document.addEventListener("DOMContentLoaded", function () {
+    var formAuto = document.querySelector(
+      "[data-perfis-form][data-busca-automatica]"
+    );
+    if (!formAuto) return;
+    var botaoAuto = formAuto.querySelector("[data-buscar-perfis]");
+    var campoAuto = formAuto.querySelector("input[name='arroba']");
+    if (!botaoAuto || !campoAuto || !(campoAuto.value || "").trim()) return;
+    if (formAuto.getAttribute("data-busca-auto-iniciada") === "1") return;
+    formAuto.setAttribute("data-busca-auto-iniciada", "1");
+    buscarContas(botaoAuto);
   });
 
   document.addEventListener("DOMContentLoaded", function () {

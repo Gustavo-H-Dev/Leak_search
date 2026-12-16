@@ -2172,3 +2172,41 @@ da estratégia repetia os padrões do código.
   vazamento, ele precisa estar aprovado na página Domínios.
 - **Sem mexer em cota:** consultas por busca, blocos ligados e limite diário
   continuam na estratégia.
+
+## D151 — A descoberta de contas usa o TinyFish Fetch e não gasta o SerpApi
+
+**Contexto:** o botão "Buscar minhas contas" (só com o @) fazia uma busca no
+SerpApi por site oficial — até 9 requisições por busca, 13 no cadastro inteiro.
+A cota gratuita do SerpApi acaba rápido, enquanto o TinyFish tem Fetch para ler
+páginas em lote.
+
+- **Escolhido:** o @ vira o endereço do perfil em cada site oficial (os modelos
+  de URL do registro de plataformas, já editáveis em Admin → Perfis) e o TinyFish
+  Fetch lê todos em uma chamada (`POST https://api.fetch.tinyfish.ai`, até 10
+  URLs por lote, `format=markdown`, `links=true`, `per_url_timeout_ms=45000`).
+  Nenhuma busca no SerpApi e nenhum Search do TinyFish na descoberta.
+- **Resposta casada pela URL:** `results[]` e `errors[]` são cruzados com cada
+  URL candidata, nunca pela posição. Erro 404/410 vira "não encontrado";
+  bloqueio, timeout ou página sem o @ vira "inconclusivo".
+- **Marcador editável:** cada plataforma ganhou um texto opcional que prova que
+  a página é do perfil; vazio exige o próprio @. Quem sabe se o perfil existe é
+  a página: 404 não existe, página com o marcador existe.
+- **Limites do Fetch:** contam URLs, não chamadas. `TINYFISH_FETCH_URLS_POR_MINUTO`
+  (150) e `TINYFISH_FETCH_URLS_POR_DIA` (1000) passam pela mesma fila/Redis.
+  HTTP 429 respeita `Retry-After` (uma espera curta; depois desiste), HTTP 402
+  vira limite diário esgotado. Nada repetindo em loop: falha ou limite vira
+  aviso e o cadastro continua.
+- **Confirmação obrigatória:** cada site checado fica em `perfil_descoberta`
+  (site, URL, status encontrada/confirmada/rejeitada/inconclusiva, provedor,
+  data e consumo). A tela mostra nome, foto e link e pergunta "Encontramos estas
+  contas, são suas?" com Sim, não é minha e adicionar depois. O perfil só entra
+  em `perfil_monitorado` depois do "sim". Links da bio (Linktree etc.) viram
+  sugestões.
+- **Reserva no SerpApi:** só para site inconclusivo, só com chave e só com cota
+  (consulta o saldo da conta, em cache de 10 minutos). O consumo da reserva é
+  registrado separado.
+- **Consumo por etapa:** `consumo_api` registra SerpApi, TinyFish Search e
+  TinyFish Fetch por criadora em cada etapa (descoberta, importação de imagens do
+  perfil, primeira busca, busca agendada) e aparece em `/admin/uso`.
+- **Sem mexer em:** importação de imagens do perfil (SerpApi Instagram com cache
+  de 24 h), primeira busca de vazados, Autorizações e varredura semanal.

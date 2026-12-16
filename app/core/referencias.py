@@ -605,6 +605,15 @@ def importar_do_perfil(
             "Esta criadora ainda não tem um @ do Instagram ativo nos perfis monitorados."
         )
     limite = amostra_perfil() if limite is None else max(1, min(100, int(limite)))
+    if os.getenv("SERPAPI_API_KEY", "").strip():
+        try:
+            db.registrar_consumo_api(
+                criadora_id, "Importação de imagens do perfil", "serpapi", 1
+            )
+        except Exception:
+            logger.warning(
+                "Falha ao registrar o consumo da importação do perfil", exc_info=True
+            )
     try:
         _, posts = instagram.buscar_postagens(handle)
     except instagram.BuscaInstagramIndisponivel as erro:

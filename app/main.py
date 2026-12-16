@@ -43,6 +43,7 @@ from app.core import (
     candidatos_imagem as candidatos_imagem_core,
     coletor,
     consentimento as consentimento_core,
+    descoberta_contas,
     consultas_vazamento,
     dashboard as dashboard_core,
     estrategias_busca,
@@ -1475,11 +1476,45 @@ def _contexto_perfis(request: Request, erro: str = "", mensagem: str = "") -> di
     }
 
 
+def _busca_automatica_do_onboarding(criadora_id: int, estado: dict) -> dict:
+    """Nick do cadastro vira o primeiro @ procurado assim que o passo 1 abre.
+
+    Só acontece uma vez por conta e só enquanto ela não tem perfil salvo. A
+    marca fica no banco para que recarregar a página não gaste Fetch de novo.
+    """
+    if estado.get("perfis"):
+        return {"arroba_inicial": "", "busca_automatica": ""}
+    usuario = db.obter_usuario_por_id(criadora_id)
+    dados = dict(usuario) if usuario else {}
+    arroba = perfis_core.normalizar_arroba(
+        dados.get("public_handle") or dados.get("username") or ""
+    )
+    if not arroba:
+        return {"arroba_inicial": "", "busca_automatica": ""}
+    chave = f"onboarding_descoberta_auto:{criadora_id}"
+    try:
+        if db.obter_configuracao(chave, ""):
+            return {"arroba_inicial": arroba, "busca_automatica": ""}
+        db.salvar_configuracao(chave, arroba)
+        return {"arroba_inicial": arroba, "busca_automatica": arroba}
+    except Exception:
+        logger.warning("Não foi possível marcar a busca automática do onboarding", exc_info=True)
+        return {"arroba_inicial": arroba, "busca_automatica": ""}
+
+
 @app.get("/onboarding", response_class=HTMLResponse)
 def onboarding(request: Request, passo: int = 0, erro: str = "", mensagem: str = ""):
     contexto = _contexto_perfis(request, erro, mensagem)
     numeros = {numero for numero, _, _ in perfis_core.PASSOS}
     contexto["passo"] = passo if passo in numeros else contexto["estado"]["atual"]
+    if contexto["passo"] == 1:
+        contexto.update(
+            _busca_automatica_do_onboarding(
+                request.state.user["id"], contexto["estado"]
+            )
+        )
+    else:
+        contexto.update({"arroba_inicial": "", "busca_automatica": ""})
     return templates.TemplateResponse(request, "onboarding.html", contexto)
 
 
@@ -1890,11 +1925,13 @@ async def buscar_contas_do_passo_1(
     entrada: str = Form(""),
     csrf_token: str = Form(""),
 ):
-    """Procura o @ (ou o link) e devolve todas as contas encontradas.
+    """Monta o perfil em cada site oficial e lê todos pelo TinyFish Fetch.
 
-    O passo 1 tem um campo só: a criadora digita o @ ou cola o link do perfil
-    e recebe em tela as contas achadas nas plataformas, para confirmar quais
-    são dela. As que já estão salvas voltam marcadas, sem repetir a consulta.
+    O passo 1 tem um campo só: a criadora digita o @ ou cola o link do perfil.
+    As URLs candidatas vão em uma chamada só ao Fetch (até 10 URLs) e voltam
+    como "Encontramos estas contas, são suas?". As que já estão salvas voltam
+    marcadas, sem repetir a leitura. O SerpApi só entra como reserva para site
+    inconclusivo e com cota.
     """
     esperado = request.session.get("csrf_token", "")
     if not isinstance(csrf_token, str) or not secrets.compare_digest(csrf_token, esperado):
@@ -1922,7 +1959,7 @@ async def buscar_contas_do_passo_1(
         alvos = [detectado["plataforma"]]
         arroba = detectado["arroba"]
     else:
-        # Só o @: procuramos em todas as plataformas oferecidas.
+        # Só o @: montamos o endereço em todos os sites oficiais oferecidos.
         alvos = list(perfis_core.PLATAFORMAS_OFERECIDAS)
         arroba = perfis_core.normalizar_arroba(texto)
     if len(arroba) < 2:
@@ -1931,53 +1968,94 @@ async def buscar_contas_do_passo_1(
             status_code=400,
         )
 
-    existentes = {
-        (perfil["plataforma"], perfil["arroba"])
-        for perfil in db.listar_perfis_monitorados(criadora_id)
-    }
-
-    async def procurar(chave: str):
-        try:
-            dados = await run_in_threadpool(
-                perfil_publico.consultar, chave, arroba, criadora_id=criadora_id
-            )
-        except perfil_publico.LimiteDeTentativas as erro:
-            return {"limite": str(erro)}
-        except Exception:
-            return None
-        if dados.get("estado") != "encontrado":
-            return None
-        achado = {
-            "plataforma": chave,
-            "plataforma_nome": perfis_core.PLATAFORMAS_OFERECIDAS.get(chave, chave),
-            "arroba": dados.get("arroba") or arroba,
-            "nome": dados.get("nome") or "",
-            "foto": dados.get("foto") or "",
-            "link": dados.get("link") or perfis_core.url_do_perfil(chave, arroba),
+    try:
+        resultado = await run_in_threadpool(
+            descoberta_contas.descobrir, arroba, criadora_id, alvos
+        )
+    except Exception:
+        logger.exception("Falha inesperada na descoberta de contas")
+        resultado = {
+            "ok": True,
+            "arroba": arroba,
+            "encontrados": [],
+            "sugestoes": [],
+            "nao_encontradas": [],
+            "inconclusivas": [],
+            "aviso": (
+                "Não conseguimos ler os perfis agora. Confira o @ ou salve "
+                "sem buscar."
+            ),
         }
-        achado["ja_salvo"] = (chave, achado["arroba"]) in existentes
-        return achado
+    return JSONResponse({**resultado, "ok": True})
 
-    respostas = await asyncio.gather(*(procurar(chave) for chave in alvos))
-    encontrados = [item for item in respostas if item and "plataforma" in item]
-    limite = next(
-        (item["limite"] for item in respostas if item and "limite" in item), ""
+
+def _csrf_do_json(request: Request, csrf_token: str) -> bool:
+    esperado = request.session.get("csrf_token", "")
+    return isinstance(csrf_token, str) and secrets.compare_digest(
+        csrf_token, esperado
     )
-    achadas = {item["plataforma"] for item in encontrados}
-    nao_encontradas = [
-        perfis_core.PLATAFORMAS_OFERECIDAS.get(chave, chave)
-        for chave in alvos
-        if chave not in achadas
-    ]
+
+
+@app.post("/onboarding/descoberta/{descoberta_id}/confirmar")
+def confirmar_conta_da_descoberta(
+    request: Request,
+    descoberta_id: int,
+    tarefas: BackgroundTasks,
+    csrf_token: str = Form(""),
+):
+    """A criadora disse "sim, é minha": salva o perfil e marca confirmada."""
+    if not _csrf_do_json(request, csrf_token):
+        return JSONResponse(
+            {"ok": False, "erro": "Token CSRF inválido."}, status_code=403
+        )
+    criadora_id = request.state.user["id"]
+    try:
+        registro = descoberta_contas.confirmar_conta(descoberta_id, criadora_id)
+    except ValueError as erro:
+        return JSONResponse({"ok": False, "erro": str(erro)}, status_code=400)
+    except Exception:
+        logger.exception("Falha ao confirmar a conta da descoberta")
+        return JSONResponse(
+            {"ok": False, "erro": "Não foi possível salvar agora. Tente de novo."},
+            status_code=500,
+        )
+    db.registrar_auditoria(
+        "perfil_criado",
+        actor=request.state.user,
+        alvo_tipo="perfil",
+        alvo_id=registro["arroba"],
+        detalhe=f"{registro['plataforma']} pela descoberta",
+        ip=seguranca.ip_do_cliente(request),
+    )
+    if registro["plataforma"] == "instagram":
+        _espelhar_instagram_no_perfil_de_busca(criadora_id, registro["arroba"])
+    _talvez_importar_perfil_automatico(criadora_id, tarefas)
     return JSONResponse(
         {
             "ok": True,
-            "arroba": arroba,
-            "encontrados": encontrados,
-            "nao_encontradas": nao_encontradas,
-            "aviso": limite if limite and not encontrados else "",
+            "mensagem": f"@{registro['arroba']} confirmada e salva.",
+            "perfis": _perfis_para_json(criadora_id),
         }
     )
+
+
+@app.post("/onboarding/descoberta/{descoberta_id}/rejeitar")
+def rejeitar_conta_da_descoberta(
+    request: Request,
+    descoberta_id: int,
+    csrf_token: str = Form(""),
+):
+    """A criadora disse "não é minha": descarta o candidato."""
+    if not _csrf_do_json(request, csrf_token):
+        return JSONResponse(
+            {"ok": False, "erro": "Token CSRF inválido."}, status_code=403
+        )
+    criadora_id = request.state.user["id"]
+    if not descoberta_contas.rejeitar_conta(descoberta_id, criadora_id):
+        return JSONResponse(
+            {"ok": False, "erro": "Conta não encontrada."}, status_code=404
+        )
+    return JSONResponse({"ok": True, "mensagem": "Conta descartada."})
 
 
 @app.get("/perfil-foto/{plataforma}/{arroba}")
@@ -4735,6 +4813,19 @@ def _contexto_limites(
             usuario_id, atualizar
         )
 
+    try:
+        consumo_hoje = db.consumo_api_hoje()
+    except Exception:
+        logger.warning("Não foi possível ler o consumo de hoje", exc_info=True)
+        consumo_hoje = {"serpapi": 0, "tinyfish_search": 0, "tinyfish_fetch": 0}
+    # O contador em memória zera num reinício e pode viver noutro processo;
+    # o consumo gravado no banco não. A tela mostra o maior entre os dois.
+    uso_dia_app = max(
+        limite_taxa.uso_do_dia(), int(consumo_hoje.get("tinyfish_search", 0))
+    )
+    uso_dia_fetch_app = max(
+        limite_taxa.uso_do_dia_fetch(), int(consumo_hoje.get("tinyfish_fetch", 0))
+    )
     return templates.TemplateResponse(
         request,
         "limites.html",
@@ -4753,10 +4844,15 @@ def _contexto_limites(
             "limitador": limite_taxa.estatisticas(),
             "limite_minuto": limite_taxa.limite_por_minuto(),
             "limite_dia": limite_taxa.limite_por_dia(),
+            "limitador_fetch": limite_taxa.estatisticas_fetch(),
+            "limite_fetch_minuto": limite_taxa.limite_fetch_por_minuto(),
+            "limite_fetch_dia": limite_taxa.limite_fetch_por_dia(),
             # O numero que vale e o que o proprio app conta: e ele que barra a
             # busca quando chega no teto. O total da API e outra conta e pode
             # estar velho.
-            "uso_dia_app": limite_taxa.uso_do_dia(),
+            "uso_dia_app": uso_dia_app,
+            "uso_dia_fetch_app": uso_dia_fetch_app,
+            "consumo_hoje": consumo_hoje,
         },
     )
 
@@ -5099,6 +5195,7 @@ def _executar_busca_provedor(
             estrategia=estrategia,
             modo=modo,
             progresso=_progresso_do_status(user_id, base),
+            primeira_busca=primeira_busca,
         )
     except Exception as erro:
         logger.exception("Falha na busca de vazamentos (%s)", provedor)
@@ -6300,7 +6397,7 @@ def admin_painel(request: Request, mensagem: str = ""):
 def admin_perfis(
     request: Request, mensagem: str = "", erro: str = "", dias: int = 7
 ):
-    """Consultas de perfil por plataforma e estratégia, no console do operador."""
+    """Sites oficiais do TinyFish Fetch e a reserva de perfil no SerpApi."""
     dias = 7 if dias not in {1, 7, 30} else dias
     try:
         cota = serpapi.obter_status_conta()
@@ -6308,6 +6405,13 @@ def admin_perfis(
     except serpapi.ErroSerpApi as falha:
         cota = {}
         cota_erro = str(falha)
+    try:
+        uso_fetch_dia = max(
+            limite_taxa.uso_do_dia_fetch(),
+            int(db.consumo_api_hoje().get("tinyfish_fetch", 0)),
+        )
+    except Exception:
+        uso_fetch_dia = limite_taxa.uso_do_dia_fetch()
     return templates.TemplateResponse(
         request,
         "admin_perfis.html",
@@ -6322,6 +6426,9 @@ def admin_perfis(
             "resumo": db.resumo_resolucoes_perfil(dias),
             "cota": cota,
             "cota_erro": cota_erro,
+            "uso_fetch_dia": uso_fetch_dia,
+            "limite_fetch_dia": limite_taxa.limite_fetch_por_dia(),
+            "limite_fetch_minuto": limite_taxa.limite_fetch_por_minuto(),
         },
     )
 
@@ -6333,8 +6440,9 @@ def admin_salvar_plataforma_perfil(
     estrategias_ordem: str = Form(""),
     ativo: str = Form(""),
     modelo: str = Form(""),
+    marcador: str | None = Form(None),
 ):
-    """Liga, desliga, reordena estratégias e troca o modelo de URL."""
+    """Liga, desliga, reordena estratégias, troca o modelo e o marcador."""
     escolhidas = [item.strip() for item in (estrategias_ordem or "").split(",") if item.strip()]
     try:
         plataformas_perfil.salvar_ajustes(
@@ -6342,6 +6450,7 @@ def admin_salvar_plataforma_perfil(
             estrategias_escolhidas=escolhidas,
             ativo=(ativo or "").strip().lower() in {"1", "on", "sim", "true"},
             modelo=modelo,
+            marcador=marcador,
         )
     except ValueError as falha:
         return RedirectResponse(
@@ -6388,9 +6497,12 @@ def admin_uso(request: Request, dias: int = 7):
         {
             "titulo": "Uso e custo",
             "uso": db.uso_buscas(dias),
+            "consumo": db.consumo_api_por_cadastro(dias),
             "dias": dias,
             "limite_minuto": limite_taxa.limite_por_minuto(),
             "limitador": limite_taxa.estatisticas(),
+            "limite_fetch_minuto": limite_taxa.limite_fetch_por_minuto(),
+            "uso_fetch_dia": limite_taxa.uso_do_dia_fetch(),
         },
     )
 

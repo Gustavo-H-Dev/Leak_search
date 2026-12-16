@@ -127,6 +127,12 @@ def test_modelo_de_url_precisa_de_https_e_do_lugar_do_arroba(configuracao):
     plataformas_perfil.salvar_ajustes("x", modelo="https://x.com/{}")
     assert plataformas_perfil.url_do_perfil("x", "marianax") == "https://x.com/marianax"
 
+    # O marcador diz o que a página precisa ter para provar o perfil.
+    plataformas_perfil.salvar_ajustes("x", marcador="Mari Oficial")
+    assert plataformas_perfil.obter("x")["marcador"] == "Mari Oficial"
+    plataformas_perfil.salvar_ajustes("x", marcador="")
+    assert plataformas_perfil.obter("x")["marcador"] == ""
+
 
 def test_registro_cobre_as_cinco_plataformas_pedidas(configuracao):
     registro = plataformas_perfil.registro()
