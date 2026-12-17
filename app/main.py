@@ -3134,7 +3134,7 @@ def revisao(
         )
 
     contagens_fila = {
-        chave: _contar_status(chave, aba_atual) for chave in revisao_core.STATUS
+        chave: _contar_status(chave, "") for chave in revisao_core.STATUS
     }
     contagens_tipo = {
         "rede_social": _contar_status(status, "perfis"),
