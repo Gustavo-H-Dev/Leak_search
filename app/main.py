@@ -3105,13 +3105,40 @@ def revisao(
     for grupo in grupos_pagina:
         grupo["tem_miniatura"] = int(grupo["principal"]["id"]) in com_foto
 
-    contadores = db.contar_painel_revisao(alvo["id"], limiar)
+    # Cada contador usa os mesmos filtros da lista que ele abre: o que esta
+    # escondido (perfil sem relacao, abaixo do corte ou fora da aba) nao soma.
+    nota_custom = max(0, _inteiro(nota, limiar)) if (nota or "").strip() else None
+
+    def _contar_status(status_alvo, tipo_fonte=""):
+        if status_alvo == "pending":
+            return db.contar_candidatos_revisao_filtrada(
+                alvo["id"],
+                status=status_alvo,
+                nota_minima=nota_minima,
+                nota_maxima=nota_maxima,
+                engine=engine,
+                dominio=dominio,
+                desde_iso=desde_iso,
+                tipo_fonte=tipo_fonte,
+                sinais_fortes=sinais_fortes,
+                incluir_imagem_em_duvida=incluir_imagem_em_duvida,
+            )
+        return db.contar_candidatos_revisao_filtrada(
+            alvo["id"],
+            status=status_alvo,
+            nota_minima=nota_custom,
+            engine=engine,
+            dominio=dominio,
+            desde_iso=desde_iso,
+            tipo_fonte=tipo_fonte,
+        )
+
     contagens_fila = {
-        "pending": contadores["novos"],
-        "unsure": contadores["nao_sei"],
-        "leaked": contadores["no_ar"],
-        "not_me": contadores["nao_e"],
-        "official": contadores["oficiais"],
+        chave: _contar_status(chave, aba_atual) for chave in revisao_core.STATUS
+    }
+    contagens_tipo = {
+        "rede_social": _contar_status(status, "perfis"),
+        "conteudo": _contar_status(status, "conteudo"),
     }
     conversao_faixas = (
         revisao_core.resumo_conversao(db.candidatos_para_conversao(alvo["id"]))
@@ -3176,7 +3203,7 @@ def revisao(
             "reupload_status": reupload_core.STATUS,
             "dominios_reincidentes": db.dominios_reincidentes(alvo["id"]),
             "aba_atual": aba_atual,
-            "contagens_tipo": db.contar_candidatos_por_tipo_fonte(alvo["id"], status),
+            "contagens_tipo": contagens_tipo,
             "tipos_fonte_rotulos": tipo_fonte_core.ROTULOS,
             "perfis_falsos": (
                 db.listar_perfis_falsos(alvo["id"], status="novo")
