@@ -221,7 +221,7 @@
   <nav class="flex flex-wrap gap-2" aria-label="Estado dos candidatos">
     {% for chave, nome in status_nomes.items() %}
     <a class="ds-btn ds-btn--pequeno {% if chave == status_atual %}ds-btn--primario{% else %}ds-btn--fantasma{% endif %}"
-       href="/revisao?target_user_id={{ target_user_id }}&status={{ chave }}&{{ filtros_consulta }}"
+       href="/revisao?target_user_id={{ target_user_id }}&status={{ chave }}&aba={{ aba_atual }}&{{ filtros_consulta }}"
        {% if chave == status_atual %}aria-current="page"{% endif %}>
       {{ nome }} ({{ contagens.get(chave, 0) }})
     </a>
@@ -233,7 +233,7 @@
        href="/revisao?target_user_id={{ target_user_id }}&status={{ status_atual }}&{{ filtros_consulta }}">Tudo</a>
     <a class="ds-btn ds-btn--pequeno {% if aba_atual == 'conteudo' %}ds-btn--primario{% else %}ds-btn--fantasma{% endif %}"
        href="/revisao?target_user_id={{ target_user_id }}&status={{ status_atual }}&aba=conteudo&{{ filtros_consulta }}">
-      Para você ver ({{ (contagens_tipo.values()|sum) - contagens_tipo.get("rede_social", 0) }})
+      Para você ver ({{ contagens_tipo.get("conteudo", 0) }})
     </a>
     <a class="ds-btn ds-btn--pequeno {% if aba_atual == 'perfis' %}ds-btn--primario{% else %}ds-btn--fantasma{% endif %}"
        href="/revisao?target_user_id={{ target_user_id }}&status={{ status_atual }}&aba=perfis&{{ filtros_consulta }}">

@@ -2271,3 +2271,24 @@ suspeitos: porn" e o domínio conhecido: domínio aprovado (+40) mais "porn"
   (`reupload._candidatos_para_salvar`).
 - **Mantido:** `avaliar` continua devolvendo `indefinido` para nota alta sem
   identidade; o que mudou é que esses itens não são mais gravados na fila.
+
+## D155 — Contadores das abas da revisão usam os mesmos filtros da lista
+
+**Contexto:** a criadora viu "Novos (6)" e "Perfis parecidos (6)" com a lista
+vazia logo abaixo ("Nada novo por aqui"). Os seis eram perfis de rede social
+sem relação com ela, que a lista esconde.
+
+**Causa:** o contador de estado vinha de `contar_painel_revisao` (pendentes com
+nota acima do corte, sem olhar o tipo da fonte nem o perfil sem relação, e "No
+ar" vinha de `leak_reports.situacao`), e o contador de tipo vinha de
+`contar_candidatos_por_tipo_fonte` (todos os candidatos do estado, sem nota,
+aba ou filtros). Nenhum dos dois aplicava a regra de visibilidade da lista.
+
+- **Escolhido:** cada contador usa `contar_candidatos_revisao_filtrada` com os
+  mesmos filtros da lista que ele abre. O estado aplica a aba atual; o tipo
+  aplica o estado e os demais filtros, sem a própria aba. Item escondido (perfil
+  sem relação, abaixo do corte) não conta em lugar nenhum.
+- **No ar:** a aba conta candidatos com status `leaked`, como a lista mostra;
+  a situação de remoção (`em_remocao`, `removido`) continua só no card e no
+  painel.
+- **Aba preservada:** trocar o estado mantém a aba de tipo escolhida.

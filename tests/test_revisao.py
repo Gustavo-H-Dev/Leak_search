@@ -424,6 +424,10 @@ def test_situacao_da_remocao_muda_no_painel(ambiente):
     )
     assert db.situacoes_leaks(ambiente.ana)["https://site-vazado.com/1"] == "em_remocao"
     assert db.contar_painel_revisao(ambiente.ana, LIMIAR)["em_remocao"] == 1
+    # O contador da aba "No ar" segue a lista: o item ainda está lá.
+    no_ar = ambiente.cliente.get("/revisao?status=leaked").text
+    assert "No ar (1)" in no_ar
+    assert "https://site-vazado.com/1" in no_ar
 
 
 def test_link_externo_so_aparece_com_aviso(ambiente):
@@ -590,6 +594,41 @@ def test_faixas_contam_e_filtram_a_fila(ambiente):
     so_faixa_0 = ambiente.cliente.get("/revisao?faixa=0").text
     assert "https://instagram.com/ana_anax" in so_faixa_0
     assert "https://site-vazado.com/so-nome" not in so_faixa_0
+
+
+def test_contadores_das_abas_seguem_os_mesmos_filtros_da_lista(ambiente):
+    _semear(
+        ambiente.ana,
+        [
+            {"url": "https://site-vazado.com/fora", "nota": 90},
+            {"url": "https://site-vazado.com/baixo", "nota": 10},
+            {
+                "url": "https://instagram.com/outra_pessoa",
+                "nota": 90,
+                "tipo_fonte": {
+                    "tipo_fonte": "rede_social",
+                    "plataforma": "instagram",
+                    "perfil_arroba": "outra_pessoa",
+                    "tipo_pagina": "perfil",
+                    "relacao_perfil": "sem_relacao",
+                },
+            },
+        ],
+    )
+
+    # O perfil sem relação e o item abaixo do corte não podem contar nas abas.
+    perfis = ambiente.cliente.get("/revisao?aba=perfis").text
+    assert "Perfis parecidos (0)" in perfis
+    assert "Novos (0)" in perfis
+    # A contagem do outro tipo continua mostrando o que a aba abriria.
+    assert "Para você ver (1)" in perfis
+    # Trocar o estado mantém a aba de tipo escolhida.
+    assert "status=leaked&aba=perfis" in perfis
+
+    tudo = ambiente.cliente.get("/revisao").text
+    assert "Novos (1)" in tudo
+    assert "Para você ver (1)" in tudo
+    assert "Perfis parecidos (0)" in tudo
 
 
 def test_aba_oficiais_mostra_paginas_cadastradas(ambiente):
