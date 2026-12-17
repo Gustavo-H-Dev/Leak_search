@@ -1,288 +1,266 @@
-/* Design feminino - sofisticado e elegante */
+/* Toques visuais do design feminino.
 
-/* Tipografia elegante */
-:root {
-  --font-elegance: 'Segoe UI', 'Trebuchet MS', sans-serif;
-  --font-serif: 'Georgia', 'Garamond', serif;
-}
+   Fica na camada `legado`: os componentes do design system (app.css, camada
+   `components`) sempre vencem em botoes, cartoes, campos e navegacao. Todas as
+   cores vem dos tokens de tema.css, entao o claro e o escuro mudam juntos. */
 
-/* Bordas mais suaves e arredondadas */
-input, textarea, button, .card, .modal, .input-group, [role="dialog"] {
-  border-radius: 12px !important;
-}
-
-.modal-content {
-  border-radius: 16px !important;
-}
-
-/* Badges e pills mais femininos */
-.badge, .pill, [class*="badge"], [class*="pill"] {
-  border-radius: 20px !important;
-  letter-spacing: 0.3px;
-  font-weight: 500;
-}
-
-/* Buttons com estilo feminino */
-button, input[type="button"], input[type="submit"], a.btn {
-  font-weight: 500;
-  letter-spacing: 0.4px;
-  transition: all 0.3s ease;
-  position: relative;
-  overflow: hidden;
-}
-
-button:hover, input[type="button"]:hover, input[type="submit"]:hover, a.btn:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 24px rgba(194, 37, 92, 0.25);
-}
-
-button:active, input[type="button"]:active, input[type="submit"]:active, a.btn:active {
-  transform: translateY(0);
-}
-
-/* Gradientes suaves em backgrounds */
-.card, .panel, [class*="container"] {
-  background: linear-gradient(135deg, rgba(194, 37, 92, 0.02) 0%, rgba(231, 141, 188, 0.02) 100%);
-  border-width: 1px;
-  border-style: solid;
-  border-color: var(--border);
-}
-
-/* Hover effects feminino */
-input:focus, textarea:focus, select:focus {
-  box-shadow: 0 0 0 3px rgba(194, 37, 92, 0.1), 0 0 0 1px var(--primary);
-  border-color: var(--primary);
-}
-
-/* Links mais elegantes */
-a {
-  position: relative;
-  color: var(--primary);
-  text-decoration: none;
-  transition: color 0.2s ease;
-}
-
-a::after {
-  content: '';
-  position: absolute;
-  bottom: -2px;
-  left: 0;
-  width: 0;
-  height: 2px;
-  background: linear-gradient(90deg, var(--primary), rgba(194, 37, 92, 0.3));
-  transition: width 0.3s ease;
-  border-radius: 1px;
-}
-
-a:hover::after {
-  width: 100%;
-}
-
-/* Headers mais elegantes */
-h1, h2, h3, h4, h5, h6 {
-  letter-spacing: -0.5px;
-  font-weight: 600;
-  color: var(--text-strong);
-}
-
-h1::before, h2::before {
-  content: '';
-  display: inline-block;
-  width: 4px;
-  height: 1.2em;
-  background: linear-gradient(180deg, var(--primary), rgba(194, 37, 92, 0.4));
-  margin-right: 12px;
-  border-radius: 2px;
-  vertical-align: middle;
-}
-
-/* Inputs com estilo minimalista elegante */
-input[type="text"],
-input[type="email"],
-input[type="password"],
-input[type="search"],
-textarea,
-select {
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text);
-  padding: 10px 12px;
-  font-size: 14px;
-  font-family: inherit;
-  transition: all 0.2s ease;
-}
-
-input::placeholder, textarea::placeholder {
-  color: var(--text-muted);
-  font-style: italic;
-  opacity: 0.7;
-}
-
-/* Modais com animação de entrada feminina */
-.modal {
-  animation: modalFeminino 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94);
-}
-
-@keyframes modalFeminino {
-  from {
-    opacity: 0;
-    transform: scale(0.95) translateY(-20px);
+@layer legado {
+  /* Tipografia elegante */
+  :root {
+    --font-elegance: 'Segoe UI', 'Trebuchet MS', sans-serif;
+    --font-serif: 'Georgia', 'Garamond', serif;
   }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
+
+  /* Bordas mais suaves e arredondadas */
+  input, textarea, button, .card, .modal, .input-group, [role="dialog"] {
+    border-radius: 12px !important;
   }
-}
 
-/* Separadores e dividers femininos */
-hr, .divider, [class*="separator"] {
-  background: linear-gradient(90deg, transparent, var(--border), transparent);
-  height: 1px;
-  border: none;
-  opacity: 0.6;
-}
-
-/* Toasts/notificações com estilo */
-.toast, .notification, [role="alert"] {
-  border-left: 4px solid var(--primary);
-  border-radius: 8px;
-  box-shadow: 0 4px 16px rgba(194, 37, 92, 0.15);
-  animation: toastSlideIn 0.3s ease-out;
-}
-
-@keyframes toastSlideIn {
-  from {
-    opacity: 0;
-    transform: translateX(100%);
+  .modal-content {
+    border-radius: 16px !important;
   }
-  to {
-    opacity: 1;
-    transform: translateX(0);
+
+  /* Badges e pills mais femininos */
+  .badge, .pill, [class*="badge"], [class*="pill"] {
+    border-radius: 20px !important;
+    letter-spacing: 0.3px;
+    font-weight: 500;
   }
-}
 
-/* Spinners mais suaves */
-.spinner, [class*="loading"]::after {
-  border-color: rgba(194, 37, 92, 0.1);
-  border-top-color: var(--primary);
-  animation: spin 0.8s linear infinite;
-}
+  /* Buttons com estilo feminino */
+  button, input[type="button"], input[type="submit"], a.btn {
+    font-weight: 500;
+    letter-spacing: 0.4px;
+    transition: all 0.3s ease;
+    position: relative;
+  }
 
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
+  button:hover, input[type="button"]:hover, input[type="submit"]:hover, a.btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 24px rgb(var(--primary-rgb) / 25%);
+  }
 
-/* Scrollbars femininos (Chrome) */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
+  button:active, input[type="button"]:active, input[type="submit"]:active, a.btn:active {
+    transform: translateY(0);
+  }
 
-::-webkit-scrollbar-track {
-  background: var(--bg-subtle);
-  border-radius: 4px;
-}
+  /* Gradientes suaves em backgrounds */
+  .card, .panel, [class*="container"] {
+    background: linear-gradient(135deg, rgb(var(--primary-rgb) / 2%) 0%, rgb(var(--primary-soft-rgb) / 2%) 100%);
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--border);
+  }
 
-::-webkit-scrollbar-thumb {
-  background: linear-gradient(180deg, var(--primary), rgba(194, 37, 92, 0.6));
-  border-radius: 4px;
-  transition: background 0.2s ease;
-}
+  /* Hover effects feminino */
+  input:focus, textarea:focus, select:focus {
+    box-shadow: 0 0 0 3px rgb(var(--primary-rgb) / 10%), 0 0 0 1px var(--primary);
+    border-color: var(--primary);
+  }
 
-::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(180deg, var(--primary), var(--primary-soft));
-}
+  /* Links mais discretos: a cor fica por conta do componente ou da tela */
+  a {
+    position: relative;
+    text-decoration: none;
+    transition: color 0.2s ease;
+  }
 
-/* Tabelas femininas */
-table {
-  border-collapse: collapse;
-  width: 100%;
-}
+  /* Headers mais elegantes */
+  h1, h2, h3, h4, h5, h6 {
+    letter-spacing: -0.5px;
+    font-weight: 600;
+    color: var(--text);
+  }
 
-thead {
-  background: linear-gradient(90deg, rgba(194, 37, 92, 0.05) 0%, rgba(231, 141, 188, 0.05) 100%);
-  font-weight: 600;
-  letter-spacing: 0.3px;
-}
+  h1::before, h2::before {
+    content: '';
+    display: inline-block;
+    width: 4px;
+    height: 1.2em;
+    background: linear-gradient(180deg, var(--primary), rgb(var(--primary-rgb) / 40%));
+    margin-right: 12px;
+    border-radius: 2px;
+    vertical-align: middle;
+  }
 
-tbody tr {
-  border-bottom: 1px solid var(--border);
-  transition: background 0.2s ease;
-}
+  /* Inputs com estilo minimalista elegante */
+  input[type="text"],
+  input[type="email"],
+  input[type="password"],
+  input[type="search"],
+  textarea,
+  select {
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    padding: 10px 12px;
+    font-size: 14px;
+    font-family: inherit;
+    transition: all 0.2s ease;
+  }
 
-tbody tr:hover {
-  background: linear-gradient(90deg, rgba(194, 37, 92, 0.03) 0%, rgba(231, 141, 188, 0.03) 100%);
-}
+  input::placeholder, textarea::placeholder {
+    color: var(--text-muted);
+    font-style: italic;
+    opacity: 0.7;
+  }
 
-td, th {
-  padding: 12px 16px;
-  text-align: left;
-}
+  /* Modais com animação de entrada feminina */
+  .modal {
+    animation: modalFeminino 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  }
 
-/* Checkboxes e radio femininos */
-input[type="checkbox"],
-input[type="radio"] {
-  accent-color: var(--primary);
-  cursor: pointer;
-  width: 18px;
-  height: 18px;
-}
+  @keyframes modalFeminino {
+    from {
+      opacity: 0;
+      transform: scale(0.95) translateY(-20px);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1) translateY(0);
+    }
+  }
 
-/* Focus ring suave */
-*:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
+  /* Separadores e dividers femininos */
+  hr, .divider, [class*="separator"] {
+    background: linear-gradient(90deg, transparent, var(--border), transparent);
+    height: 1px;
+    border: none;
+    opacity: 0.6;
+  }
 
-/* Código com estilo */
-code, pre {
-  background: var(--bg-code, rgba(194, 37, 92, 0.05));
-  color: var(--text);
-  border-radius: 6px;
-  font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
-  padding: 2px 6px;
-}
+  /* Toasts/notificações com estilo */
+  .toast, .notification, [role="alert"] {
+    border-left: 4px solid var(--primary);
+    border-radius: 8px;
+    box-shadow: 0 4px 16px rgb(var(--primary-rgb) / 15%);
+    animation: toastSlideIn 0.3s ease-out;
+  }
 
-pre {
-  padding: 12px 16px;
-  overflow-x: auto;
-  border-left: 3px solid var(--primary);
-  margin: 12px 0;
-}
+  @keyframes toastSlideIn {
+    from {
+      opacity: 0;
+      transform: translateX(100%);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
 
-/* Responsividade refinada */
-@media (max-width: 768px) {
-  button, a.btn {
+  /* Spinners mais suaves */
+  .spinner, [class*="loading"]::after {
+    border-color: rgb(var(--primary-rgb) / 10%);
+    border-top-color: var(--primary);
+    animation: spin 0.8s linear infinite;
+  }
+
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+
+  /* Scrollbars femininos (Chrome) */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--surface-2);
+    border-radius: 4px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: linear-gradient(180deg, var(--primary), rgb(var(--primary-rgb) / 60%));
+    border-radius: 4px;
+    transition: background 0.2s ease;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: linear-gradient(180deg, var(--primary), var(--primary-soft));
+  }
+
+  /* Tabelas femininas */
+  table {
+    border-collapse: collapse;
+    width: 100%;
+  }
+
+  thead {
+    background: linear-gradient(90deg, rgb(var(--primary-rgb) / 5%) 0%, rgb(var(--primary-soft-rgb) / 5%) 100%);
+    font-weight: 600;
+    letter-spacing: 0.3px;
+  }
+
+  tbody tr {
+    border-bottom: 1px solid var(--border);
+    transition: background 0.2s ease;
+  }
+
+  tbody tr:hover {
+    background: linear-gradient(90deg, rgb(var(--primary-rgb) / 3%) 0%, rgb(var(--primary-soft-rgb) / 3%) 100%);
+  }
+
+  td, th {
     padding: 12px 16px;
-    font-size: 15px;
+    text-align: left;
   }
 
-  .card, .panel {
-    padding: 16px;
-    margin-bottom: 12px;
+  /* Checkboxes e radio femininos */
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--primary);
+    cursor: pointer;
+    width: 18px;
+    height: 18px;
   }
 
-  h1 {
-    font-size: 24px;
+  /* Focus ring suave */
+  *:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+    border-radius: 4px;
   }
 
-  h2 {
-    font-size: 20px;
+  /* Código com estilo */
+  code, pre {
+    background: var(--bg-code, rgb(var(--primary-rgb) / 5%));
+    color: var(--text);
+    border-radius: 6px;
+    font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+    padding: 2px 6px;
   }
-}
 
-/* Dark mode adjustments */
-[data-tema="escuro"] {
-  --bg-code: rgba(231, 141, 188, 0.08);
-}
+  pre {
+    padding: 12px 16px;
+    overflow-x: auto;
+    border-left: 3px solid var(--primary);
+    margin: 12px 0;
+  }
 
-[data-tema="escuro"] .card,
-[data-tema="escuro"] .panel,
-[data-tema="escuro"] [class*="container"] {
-  background: linear-gradient(135deg, rgba(231, 141, 188, 0.03) 0%, rgba(194, 37, 92, 0.02) 100%);
-}
+  /* Responsividade refinada */
+  @media (max-width: 768px) {
+    button, a.btn {
+      padding: 12px 16px;
+      font-size: 15px;
+    }
 
-[data-tema="escuro"] tbody tr:hover {
-  background: linear-gradient(90deg, rgba(231, 141, 188, 0.08) 0%, rgba(194, 37, 92, 0.05) 100%);
+    .card, .panel {
+      padding: 16px;
+      margin-bottom: 12px;
+    }
+
+    h1 {
+      font-size: 24px;
+    }
+
+    h2 {
+      font-size: 20px;
+    }
+  }
+
+  /* Ajustes do escuro: os tons vem dos tokens, so o fundo do codigo muda */
+  [data-tema="escuro"] {
+    --bg-code: rgb(var(--primary-rgb) / 8%);
+  }
 }

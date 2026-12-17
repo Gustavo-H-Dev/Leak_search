@@ -135,11 +135,11 @@
     --border-inset: #39333e;
 
     /* Marca */
-    --primary: #e78dbc;
-    --primary-rgb: 231 141 188;
-    --primary-soft: #f1afd4;
-    --primary-soft-rgb: 241 175 212;
-    --primary-contrast: #ffffff;
+    --primary: #f078ad;
+    --primary-rgb: 240 120 173;
+    --primary-soft: #ffacd0;
+    --primary-soft-rgb: 255 172 208;
+    --primary-contrast: #21131a;
     --accent-soft: rgb(var(--primary-rgb) / 10%);
 
     /* Sucesso */
