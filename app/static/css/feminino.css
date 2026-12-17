@@ -1,0 +1,288 @@
+/* Design feminino - sofisticado e elegante */
+
+/* Tipografia elegante */
+:root {
+  --font-elegance: 'Segoe UI', 'Trebuchet MS', sans-serif;
+  --font-serif: 'Georgia', 'Garamond', serif;
+}
+
+/* Bordas mais suaves e arredondadas */
+input, textarea, button, .card, .modal, .input-group, [role="dialog"] {
+  border-radius: 12px !important;
+}
+
+.modal-content {
+  border-radius: 16px !important;
+}
+
+/* Badges e pills mais femininos */
+.badge, .pill, [class*="badge"], [class*="pill"] {
+  border-radius: 20px !important;
+  letter-spacing: 0.3px;
+  font-weight: 500;
+}
+
+/* Buttons com estilo feminino */
+button, input[type="button"], input[type="submit"], a.btn {
+  font-weight: 500;
+  letter-spacing: 0.4px;
+  transition: all 0.3s ease;
+  position: relative;
+  overflow: hidden;
+}
+
+button:hover, input[type="button"]:hover, input[type="submit"]:hover, a.btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(194, 37, 92, 0.25);
+}
+
+button:active, input[type="button"]:active, input[type="submit"]:active, a.btn:active {
+  transform: translateY(0);
+}
+
+/* Gradientes suaves em backgrounds */
+.card, .panel, [class*="container"] {
+  background: linear-gradient(135deg, rgba(194, 37, 92, 0.02) 0%, rgba(231, 141, 188, 0.02) 100%);
+  border-width: 1px;
+  border-style: solid;
+  border-color: var(--border);
+}
+
+/* Hover effects feminino */
+input:focus, textarea:focus, select:focus {
+  box-shadow: 0 0 0 3px rgba(194, 37, 92, 0.1), 0 0 0 1px var(--primary);
+  border-color: var(--primary);
+}
+
+/* Links mais elegantes */
+a {
+  position: relative;
+  color: var(--primary);
+  text-decoration: none;
+  transition: color 0.2s ease;
+}
+
+a::after {
+  content: '';
+  position: absolute;
+  bottom: -2px;
+  left: 0;
+  width: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--primary), rgba(194, 37, 92, 0.3));
+  transition: width 0.3s ease;
+  border-radius: 1px;
+}
+
+a:hover::after {
+  width: 100%;
+}
+
+/* Headers mais elegantes */
+h1, h2, h3, h4, h5, h6 {
+  letter-spacing: -0.5px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+h1::before, h2::before {
+  content: '';
+  display: inline-block;
+  width: 4px;
+  height: 1.2em;
+  background: linear-gradient(180deg, var(--primary), rgba(194, 37, 92, 0.4));
+  margin-right: 12px;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+
+/* Inputs com estilo minimalista elegante */
+input[type="text"],
+input[type="email"],
+input[type="password"],
+input[type="search"],
+textarea,
+select {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  padding: 10px 12px;
+  font-size: 14px;
+  font-family: inherit;
+  transition: all 0.2s ease;
+}
+
+input::placeholder, textarea::placeholder {
+  color: var(--text-muted);
+  font-style: italic;
+  opacity: 0.7;
+}
+
+/* Modais com animação de entrada feminina */
+.modal {
+  animation: modalFeminino 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+}
+
+@keyframes modalFeminino {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(-20px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+/* Separadores e dividers femininos */
+hr, .divider, [class*="separator"] {
+  background: linear-gradient(90deg, transparent, var(--border), transparent);
+  height: 1px;
+  border: none;
+  opacity: 0.6;
+}
+
+/* Toasts/notificações com estilo */
+.toast, .notification, [role="alert"] {
+  border-left: 4px solid var(--primary);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(194, 37, 92, 0.15);
+  animation: toastSlideIn 0.3s ease-out;
+}
+
+@keyframes toastSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* Spinners mais suaves */
+.spinner, [class*="loading"]::after {
+  border-color: rgba(194, 37, 92, 0.1);
+  border-top-color: var(--primary);
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* Scrollbars femininos (Chrome) */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg-subtle);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, var(--primary), rgba(194, 37, 92, 0.6));
+  border-radius: 4px;
+  transition: background 0.2s ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, var(--primary), var(--primary-soft));
+}
+
+/* Tabelas femininas */
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+thead {
+  background: linear-gradient(90deg, rgba(194, 37, 92, 0.05) 0%, rgba(231, 141, 188, 0.05) 100%);
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}
+
+tbody tr {
+  border-bottom: 1px solid var(--border);
+  transition: background 0.2s ease;
+}
+
+tbody tr:hover {
+  background: linear-gradient(90deg, rgba(194, 37, 92, 0.03) 0%, rgba(231, 141, 188, 0.03) 100%);
+}
+
+td, th {
+  padding: 12px 16px;
+  text-align: left;
+}
+
+/* Checkboxes e radio femininos */
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--primary);
+  cursor: pointer;
+  width: 18px;
+  height: 18px;
+}
+
+/* Focus ring suave */
+*:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Código com estilo */
+code, pre {
+  background: var(--bg-code, rgba(194, 37, 92, 0.05));
+  color: var(--text);
+  border-radius: 6px;
+  font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+  padding: 2px 6px;
+}
+
+pre {
+  padding: 12px 16px;
+  overflow-x: auto;
+  border-left: 3px solid var(--primary);
+  margin: 12px 0;
+}
+
+/* Responsividade refinada */
+@media (max-width: 768px) {
+  button, a.btn {
+    padding: 12px 16px;
+    font-size: 15px;
+  }
+
+  .card, .panel {
+    padding: 16px;
+    margin-bottom: 12px;
+  }
+
+  h1 {
+    font-size: 24px;
+  }
+
+  h2 {
+    font-size: 20px;
+  }
+}
+
+/* Dark mode adjustments */
+[data-tema="escuro"] {
+  --bg-code: rgba(231, 141, 188, 0.08);
+}
+
+[data-tema="escuro"] .card,
+[data-tema="escuro"] .panel,
+[data-tema="escuro"] [class*="container"] {
+  background: linear-gradient(135deg, rgba(231, 141, 188, 0.03) 0%, rgba(194, 37, 92, 0.02) 100%);
+}
+
+[data-tema="escuro"] tbody tr:hover {
+  background: linear-gradient(90deg, rgba(231, 141, 188, 0.08) 0%, rgba(194, 37, 92, 0.05) 100%);
+}
