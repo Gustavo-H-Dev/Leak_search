@@ -161,7 +161,14 @@
       var card = form.closest("[data-card-revisao]");
       var erro = card ? card.querySelector("[data-erro]") : null;
       var botoes = form.querySelectorAll("button");
-      botoes.forEach(function (botao) { botao.disabled = true; });
+      var textoOriginal = {};
+      
+      botoes.forEach(function (botao) {
+        botao.disabled = true;
+        botao.setAttribute("aria-busy", "true");
+        textoOriginal[botao.id] = botao.textContent;
+        botao.textContent = "Salvando...";
+      });
       if (erro) erro.textContent = "";
       var dados = new FormData(form);
       var enviado = evento.submitter || null;
@@ -180,17 +187,24 @@
         if (!resposta.ok || !dados.ok) {
           throw new Error(dados.erro || "Não foi possível salvar a revisão.");
         }
-        if (card) card.remove();
-        mostrarDesfazer(dados);
-        if (dados.sugerir_ignorar) mostrarIgnorar(dados.sugerir_ignorar);
-        var restantes = document.querySelectorAll("[data-card-revisao]");
-        if (!restantes.length) {
-          window.location.href = "/revisao?mensagem=" +
-            encodeURIComponent("Fila atualizada.");
-        }
+        botoes.forEach(function (botao) { botao.textContent = "Salvo ✓"; });
+        setTimeout(function() {
+          if (card) card.remove();
+          mostrarDesfazer(dados);
+          if (dados.sugerir_ignorar) mostrarIgnorar(dados.sugerir_ignorar);
+          var restantes = document.querySelectorAll("[data-card-revisao]");
+          if (!restantes.length) {
+            window.location.href = "/revisao?mensagem=" +
+              encodeURIComponent("Fila atualizada.");
+          }
+        }, 500);
       } catch (falha) {
         if (erro) erro.textContent = falha.message;
-        botoes.forEach(function (botao) { botao.disabled = false; });
+        botoes.forEach(function (botao) {
+          botao.disabled = false;
+          botao.removeAttribute("aria-busy");
+          botao.textContent = textoOriginal[botao.id];
+        });
       }
     });
   });

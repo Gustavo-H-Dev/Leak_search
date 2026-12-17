@@ -18,6 +18,8 @@
     ultimoFoco = gatilho || document.activeElement;
     modal.hidden = false;
     document.body.style.overflow = "hidden";
+    modal.style.backdropFilter = "blur(4px)";
+    modal.style.animation = "ds-modal-enter 0.2s ease-out";
     var caixa = modal.querySelector(".ds-modal__caixa") || modal;
     var primeiro = focaveis(caixa)[0];
     if (primeiro) primeiro.focus();
@@ -27,6 +29,7 @@
     if (!modal || modal.hidden) return;
     modal.hidden = true;
     document.body.style.overflow = "";
+    modal.style.backdropFilter = "";
     if (ultimoFoco && typeof ultimoFoco.focus === "function") ultimoFoco.focus();
     ultimoFoco = null;
     modal.dispatchEvent(
