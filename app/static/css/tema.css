@@ -139,7 +139,7 @@
     --primary-rgb: 231 141 188;
     --primary-soft: #f1afd4;
     --primary-soft-rgb: 241 175 212;
-    --primary-contrast: #3d0c1f;
+    --primary-contrast: #ffffff;
     --accent-soft: rgb(var(--primary-rgb) / 10%);
 
     /* Sucesso */
