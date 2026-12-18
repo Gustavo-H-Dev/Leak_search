@@ -222,6 +222,9 @@ def _perfil_da_plataforma(url: str, arroba: str) -> bool:
     segmentos = _segmentos(url)
     if not segmentos:
         return False
+    # No Telegram, t.me/canal/123 e post de canal, nao o perfil @canal.
+    if plataforma == "telegram" and (len(segmentos) >= 2 or segmentos[0].lower() == "s"):
+        return False
     primeiro = segmentos[0].lstrip("@").lower()
     return primeiro == arroba.lower()
 

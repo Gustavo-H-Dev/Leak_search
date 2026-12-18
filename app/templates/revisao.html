@@ -573,6 +573,28 @@
             <span class="ds-badge ds-badge--alerta">pode demorar a sair</span>
             {% endif %}
           </p>
+          {% if candidato.prova_telegram %}
+          <div class="mt-2 grid gap-1 rounded-lg border border-borda p-2 text-sm" data-prova-telegram>
+            <p class="m-0"><strong>Prova do Telegram</strong> — link e dados do post:</p>
+            <p class="m-0 break-all">
+              Canal:
+              <a class="text-primaria-clara" href="{{ candidato.prova_telegram.canal_url or candidato.prova_telegram.link }}" target="_blank" rel="noopener noreferrer nofollow">@{{ candidato.prova_telegram.canal }}</a>
+              {% if candidato.prova_telegram.canal_nome %}· {{ candidato.prova_telegram.canal_nome }}{% endif %}
+              {% if candidato.prova_telegram.inscritos %}· {{ candidato.prova_telegram.inscritos }} inscrito(s){% endif %}
+            </p>
+            <p class="m-0 break-all">
+              Post:
+              <a class="text-primaria-clara" href="{{ candidato.prova_telegram.link or candidato.url }}" target="_blank" rel="noopener noreferrer nofollow">{{ candidato.prova_telegram.link or candidato.url }}</a>
+              {% if candidato.prova_telegram.data_post %}· publicado em {{ candidato.prova_telegram.data_post|quando }}{% endif %}
+              {% if candidato.prova_telegram.visualizacoes %}· {{ candidato.prova_telegram.visualizacoes }} visualização(ões){% endif %}
+              {% if candidato.prova_telegram.tipo_midia %}· {{ candidato.prova_telegram.tipo_midia }}{% endif %}
+            </p>
+            <p class="ds-dica m-0">
+              Visto em {{ candidato.prova_telegram.visto_em|quando }} pela leitura {{ candidato.prova_telegram.origem_leitura or "—" }}.
+              A prova é o link e os dados do post; nenhuma captura de tela é usada.
+            </p>
+          </div>
+          {% endif %}
           {# O selo já diz “sem imagem”; repetir a frase só deixava o card longo. #}
           {% if candidato.imagem_explicacao and candidato.imagem_faixa != "sem_imagem"
               and (current_user.role != "cliente" or candidato.imagem_faixa == "duvida") %}

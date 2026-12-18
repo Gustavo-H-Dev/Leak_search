@@ -126,3 +126,4 @@ destinos:
   google: "https://support.google.com/websearch/contact/content_removal_form?hl=pt-BR"
   bing: "https://www.bing.com/webmasters/tools/contentremoval"
   telegram: "dmca@telegram.org"
+  telegram_abuso: "abuse@telegram.org"

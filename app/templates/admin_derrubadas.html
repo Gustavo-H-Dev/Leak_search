@@ -121,6 +121,24 @@
             <button type="button" class="ds-btn ds-btn--secundario ds-btn--pequeno" disabled>Salvar status</button>
             {% endif %}
 
+            {% if item.tipo == "telegram" %}
+            <form method="post" action="/admin/derrubadas/telegram/denuncias" class="ds-form mt-3 grid gap-2">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <input type="hidden" name="criadora_id" value="{{ item.user_id }}">
+              <input type="hidden" name="leak_id" value="{{ item.id }}">
+              <input type="hidden" name="post_url" value="{{ item.url }}">
+              <div class="ds-campo">
+                <label class="ds-rotulo" for="tg-tipo-{{ item.id }}">Denúncia no Telegram</label>
+                <select class="ds-input" id="tg-tipo-{{ item.id }}" name="tipo">
+                  <option value="dmca">E-mail para dmca@telegram.org</option>
+                  <option value="abuso">E-mail para abuse@telegram.org</option>
+                  <option value="app">Denúncia no app do Telegram</option>
+                </select>
+              </div>
+              <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Registrar denúncia</button>
+            </form>
+            {% endif %}
+
             <form method="post" action="/admin/derrubadas/{{ item.id }}/nota" class="ds-form mt-2 grid gap-2">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <div class="ds-campo">
@@ -342,6 +360,153 @@
     <a class="ds-btn ds-btn--secundario ds-btn--pequeno" href="{{ link_proxima_pagina }}">Próxima</a>
     {% endif %}
   </nav>
+
+  <section id="telegram-denuncias" class="ds-card grid gap-3" aria-labelledby="tg-denuncias-titulo">
+    <header>
+      <span class="ds-eyebrow">Telegram</span>
+      <h2 id="tg-denuncias-titulo" class="ds-card__titulo mt-1">Denúncias do Telegram</h2>
+      <p class="ds-card__texto">{{ telegram_situacao.aviso_denuncia }}</p>
+      <p class="ds-dica">{{ telegram_situacao.orientacao_menores }}</p>
+      <p class="ds-dica">
+        Contatos oficiais: <strong>dmca@telegram.org</strong> (copyright) e
+        <strong>abuse@telegram.org</strong> (conteúdo íntimo sem consentimento).
+        O app só registra e acompanha: não envia e-mail.
+      </p>
+      <p class="flex flex-wrap gap-2">
+        {% for chave, total in telegram_situacao.denuncias.items() %}
+        <span class="ds-badge ds-badge--info">{{ telegram_situacao.status_denuncia.get(chave, chave) }}: {{ total }}</span>
+        {% endfor %}
+        <span class="ds-badge ds-badge--neutro">reconferência a cada {{ telegram_situacao.dias_rechecagem }} dia(s)</span>
+      </p>
+    </header>
+
+    <details class="ds-card">
+      <summary class="cursor-pointer text-sm font-semibold text-primaria-clara">Registrar nova denúncia</summary>
+      <form method="post" action="/admin/derrubadas/telegram/denuncias" class="mt-3 grid gap-3 sm:grid-cols-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="tg-den-criadora">Criadora</label>
+          <select class="ds-input" id="tg-den-criadora" name="criadora_id" required>
+            <option value="">Escolha</option>
+            {% for criadora in telegram_criadoras %}
+            <option value="{{ criadora.id }}">{{ criadora.public_name or criadora.username }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="tg-den-leak">Item da fila de derrubada (opcional)</label>
+          <input class="ds-input" id="tg-den-leak" name="leak_id" inputmode="numeric" placeholder="ex.: 123">
+        </div>
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="tg-den-url">Link do post</label>
+          <input class="ds-input" id="tg-den-url" name="post_url" placeholder="https://t.me/canal/123">
+        </div>
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="tg-den-canal">Canal (se não tiver link de post)</label>
+          <input class="ds-input" id="tg-den-canal" name="canal" placeholder="@canal" autocapitalize="none">
+        </div>
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="tg-den-tipo">Tipo</label>
+          <select class="ds-input" id="tg-den-tipo" name="tipo">
+            {% for chave, rotulo in telegram_situacao.tipos_denuncia.items() %}
+            <option value="{{ chave }}">{{ rotulo }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="ds-campo">
+          <label class="ds-rotulo" for="tg-den-status">Status</label>
+          <select class="ds-input" id="tg-den-status" name="status">
+            {% for chave, rotulo in telegram_situacao.status_denuncia.items() %}
+            <option value="{{ chave }}">{{ rotulo }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="ds-campo sm:col-span-2">
+          <label class="ds-rotulo" for="tg-den-obs">Observação</label>
+          <input class="ds-input" id="tg-den-obs" name="observacao" maxlength="1000" placeholder="ex.: enviado em 18/12 pelo e-mail da equipe">
+        </div>
+        <div class="sm:col-span-2">
+          <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Registrar denúncia</button>
+        </div>
+      </form>
+    </details>
+
+    {% if telegram_denuncias %}
+    <div class="overflow-x-auto">
+      <table class="ds-tabela">
+        <thead>
+          <tr>
+            <th>Criadora</th>
+            <th>Link / canal</th>
+            <th>Tipo / endereço</th>
+            <th>Status</th>
+            <th>Reconferências</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for denuncia in telegram_denuncias %}
+          <tr id="tg-denuncia-{{ denuncia.id }}">
+            <td data-rotulo="Criadora">
+              {{ denuncia.public_name or denuncia.username }}
+              {% if denuncia.leak_id %}<br><span class="ds-dica">item da fila #{{ denuncia.leak_id }}</span>{% endif %}
+            </td>
+            <td data-rotulo="Link / canal" class="max-w-[18rem]">
+              {% if denuncia.post_url %}
+              <a class="break-all text-primaria-clara" href="{{ denuncia.post_url }}" target="_blank" rel="noopener noreferrer nofollow">{{ denuncia.post_url }}</a>
+              {% else %}
+              <span class="break-all">@{{ denuncia.canal }}</span>
+              {% endif %}
+              {% if denuncia.canal and denuncia.post_url %}<br><span class="ds-dica">@{{ denuncia.canal }}</span>{% endif %}
+            </td>
+            <td data-rotulo="Tipo / endereço">
+              {{ telegram_situacao.tipos_denuncia.get(denuncia.tipo, denuncia.tipo) }}
+              {% if denuncia.destinatario %}<br><span class="ds-dica">{{ denuncia.destinatario }}</span>{% endif %}
+            </td>
+            <td data-rotulo="Status">
+              <span class="ds-badge {% if denuncia.status == 'removida' %}ds-badge--sucesso{% elif denuncia.status == 'sem_resposta' %}ds-badge--neutro{% elif denuncia.status == 'enviada' %}ds-badge--info{% else %}ds-badge--alerta{% endif %}">
+                {{ telegram_situacao.status_denuncia.get(denuncia.status, denuncia.status) }}
+              </span>
+              {% if denuncia.observacao %}<br><span class="ds-dica">{{ denuncia.observacao }}</span>{% endif %}
+            </td>
+            <td data-rotulo="Reconferências">
+              Registrada em {{ denuncia.registrada_em|quando }}
+              {% if denuncia.enviada_em %}<br><span class="ds-dica">enviada em {{ denuncia.enviada_em|quando }}</span>{% endif %}
+              {% if denuncia.removida_em %}<br><span class="ds-dica">removida em {{ denuncia.removida_em|quando }}</span>{% endif %}
+              {% if denuncia.ultima_checagem_em %}<br><span class="ds-dica">última checagem em {{ denuncia.ultima_checagem_em|quando }}: {{ denuncia.checagem_resultado or "—" }}</span>{% endif %}
+              {% if denuncia.proxima_checagem_em %}<br><span class="ds-dica">próxima em {{ denuncia.proxima_checagem_em|quando }}</span>{% endif %}
+            </td>
+            <td data-rotulo="Ações" class="min-w-[16rem]">
+              <form method="post" action="/admin/derrubadas/telegram/denuncias/{{ denuncia.id }}/status" class="grid gap-2">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <div class="ds-campo">
+                  <label class="ds-rotulo" for="tg-den-status-{{ denuncia.id }}">Novo status</label>
+                  <select class="ds-input" id="tg-den-status-{{ denuncia.id }}" name="status">
+                    {% for chave, rotulo in telegram_situacao.status_denuncia.items() %}
+                    <option value="{{ chave }}"{% if denuncia.status == chave %} selected{% endif %}>{{ rotulo }}</option>
+                    {% endfor %}
+                  </select>
+                </div>
+                <div class="ds-campo">
+                  <label class="ds-rotulo" for="tg-den-nota-{{ denuncia.id }}">Nota (opcional)</label>
+                  <input class="ds-input" id="tg-den-nota-{{ denuncia.id }}" name="nota" maxlength="1000">
+                </div>
+                <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Salvar status</button>
+              </form>
+              <form method="post" action="/admin/derrubadas/telegram/denuncias/{{ denuncia.id }}/checar" class="mt-2">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">Conferir post agora</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="ds-dica m-0">Nenhuma denúncia do Telegram registrada ainda.</p>
+    {% endif %}
+  </section>
 
   <div class="flex flex-wrap gap-2">
     <a class="ds-btn ds-btn--fantasma ds-btn--pequeno" href="/admin">Voltar para o admin</a>

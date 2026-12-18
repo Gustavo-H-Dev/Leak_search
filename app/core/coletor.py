@@ -172,9 +172,14 @@ class ResultadoPagina:
     duracao_ms: int = 0
     redirecionamentos: list[str] = field(default_factory=list)
     previa_imagem: str = ""
+    # HTML bruto so em memoria, quando o chamador pede (previa do Telegram).
+    # Nunca vai para o banco nem para `as_dict()`.
+    html: str = field(default="", repr=False)
 
     def as_dict(self) -> dict:
-        return dict(self.__dict__)
+        dados = dict(self.__dict__)
+        dados.pop("html", None)
+        return dados
 
 
 @dataclass
@@ -1019,8 +1024,10 @@ def buscar_pagina(
     backend: str | None = None,
     gatilho: str = "manual",
     respeitar_intervalo: bool = True,
+    incluir_html: bool = False,
+    exigir_ativo: bool = True,
 ) -> ResultadoPagina:
-    """Lê uma página pública e devolve só metadados e texto extraído."""
+    """Le uma pagina publica e devolve so metadados e texto extraido."""
     global _contador_execucao
     inicio = time.perf_counter()
     gatilho = (gatilho or "manual").strip()[:40] or "manual"
@@ -1060,7 +1067,7 @@ def buscar_pagina(
     if not str(url or "").strip():
         return bloquear("url_invalida", "Endereço vazio.", estado="erro")
 
-    if not ativo():
+    if exigir_ativo and not ativo():
         return bloquear(
             "desativado",
             "O coletor está desligado. Nada foi acessado.",
@@ -1262,6 +1269,7 @@ def buscar_pagina(
         backend=backend,
         redirecionamentos=redirecionamentos,
         previa_imagem=_previa_imagem(html_bruto, final_url),
+        html=html_bruto if incluir_html else "",
     )
     return _fechar(
         resultado, dominio=dominio, backend=backend, gatilho=gatilho, inicio=inicio

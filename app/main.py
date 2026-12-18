@@ -29,9 +29,10 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.concurrency import run_in_threadpool
 
-from app import db
+from app import db, scheduler
 from app.core import (
     agendamento,
+    telegram,
     atividade as atividade_core,
     autenticacao,
     avisos as avisos_core,
@@ -149,6 +150,19 @@ app.add_middleware(
 )
 app.add_middleware(seguranca.CabecalhosSeguranca)
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
+
+
+@app.on_event("startup")
+def _iniciar_agendador_do_site():
+    """Agendador embutido (padrão no Render): lê o Telegram e roda as rotinas.
+
+    Em testes e quando AGENDADOR_NO_SITE=0 (serviço scheduler do compose) a
+    thread não sobe. Falha aqui nunca derruba o site.
+    """
+    try:
+        scheduler.iniciar_agendador_no_site()
+    except Exception:
+        logger.exception("Falha ao iniciar o agendador embutido do site")
 
 
 def _contexto_template(request: Request):
@@ -4089,6 +4103,9 @@ def admin_dominios(
             "coletor_logs": db.listar_coleta_log(15),
             "focos": focos,
             "cota_focos": min(len(focos), consultas_vazamento.MAXIMO_FOCOS),
+            "telegram": telegram.situacao(),
+            "telegram_canais": db.listar_canais_telegram(),
+            "criadoras": db.listar_usuarios_para_busca(),
         },
     )
 
@@ -5168,6 +5185,7 @@ def _iniciar_busca_de_vazamentos(
     provedor = provedor or config["provedor"] or agendamento.provedor_padrao()
     if provedor != estrategias_busca.PROVEDOR_PARALELO and (
         provedor not in busca_provedores.PROVEDORES_TEXTO
+        and provedor != "telegram"
     ):
         return False, "A busca ainda não está disponível. Fale com a equipe."
     mecanismo = api or config["mecanismo"]
@@ -5178,10 +5196,21 @@ def _iniciar_busca_de_vazamentos(
     if periodo and periodo not in consultas_vazamento.PERIODOS:
         return False, "Período inválido."
     if provedor == estrategias_busca.PROVEDOR_PARALELO:
-        if not estrategias_busca.provedores_da_estrategia(
-            {**config, "provedor": provedor}
+        if (
+            not estrategias_busca.provedores_da_estrategia(
+                {**config, "provedor": provedor}
+            )
+            and not telegram.disponivel()
         ):
             return False, "Configure ao menos uma chave de provedor no servidor."
+    elif provedor == "telegram":
+        if not telegram.ativo():
+            return False, "O Telegram está desligado nas configurações."
+        if not telegram.disponivel():
+            return False, (
+                "Configure a conta dedicada do Telegram ou ligue a prévia "
+                "pública em Domínios."
+            )
     elif not busca_provedores.configurado(provedor):
         variavel = (
             "SERPAPI_API_KEY" if provedor == "serpapi" else "TINYFISH_API_KEY"
@@ -6753,6 +6782,9 @@ def admin_derrubadas(
                 else ""
             ),
             "aviso_modelo": remocao_core.AVISO_MODELO,
+            "telegram_situacao": telegram.situacao(),
+            "telegram_denuncias": db.listar_denuncias_telegram(limite=50),
+            "telegram_criadoras": db.listar_usuarios_para_busca(),
             **dados,
         },
     )
@@ -6840,6 +6872,415 @@ def admin_derrubada_lote(
     return RedirectResponse(
         "/admin/derrubadas?mensagem="
         + quote(f"{total} item(ns) marcados como em andamento."),
+        status_code=303,
+    )
+
+
+# ------------------------------------------------------------ Telegram (admin)
+
+
+def _url_dominios_telegram(mensagem: str = "", erro: str = "") -> str:
+    parametros = {}
+    if mensagem:
+        parametros["mensagem"] = mensagem
+    if erro:
+        parametros["erro"] = erro
+    consulta = ("?" + urlencode(parametros)) if parametros else ""
+    return "/admin/dominios" + consulta + "#telegram"
+
+
+@app.post("/admin/telegram/canais", dependencies=_admin_csrf())
+def admin_telegram_canal_adicionar(
+    request: Request,
+    entrada: str = Form(""),
+    status: str = Form("novo"),
+):
+    if telegram.eh_link_privado(entrada):
+        return RedirectResponse(
+            _url_dominios_telegram(erro=telegram.AVISO_GRUPO_PAGO), status_code=303
+        )
+    canal = telegram.normalizar_canal(entrada)
+    if not canal:
+        return RedirectResponse(
+            _url_dominios_telegram(
+                erro=(
+                    "Informe @canal ou link t.me/canal (3 a 64 letras, números ou _). "
+                    "Convites e grupos privados ficam para tratamento manual."
+                )
+            ),
+            status_code=303,
+        )
+    if status not in telegram.STATUS_CANAL:
+        status = "novo"
+    try:
+        registro = db.salvar_canal_telegram(
+            canal, origem="manual", status=status
+        )
+        db.registrar_auditoria(
+            "telegram_canal_adicionado",
+            actor=request.state.user,
+            alvo_tipo="telegram_canal",
+            alvo_id=registro.get("id", ""),
+            detalhe=f"@{canal}; status={status}",
+            ip=seguranca.ip_do_cliente(request),
+            canal="telegram",
+        )
+    except ValueError as falha:
+        return RedirectResponse(
+            _url_dominios_telegram(erro=str(falha)), status_code=303
+        )
+    mensagem = (
+        f"Canal @{canal} adicionado à lista."
+        if registro.get("criado")
+        else f"Canal @{canal} já estava na lista; dados atualizados."
+    )
+    return RedirectResponse(_url_dominios_telegram(mensagem=mensagem), status_code=303)
+
+
+@app.post(
+    "/admin/telegram/canais/{canal_id:int}/status", dependencies=_admin_csrf()
+)
+def admin_telegram_canal_status(
+    request: Request,
+    canal_id: int,
+    status: str = Form("novo"),
+):
+    canal = db.obter_canal_telegram(canal_id=canal_id)
+    if not canal:
+        raise HTTPException(status_code=404, detail="Canal não encontrado.")
+    if status not in telegram.STATUS_CANAL:
+        return RedirectResponse(
+            _url_dominios_telegram(erro="Status de canal inválido."), status_code=303
+        )
+    db.atualizar_canal_telegram(canal_id, {"status": status})
+    db.registrar_auditoria(
+        "telegram_canal_status",
+        actor=request.state.user,
+        alvo_tipo="telegram_canal",
+        alvo_id=canal_id,
+        detalhe=f"@{canal['username']}: {canal['status']} -> {status}",
+        ip=seguranca.ip_do_cliente(request),
+        canal="telegram",
+        resultado=status,
+    )
+    return RedirectResponse(
+        _url_dominios_telegram(
+            mensagem=f"Canal @{canal['username']} agora está como {telegram.STATUS_CANAL[status]}."
+        ),
+        status_code=303,
+    )
+
+
+@app.post("/admin/telegram/canais/{canal_id:int}/ler", dependencies=_admin_csrf())
+def admin_telegram_canal_ler(
+    request: Request,
+    canal_id: int,
+    metodo: str = Form(""),
+):
+    forcar = metodo if metodo in {"previa", "mtproto"} else ""
+    try:
+        resultado = telegram.ler_canal_agora(canal_id, forcar_metodo=forcar)
+    except LookupError as falha:
+        raise HTTPException(status_code=404, detail=str(falha))
+    except Exception:
+        logger.exception("Falha ao ler o canal %s do Telegram", canal_id)
+        return RedirectResponse(
+            _url_dominios_telegram(erro="Falha inesperada ao ler o canal."), status_code=303
+        )
+    if not resultado.get("ok"):
+        return RedirectResponse(
+            _url_dominios_telegram(erro=resultado.get("motivo") or "Falha ao ler o canal."),
+            status_code=303,
+        )
+    mensagem = (
+        f"@{resultado['canal']}: {resultado['posts']} post(s) lidos, "
+        f"{resultado['novos']} novo(s) no canal, "
+        f"{resultado['candidatos_novos']} candidato(s) novo(s) "
+        f"({resultado['metodo']})."
+    )
+    return RedirectResponse(_url_dominios_telegram(mensagem=mensagem), status_code=303)
+
+
+@app.post("/admin/telegram/canais/{canal_id:int}/dados", dependencies=_admin_csrf())
+def admin_telegram_canal_dados(
+    request: Request,
+    canal_id: int,
+):
+    try:
+        resultado = telegram.atualizar_dados_canal(canal_id)
+    except LookupError as falha:
+        raise HTTPException(status_code=404, detail=str(falha))
+    except Exception:
+        logger.exception("Falha ao atualizar o canal %s do Telegram", canal_id)
+        return RedirectResponse(
+            _url_dominios_telegram(erro="Falha inesperada ao atualizar o canal."),
+            status_code=303,
+        )
+    if not resultado.get("ok"):
+        return RedirectResponse(
+            _url_dominios_telegram(erro=resultado.get("motivo") or "Falha ao ler o canal."),
+            status_code=303,
+        )
+    return RedirectResponse(
+        _url_dominios_telegram(mensagem="Dados do canal atualizados."), status_code=303
+    )
+
+
+@app.post("/admin/telegram/config", dependencies=_admin_csrf())
+def admin_telegram_config(
+    request: Request,
+    ativo: str = Form("0"),
+    previa_ativa: str = Form("0"),
+    mtproto_ativo: str = Form("0"),
+):
+    def _ligado(valor: str) -> str:
+        return "1" if str(valor or "").strip().lower() in {"1", "sim", "on", "true"} else "0"
+
+    db.salvar_configuracao("telegram_ativo", _ligado(ativo))
+    db.salvar_configuracao("telegram_previa_ativa", _ligado(previa_ativa))
+    db.salvar_configuracao("telegram_mtproto_ativo", _ligado(mtproto_ativo))
+    db.registrar_auditoria(
+        "telegram_config",
+        actor=request.state.user,
+        alvo_tipo="configuracao",
+        alvo_id="telegram",
+        detalhe=(
+            f"ativo={_ligado(ativo)}; previa={_ligado(previa_ativa)}; "
+            f"mtproto={_ligado(mtproto_ativo)}"
+        ),
+        ip=seguranca.ip_do_cliente(request),
+        canal="telegram",
+    )
+    return RedirectResponse(
+        _url_dominios_telegram(mensagem="Configurações do Telegram salvas."),
+        status_code=303,
+    )
+
+
+@app.post("/admin/telegram/descobrir", dependencies=_admin_csrf())
+def admin_telegram_descobrir(
+    request: Request,
+    criadora_id: int = Form(0),
+    limite_consultas: str = Form(""),
+):
+    if not criadora_id:
+        return RedirectResponse(
+            _url_dominios_telegram(erro="Escolha a criadora para descobrir canais."),
+            status_code=303,
+        )
+    limite = None
+    if str(limite_consultas or "").strip().isdigit():
+        limite = max(1, min(30, int(str(limite_consultas).strip())))
+    try:
+        resultado = telegram.descobrir_canais(
+            criadora_id,
+            limite_consultas=limite,
+            ator=request.state.user,
+            ip=seguranca.ip_do_cliente(request),
+        )
+    except LookupError as falha:
+        return RedirectResponse(
+            _url_dominios_telegram(erro=str(falha)), status_code=303
+        )
+    except Exception:
+        logger.exception("Falha na descoberta de canais do Telegram")
+        return RedirectResponse(
+            _url_dominios_telegram(erro="Falha inesperada na descoberta de canais."),
+            status_code=303,
+        )
+    if not resultado.get("ok"):
+        return RedirectResponse(
+            _url_dominios_telegram(erro=resultado.get("motivo") or "Falha na descoberta."),
+            status_code=303,
+        )
+    mensagem = (
+        f"Descoberta: {resultado['consultas']} consulta(s), "
+        f"{resultado['encontrados']} canal(is) encontrado(s), "
+        f"{resultado['criados']} novo(s)."
+    )
+    if resultado.get("erros"):
+        mensagem += f" {len(resultado['erros'])} consulta(s) falharam."
+    return RedirectResponse(_url_dominios_telegram(mensagem=mensagem), status_code=303)
+
+
+@app.post("/admin/telegram/sessao", dependencies=_admin_csrf())
+def admin_telegram_sessao(
+    request: Request,
+    sessao: str = Form(""),
+):
+    if not sessao.strip():
+        return RedirectResponse(
+            _url_dominios_telegram(erro="Cole a StringSession da conta dedicada."),
+            status_code=303,
+        )
+    try:
+        telegram.guardar_sessao(sessao)
+    except (ValueError, telegram.ErroTelegram) as falha:
+        return RedirectResponse(
+            _url_dominios_telegram(erro=str(falha)), status_code=303
+        )
+    db.registrar_auditoria(
+        "telegram_sessao_salva",
+        actor=request.state.user,
+        alvo_tipo="telegram_sessao",
+        alvo_id="1",
+        detalhe="Sessão da conta dedicada guardada cifrada no banco.",
+        ip=seguranca.ip_do_cliente(request),
+        canal="telegram",
+    )
+    return RedirectResponse(
+        _url_dominios_telegram(mensagem="Sessão da conta dedicada guardada cifrada."),
+        status_code=303,
+    )
+
+
+@app.post("/admin/telegram/sessao/apagar", dependencies=_admin_csrf())
+def admin_telegram_sessao_apagar(request: Request):
+    db.apagar_sessao_telegram()
+    db.registrar_auditoria(
+        "telegram_sessao_apagada",
+        actor=request.state.user,
+        alvo_tipo="telegram_sessao",
+        alvo_id="1",
+        detalhe="Sessão da conta dedicada removida do banco.",
+        ip=seguranca.ip_do_cliente(request),
+        canal="telegram",
+    )
+    return RedirectResponse(
+        _url_dominios_telegram(mensagem="Sessão da conta dedicada apagada do banco."),
+        status_code=303,
+    )
+
+
+# --- Denúncias do Telegram (registro e acompanhamento) ----------------------
+
+
+def _url_derrubadas_telegram(mensagem: str = "", erro: str = "") -> str:
+    parametros = {}
+    if mensagem:
+        parametros["mensagem"] = mensagem
+    if erro:
+        parametros["erro"] = erro
+    consulta = ("?" + urlencode(parametros)) if parametros else ""
+    return "/admin/derrubadas" + consulta + "#telegram-denuncias"
+
+
+@app.post("/admin/derrubadas/telegram/denuncias", dependencies=_admin_csrf())
+def admin_telegram_denuncia_criar(
+    request: Request,
+    criadora_id: int = Form(...),
+    leak_id: str = Form(""),
+    post_url: str = Form(""),
+    canal: str = Form(""),
+    tipo: str = Form("dmca"),
+    status: str = Form("registrada"),
+    observacao: str = Form(""),
+):
+    if not db.obter_usuario_por_id(criadora_id):
+        return RedirectResponse(
+            _url_derrubadas_telegram(erro="Criadora não encontrada."), status_code=303
+        )
+    numero_leak = int(leak_id) if str(leak_id or "").strip().isdigit() else None
+    try:
+        denuncia = telegram.registrar_denuncia(
+            criadora_id,
+            leak_id=numero_leak,
+            post_url=post_url,
+            canal=canal,
+            tipo=tipo,
+            status=status,
+            observacao=observacao,
+            ator=request.state.user,
+            ip=seguranca.ip_do_cliente(request),
+        )
+    except ValueError as falha:
+        return RedirectResponse(
+            _url_derrubadas_telegram(erro=str(falha)), status_code=303
+        )
+    except Exception:
+        logger.exception("Falha ao registrar denúncia do Telegram")
+        return RedirectResponse(
+            _url_derrubadas_telegram(erro="Falha inesperada ao registrar a denúncia."),
+            status_code=303,
+        )
+    return RedirectResponse(
+        _url_derrubadas_telegram(
+            mensagem=(
+                f"Denúncia #{denuncia['id']} registrada como "
+                f"{telegram.STATUS_DENUNCIA.get(denuncia['status'], denuncia['status'])}. "
+                "O app não envia e-mail: use o endereço mostrado."
+            )
+        ),
+        status_code=303,
+    )
+
+
+@app.post(
+    "/admin/derrubadas/telegram/denuncias/{denuncia_id:int}/status",
+    dependencies=_admin_csrf(),
+)
+def admin_telegram_denuncia_status(
+    request: Request,
+    denuncia_id: int,
+    status: str = Form(...),
+    nota: str = Form(""),
+):
+    try:
+        telegram.atualizar_status_denuncia(
+            denuncia_id,
+            status,
+            nota=nota,
+            ator=request.state.user,
+            ip=seguranca.ip_do_cliente(request),
+        )
+    except LookupError as falha:
+        raise HTTPException(status_code=404, detail=str(falha))
+    except ValueError as falha:
+        return RedirectResponse(
+            _url_derrubadas_telegram(erro=str(falha)), status_code=303
+        )
+    return RedirectResponse(
+        _url_derrubadas_telegram(
+            mensagem=f"Denúncia #{denuncia_id} marcada como {telegram.STATUS_DENUNCIA.get(status, status)}."
+        ),
+        status_code=303,
+    )
+
+
+@app.post(
+    "/admin/derrubadas/telegram/denuncias/{denuncia_id:int}/checar",
+    dependencies=_admin_csrf(),
+)
+def admin_telegram_denuncia_checar(
+    request: Request,
+    denuncia_id: int,
+):
+    try:
+        resultado = telegram.verificar_denuncia(
+            denuncia_id,
+            ator=request.state.user,
+            ip=seguranca.ip_do_cliente(request),
+        )
+    except LookupError as falha:
+        raise HTTPException(status_code=404, detail=str(falha))
+    except Exception:
+        logger.exception("Falha ao conferir denúncia do Telegram")
+        return RedirectResponse(
+            _url_derrubadas_telegram(erro="Falha inesperada ao conferir o post."),
+            status_code=303,
+        )
+    rotulos = {
+        "presente": "O post ainda aparece no canal.",
+        "ausente": "O post não foi encontrado na leitura. Confirme e marque como removida se for o caso.",
+        "manual": "Link de grupo privado ou convite: confira manualmente.",
+        "nao_verificavel": "Não foi possível conferir agora.",
+        "erro": "A conferência falhou.",
+    }
+    resultado_texto = resultado.get("resultado") or "nao_verificavel"
+    return RedirectResponse(
+        _url_derrubadas_telegram(
+            mensagem=f"Denúncia #{denuncia_id}: {rotulos.get(resultado_texto, resultado_texto)}"
+        ),
         status_code=303,
     )
 

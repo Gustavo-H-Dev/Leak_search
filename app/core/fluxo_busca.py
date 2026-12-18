@@ -17,6 +17,7 @@ from app.core import (
     perfis_monitorados,
     pontuacao,
     serpapi,
+    telegram,
     tinyfish,
     tipo_fonte,
     variantes_nome,
@@ -258,7 +259,9 @@ def executar(
     # Busca por imagem: onde as fotos dela já apareceram. Só a SerpApi tem
     # Lens, então a etapa depende da chave dela, não do provedor de texto: o
     # texto roda no TinyFish e a imagem continua no SerpAPI, sem misturar cotas.
-    tem_lens = provedor == "serpapi" or busca_provedores.configurado("serpapi")
+    tem_lens = provedor == "serpapi" or (
+        provedor != "telegram" and busca_provedores.configurado("serpapi")
+    )
     planos_imagem = []
     if tem_lens and (not config or config["busca_imagem"]):
         try:
@@ -356,6 +359,9 @@ def executar(
     origem_consulta: dict[str, tuple[int | None, int]] = {}
     todos_planos = planos + planos_imagem
     for indice, plano in enumerate(todos_planos, start=1):
+        if provedor == "telegram":
+            # Sem buscador externo: o passo do Telegram le os canais monitorados.
+            break
         consulta = plano["consulta"]
         imagem = plano.get("imagem_url") or ""
         # A consulta de imagem é sempre do SerpAPI, mesmo com o texto no
@@ -453,6 +459,15 @@ def executar(
             continue
         unicos[candidato.url] = candidato
     resumo["unicos"] = len(unicos)
+    # Todo canal t.me que apareceu no resultado entra em Sites de vazamento
+    # como 'novo'; quem decide monitorar e o operador.
+    try:
+        resumo["canais_telegram"] = telegram.registrar_canais_dos_resultados(
+            list(unicos.values())
+        )
+    except Exception:
+        logger.exception("Falha ao registrar canais do Telegram encontrados")
+        resumo["canais_telegram"] = 0
 
     # Lista aprovada na revisao humana: usada na pontuacao e nas consultas.
     contexto_dominios = dominios_suspeitos.contexto_aprovado()
@@ -542,6 +557,43 @@ def executar(
     )
     resumo["novos"] = novos
     resumo["atualizados"] = atualizados
+
+    # Provedor Telegram: com 'telegram' le so os canais monitorados; com
+    # 'todos' roda depois dos buscadores de texto, se o Telegram estiver ativo.
+    if provedor == "telegram" or (
+        provedor == estrategias_busca.PROVEDOR_PARALELO and telegram.ativo()
+    ):
+        try:
+            resultado_telegram = telegram.processar_para_criadora(
+                criadora_id, execucao_id=execucao_id
+            )
+        except Exception:
+            logger.exception("Falha no passo do Telegram")
+            resultado_telegram = {
+                "ok": False,
+                "motivo": "Falha inesperada no passo do Telegram.",
+                "canais": 0,
+                "posts": 0,
+                "novos": 0,
+                "atualizados": 0,
+                "erros": [],
+            }
+        resumo["telegram"] = {
+            "ok": bool(resultado_telegram.get("ok")),
+            "motivo": resultado_telegram.get("motivo", ""),
+            "canais": int(resultado_telegram.get("canais") or 0),
+            "posts": int(resultado_telegram.get("posts") or 0),
+            "novos": int(resultado_telegram.get("novos") or 0),
+            "atualizados": int(resultado_telegram.get("atualizados") or 0),
+        }
+        resumo["novos"] += resumo["telegram"]["novos"]
+        resumo["atualizados"] += resumo["telegram"]["atualizados"]
+        if resultado_telegram.get("motivo"):
+            resumo["erros"].append(
+                f"Telegram: {resultado_telegram.get('motivo')}"
+            )
+        for erro_telegram in resultado_telegram.get("erros") or []:
+            resumo["erros"].append(f"Telegram: {erro_telegram}")
 
     # V2: o texto reuniu; agora a imagem de cada candidato entra na fila. Só
     # processa quando o coletor está ligado, a criadora consentiu e a estratégia

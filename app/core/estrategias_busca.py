@@ -32,6 +32,8 @@ MODELOS_ROTULOS = {
     "M3": "Variações de tipo de conteúdo",
     "M4": "Busca em site específico",
     "M5": "Formato antigo (legado)",
+    "M6": "Telegram: @ + termo de vazamento",
+    "M7": "Telegram: canais conhecidos",
 }
 MODELOS_CURTOS = {
     "M1": "@ + termo",
@@ -39,6 +41,8 @@ MODELOS_CURTOS = {
     "M3": "tipo de conteúdo",
     "M4": "site específico",
     "M5": "legado",
+    "M6": "Telegram @ + termo",
+    "M7": "Telegram canais",
 }
 MODELOS_AJUDA = {
     "M1": "Procura o @ da criadora junto de cada termo de vazamento. É a consulta de identidade.",
@@ -46,6 +50,8 @@ MODELOS_AJUDA = {
     "M3": "Combina o nome com fotos, vídeos, álbum e solo. Costuma repetir buscas.",
     "M4": "Busca no nome dentro de um site escolhido: foco, host confirmado ou lista inicial.",
     "M5": "As consultas genéricas que já existiam antes das estratégias. Fica como rede de segurança.",
+    "M6": "Procura o @ da criadora com termo de vazamento dentro do Telegram (site:t.me).",
+    "M7": "Procura o @ ou o nome-base dentro dos canais do Telegram já cadastrados.",
 }
 MODELOS_PADRAO = list(consultas_vazamento.MODELOS_PADRAO)
 ORIGENS_SITE = {
@@ -64,7 +70,8 @@ PERFIS_COM_CONTEXTO = ("nome_comum", "homonimo_famoso")
 PROVEDOR_PARALELO = "todos"
 PROVEDORES = {
     "": "Automático (TinyFish primeiro; SerpAPI para imagem)",
-    "todos": "Todos os provedores configurados, em paralelo",
+    "todos": "Todos os provedores configurados, em paralelo (inclui Telegram)",
+    "telegram": "Telegram (somente canais monitorados, sem buscador externo)",
     **busca_provedores.PROVEDORES_NOMES,
 }
 MECANISMOS = {"google": "Google Search API"}
@@ -173,7 +180,7 @@ def _modelos(valor) -> list[str]:
     escolhidos = [
         item
         for item in dict.fromkeys(escolhidos)
-        if item in consultas_vazamento.MODELOS
+        if item in consultas_vazamento.MODELOS_TODOS
     ]
     return escolhidos or list(MODELOS_PADRAO)
 
@@ -602,6 +609,16 @@ def gerar_planos(
         else []
     )
     exclusoes = [*config["termos_exclusao"], *termos_exclusao]
+    canais_telegram = []
+    if "M7" in config["modelos"]:
+        try:
+            canais_telegram = [
+                item["username"]
+                for item in db.listar_canais_telegram()
+                if item.get("status") != "ignorado"
+            ]
+        except Exception:
+            canais_telegram = []
 
     return consultas_vazamento.gerar_consultas_priorizadas(
         list(arrobas or ()),
@@ -620,6 +637,7 @@ def gerar_planos(
         origens_site=origens,
         hosts_lista_inicial=hosts_iniciais,
         nome_sozinho=perfil_nome != "homonimo_famoso",
+        canais_telegram=canais_telegram,
     )
 
 

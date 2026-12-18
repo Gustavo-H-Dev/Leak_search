@@ -72,7 +72,9 @@ def decodificar_item(linha) -> dict:
     item["engine_nome"] = {
         "serpapi": "SerpApi",
         "tinyfish": "TinyFish",
+        "telegram": "Telegram",
     }.get(item.get("engine") or "", item.get("engine") or "")
+    item["prova_telegram"] = _prova_telegram(item.get("resposta_bruta_json"))
     item["tipo_fonte"] = item.get("tipo_fonte") or ""
     item["relacao_perfil"] = item.get("relacao_perfil") or ""
     item["tipo_rotulo"] = tipo_fonte_core.rotulo(
@@ -86,6 +88,34 @@ def decodificar_item(linha) -> dict:
     item["prioridade_faixa"] = faixa_de_prioridade(item)
     item["prioridade_rotulo"] = FAIXAS_PRIORIDADE[item["prioridade_faixa"]]
     return item
+
+
+def _prova_telegram(valor) -> dict | None:
+    """Prova do post do Telegram: link, data, canal, inscritos e visualizações."""
+    if isinstance(valor, str):
+        try:
+            dados = json.loads(valor or "{}")
+        except (TypeError, ValueError):
+            return None
+    elif isinstance(valor, dict):
+        dados = valor
+    else:
+        return None
+    if not isinstance(dados, dict) or not dados.get("telegram"):
+        return None
+    return {
+        "canal": str(dados.get("canal") or ""),
+        "canal_url": str(dados.get("canal_url") or ""),
+        "canal_nome": str(dados.get("canal_nome") or ""),
+        "inscritos": int(dados.get("inscritos") or 0),
+        "post_id": int(dados.get("post_id") or 0),
+        "link": str(dados.get("link") or ""),
+        "data_post": str(dados.get("data_post") or ""),
+        "visualizacoes": int(dados.get("visualizacoes") or 0),
+        "tipo_midia": str(dados.get("tipo_midia") or ""),
+        "visto_em": str(dados.get("visto_em") or ""),
+        "origem_leitura": str(dados.get("origem_leitura") or ""),
+    }
 
 
 def _tem_sinal_de_nome(item) -> bool:

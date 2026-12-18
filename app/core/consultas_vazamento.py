@@ -21,7 +21,13 @@ MAXIMO_MODELOS_M1 = 4
 MAXIMO_ARROBAS_CONSULTA = 10
 SITES_POR_CONSULTA = 5
 MAXIMO_CONSULTAS_SITES = 2
+# Modelos antigos (M1 a M5): continuam sendo o conjunto "todos" da busca
+# generica. Os modelos do Telegram (M6 e M7) so rodam quando a estrategia os
+# escolhe, para nao mudar as consultas de quem ja usa a estrategia padrao.
 MODELOS = ("M1", "M2", "M3", "M4", "M5")
+MODELOS_TELEGRAM = ("M6", "M7")
+MODELOS_TODOS = MODELOS + MODELOS_TELEGRAM
+MAXIMO_CANAIS_TELEGRAM = 5
 # M1 (o @ com termo) e M2 (nome-base + host aprovado) são os que trazem
 # resultado novo; M3 e M5 repetiam buscas e gastavam cota sem retorno.
 MODELOS_PADRAO = ("M1", "M2")
@@ -114,7 +120,7 @@ def modelos_ativos(valor=None) -> tuple[str, ...]:
         for item in str(valor or "").replace(";", ",").split(",")
         if item.strip()
     ]
-    escolhidos = [item for item in partes if item in MODELOS]
+    escolhidos = [item for item in partes if item in MODELOS_TODOS]
     if not escolhidos:
         return MODELOS_PADRAO
     return tuple(dict.fromkeys(escolhidos))
@@ -126,7 +132,9 @@ def _modelos(modelos) -> tuple[str, ...]:
     if isinstance(modelos, str):
         return modelos_ativos(modelos)
     escolhidos = [str(item).strip().upper() for item in modelos]
-    return tuple(item for item in dict.fromkeys(escolhidos) if item in MODELOS)
+    return tuple(
+        item for item in dict.fromkeys(escolhidos) if item in MODELOS_TODOS
+    )
 
 
 def _site_ativo(site_ativo) -> bool:
@@ -248,8 +256,9 @@ def gerar_consultas_priorizadas(
     origens_site=None,
     hosts_lista_inicial=None,
     nome_sozinho=True,
+    canais_telegram=None,
 ) -> list[dict]:
-    """Consultas em modelos, na ordem de prioridade M1, M2, M3, M4, M5.
+    """Consultas em modelos, na ordem de prioridade M1, M2, M6, M7, M3, M4, M5.
 
     Cada item traz `modelo`, `consulta` e `parametros` (o que a consulta usou),
     para o log registrar qual modelo achou cada candidato.
@@ -259,6 +268,8 @@ def gerar_consultas_priorizadas(
     M3  {nome_base} {fotos|videos|album|solo} (desligado por padrao)
     M4  {nome_base} site:{dominio} (focos, aprovados, lista inicial, sites)
     M5  consultas complementares ja usadas antes (desligado por padrao)
+    M6  Telegram: @ + termo de vazamento (site:t.me)
+    M7  Telegram: canais conhecidos (site:t.me/<canal> + @ ou nome)
 
     `modelos`/`CONSULTAS_MODELOS` escolhe quais rodam; o padrão é M1, M2.
     Termos de exclusão viram -termo nas consultas de nome; termos de contexto
@@ -337,6 +348,38 @@ def gerar_consultas_priorizadas(
                 f"{grupo} {termo}",
                 {"arrobas": list(arrobas), "termo": termo},
             )
+
+    # M6: Telegram pelo buscador externo: o @ da criadora com termo de
+    # vazamento dentro de t.me. Independe dos canais monitorados no site.
+    if "M6" in ativos and arrobas:
+        for arroba in arrobas[:2]:
+            for termo in termos_limpos[:3]:
+                adicionar_nome(
+                    "M6",
+                    f'site:t.me "@{arroba}" {termo}',
+                    {"arroba": arroba, "termo": termo},
+                )
+
+    # M7: Telegram nos canais ja conhecidos (lista de sites de vazamento).
+    if "M7" in ativos:
+        canais_limpos: list[str] = []
+        for canal in canais_telegram or ():
+            usuario = str(canal or "").strip().lower().lstrip("@")
+            if re.fullmatch(r"[a-z0-9_]{3,64}", usuario) and usuario not in canais_limpos:
+                canais_limpos.append(usuario)
+        for canal in canais_limpos[:MAXIMO_CANAIS_TELEGRAM]:
+            for arroba in arrobas[:2]:
+                adicionar(
+                    "M7",
+                    f'site:t.me/{canal} "@{arroba}"',
+                    {"canal": canal, "arroba": arroba, "forma": "canal_arroba"},
+                )
+            if base:
+                adicionar_nome(
+                    "M7",
+                    f'site:t.me/{canal} "{base}"',
+                    {"canal": canal, "nome_base": base, "forma": "canal_nome"},
+                )
 
     # M4: bloco único "Busca em site específico". O foco do operador continua
     # na frente (card K1); aprovados, lista inicial e sites de vazamento vêm

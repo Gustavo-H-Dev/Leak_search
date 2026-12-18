@@ -243,6 +243,28 @@ def arroba_da_url(url: str, plataforma: str = "") -> str:
     return ""
 
 
+def post_telegram(url: str) -> tuple[str, int]:
+    """(canal, numero do post) de um link t.me/canal/123; vazio se nao for."""
+    try:
+        partes = urlsplit((url or "").strip())
+    except ValueError:
+        return "", 0
+    host = (partes.hostname or "").lower().removeprefix("www.")
+    if host not in {"t.me", "telegram.me", "telegram.dog"}:
+        return "", 0
+    segmentos = [parte for parte in (partes.path or "").split("/") if parte]
+    if segmentos and segmentos[0].lower() == "s":
+        segmentos = segmentos[1:]
+    if not segmentos:
+        return "", 0
+    canal = segmentos[0].lstrip("@").lower()
+    if canal in {"c", "joinchat", "+", "addstickers", "share"}:
+        return "", 0
+    if len(segmentos) >= 2 and segmentos[1].isdigit():
+        return canal, int(segmentos[1])
+    return "", 0
+
+
 def tipo_pagina_da_url(url: str, plataforma: str = "") -> str:
     """`perfil`, `video` ou `outro`, so pelo caminho da URL."""
     try:
@@ -446,6 +468,19 @@ def classificar(
             "persistente_provavel": False,
         }
 
+    if plataforma == "telegram" and post_telegram(url)[0]:
+        # Post de canal do Telegram e conteudo (nao perfil): vai para a mesma
+        # fila de revisao dos outros sites, com prova de link, data e canal.
+        return {
+            "tipo_fonte": "site_vazamento",
+            "plataforma": "telegram",
+            "perfil_arroba": "",
+            "tipo_pagina": "post",
+            "relacao_perfil": "",
+            "rotulo": "Telegram",
+            "pergunta": "Isto é seu conteúdo?",
+            "persistente_provavel": True,
+        }
     if plataforma:
         arroba = arroba_da_url(url, plataforma)
         tipo_pagina = tipo_pagina_da_url(url, plataforma)

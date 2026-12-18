@@ -679,6 +679,7 @@ def iniciar_banco():
             pass
         _criar_tabelas_dominios(conn)
         _criar_tabelas_reupload(conn)
+        _criar_tabelas_telegram(conn)
     _migrar_paginas_oficiais_legadas()
     _migrar_usuarios()
     _migrar_identidade_externa()
@@ -1202,6 +1203,7 @@ def _iniciar_banco_postgresql():
             conn.execute(comando)
         _criar_tabelas_dominios(conn)
         _criar_tabelas_reupload(conn)
+        _criar_tabelas_telegram(conn)
 
 
 COLUNAS_BUSCA_PROVEDORES = {
@@ -3100,6 +3102,9 @@ def excluir_usuario(user_id):
         conn.execute(
             "DELETE FROM perfil_descoberta WHERE criadora_id = ?", (user_id,)
         )
+        conn.execute(
+            "DELETE FROM telegram_cursor_criadora WHERE criadora_id = ?", (user_id,)
+        )
         conn.execute("DELETE FROM consumo_api WHERE criadora_id = ?", (user_id,))
         _anonimizar_auditoria_usuario(conn, user_id)
         conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
@@ -3439,7 +3444,7 @@ def listar_candidatos_revisao(user_id, status=None, nota_minima=None):
                phash, status, created_at, execucao_id, url_normalizada, dominio,
                nota, motivos_json, classificacao, primeira_vez_em, ultima_vez_em,
                novo_para_criadora, chave_grupo, consulta_log_id, posicao_busca,
-               nota_criadora,
+               nota_criadora, resposta_bruta_json,
                (SELECT modelo FROM consulta_log
                  WHERE id = search_candidates.consulta_log_id) AS consulta_modelo,
                (SELECT consulta_exata FROM consulta_log
@@ -4364,7 +4369,7 @@ def listar_candidatos_revisao_filtrada(
                classificacao, primeira_vez_em, ultima_vez_em,
                novo_para_criadora, chave_grupo, consulta_log_id, posicao_busca,
                nota_criadora, tipo_fonte, plataforma, perfil_arroba,
-               tipo_pagina, relacao_perfil,
+               tipo_pagina, relacao_perfil, resposta_bruta_json,
                av.faixa AS imagem_faixa, av.nota_imagem,
                av.explicacao AS imagem_explicacao,
                (SELECT modelo FROM consulta_log
@@ -12515,3 +12520,576 @@ def calibracao_notas(limiar_atual=30) -> dict:
         ],
         "limiar_atual": limiar,
     }
+
+
+# --- Telegram (cards TG 0 a 6) ----------------------------------------------
+
+TELEGRAM_STATUS_CANAL = ("novo", "monitorando", "ignorado")
+TELEGRAM_STATUS_DENUNCIA = ("registrada", "enviada", "removida", "sem_resposta")
+TELEGRAM_TIPOS_DENUNCIA = ("dmca", "abuso", "app")
+
+
+def _criar_tabelas_telegram(conn):
+    """Tabelas do Telegram: canais, posts, cursores, sessao e denuncias.
+
+    O canal e global (lista de sites de vazamento); o cursor de leitura e por
+    criadora para que cada uma receba o post novo uma vez so. A denuncia some
+    junto com a conta (ON DELETE CASCADE); o canal e a sessao ficam.
+    """
+    pg = usando_postgresql()
+    id_pk = "BIGSERIAL PRIMARY KEY" if pg else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    id_tipo = "BIGINT" if pg else "INTEGER"
+    comandos = (
+        f"""
+        CREATE TABLE IF NOT EXISTS telegram_canal (
+            id {id_pk},
+            username TEXT NOT NULL UNIQUE,
+            nome TEXT NOT NULL DEFAULT '',
+            inscritos INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'novo',
+            origem TEXT NOT NULL DEFAULT 'manual',
+            criadora_id {id_tipo},
+            metodo TEXT NOT NULL DEFAULT '',
+            ultimo_post_id INTEGER NOT NULL DEFAULT 0,
+            ultimo_post_em TEXT NOT NULL DEFAULT '',
+            ultima_coleta_em TEXT,
+            inscritos_anterior INTEGER NOT NULL DEFAULT 0,
+            variacao_inscritos INTEGER NOT NULL DEFAULT 0,
+            posts_novos INTEGER NOT NULL DEFAULT 0,
+            atividade TEXT NOT NULL DEFAULT 'sem_dados',
+            ultimo_erro TEXT NOT NULL DEFAULT '',
+            observacao TEXT NOT NULL DEFAULT '',
+            criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS telegram_canal_status"
+        " ON telegram_canal (status, username)",
+        f"""
+        CREATE TABLE IF NOT EXISTS telegram_post (
+            id {id_pk},
+            canal_id {id_tipo} NOT NULL REFERENCES telegram_canal(id) ON DELETE CASCADE,
+            post_id INTEGER NOT NULL,
+            link TEXT NOT NULL,
+            data_post TEXT NOT NULL DEFAULT '',
+            texto TEXT NOT NULL DEFAULT '',
+            tipo_midia TEXT NOT NULL DEFAULT '',
+            visualizacoes INTEGER NOT NULL DEFAULT 0,
+            miniatura_url TEXT NOT NULL DEFAULT '',
+            origem TEXT NOT NULL DEFAULT '',
+            primeira_vez_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (canal_id, post_id)
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS telegram_post_canal"
+        " ON telegram_post (canal_id, post_id)",
+        f"""
+        CREATE TABLE IF NOT EXISTS telegram_cursor_criadora (
+            criadora_id {id_tipo} NOT NULL,
+            canal_id {id_tipo} NOT NULL,
+            ultimo_post_id INTEGER NOT NULL DEFAULT 0,
+            atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (criadora_id, canal_id)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS telegram_sessao (
+            id INTEGER PRIMARY KEY,
+            sessao_cifrada TEXT NOT NULL,
+            atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+        """,
+        f"""
+        CREATE TABLE IF NOT EXISTS telegram_denuncia (
+            id {id_pk},
+            criadora_id {id_tipo} NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            leak_id {id_tipo},
+            pedido_id {id_tipo},
+            canal TEXT NOT NULL DEFAULT '',
+            post_url TEXT NOT NULL DEFAULT '',
+            tipo TEXT NOT NULL DEFAULT 'dmca',
+            destinatario TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'registrada',
+            proxima_checagem_em TEXT,
+            ultima_checagem_em TEXT,
+            checagem_resultado TEXT NOT NULL DEFAULT '',
+            registrada_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            enviada_em TEXT,
+            removida_em TEXT,
+            atualizado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            observacao TEXT NOT NULL DEFAULT ''
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS telegram_denuncia_status"
+        " ON telegram_denuncia (status, proxima_checagem_em)",
+    )
+    for comando in comandos:
+        conn.execute(comando)
+
+
+def salvar_canal_telegram(
+    username,
+    *,
+    nome="",
+    inscritos=0,
+    status=None,
+    origem="manual",
+    criadora_id=None,
+    metodo="",
+    observacao="",
+):
+    """Cria ou completa um canal do Telegram sem rebaixar o status existente."""
+    username = (username or "").strip().lower().lstrip("@")
+    if not re.fullmatch(r"[a-z0-9_]{3,64}", username or ""):
+        raise ValueError("Canal do Telegram inválido.")
+    if status is not None and status not in TELEGRAM_STATUS_CANAL:
+        raise ValueError("Status do canal inválido.")
+    agora = _agora_utc()
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT * FROM telegram_canal WHERE username = ?", (username,)
+        ).fetchone()
+        if linha is None:
+            cur = conn.execute(
+                """
+                INSERT INTO telegram_canal
+                    (username, nome, inscritos, status, origem, criadora_id,
+                     metodo, observacao, criado_em, atualizado_em)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                RETURNING id
+                """,
+                (
+                    username,
+                    (nome or "").strip()[:200],
+                    max(0, int(inscritos or 0)),
+                    status or "novo",
+                    (origem or "manual")[:20],
+                    int(criadora_id) if criadora_id else None,
+                    (metodo or "")[:20],
+                    (observacao or "").strip()[:500],
+                    agora,
+                    agora,
+                ),
+            )
+            canal_id = cur.fetchone()["id"]
+            criado = True
+        else:
+            canal_id = linha["id"]
+            criado = False
+            campos = {}
+            if (nome or "").strip():
+                campos["nome"] = nome.strip()[:200]
+            if int(inscritos or 0) > 0:
+                campos["inscritos"] = int(inscritos)
+            if status and status != linha["status"]:
+                campos["status"] = status
+            if (metodo or "").strip():
+                campos["metodo"] = metodo.strip()[:20]
+            if (observacao or "").strip():
+                campos["observacao"] = observacao.strip()[:500]
+            if criadora_id and not linha["criadora_id"]:
+                campos["criadora_id"] = int(criadora_id)
+            if campos:
+                campos["atualizado_em"] = agora
+                sets = ", ".join(f"{campo} = ?" for campo in campos)
+                conn.execute(
+                    f"UPDATE telegram_canal SET {sets} WHERE id = ?",
+                    (*campos.values(), canal_id),
+                )
+    canal = obter_canal_telegram(canal_id=canal_id)
+    return {**(canal or {}), "criado": criado}
+
+
+def obter_canal_telegram(canal_id=None, username=None):
+    with conexao() as conn:
+        if canal_id:
+            linha = conn.execute(
+                """
+                SELECT c.*, (SELECT COUNT(*) FROM telegram_post p
+                             WHERE p.canal_id = c.id) AS posts
+                FROM telegram_canal c WHERE c.id = ?
+                """,
+                (int(canal_id),),
+            ).fetchone()
+        else:
+            username = (username or "").strip().lower().lstrip("@")
+            linha = conn.execute(
+                """
+                SELECT c.*, (SELECT COUNT(*) FROM telegram_post p
+                             WHERE p.canal_id = c.id) AS posts
+                FROM telegram_canal c WHERE c.username = ?
+                """,
+                (username,),
+            ).fetchone()
+    return dict(linha) if linha else None
+
+
+def listar_canais_telegram(status=None, limite=None):
+    sql = (
+        "SELECT c.*, (SELECT COUNT(*) FROM telegram_post p"
+        " WHERE p.canal_id = c.id) AS posts"
+        " FROM telegram_canal c"
+    )
+    parametros = []
+    if status:
+        sql += " WHERE c.status = ?"
+        parametros.append(status)
+    sql += (
+        " ORDER BY CASE c.status WHEN 'monitorando' THEN 0"
+        " WHEN 'novo' THEN 1 ELSE 2 END, LOWER(COALESCE(NULLIF(c.nome, ''), c.username))"
+    )
+    if limite:
+        sql += " LIMIT ?"
+        parametros.append(int(limite))
+    with conexao() as conn:
+        return [dict(linha) for linha in conn.execute(sql, tuple(parametros)).fetchall()]
+
+
+def listar_canais_telegram_para_coleta(intervalo_minutos=60, limite=10):
+    """Canais monitorando cuja ultima leitura ja passou do intervalo."""
+    limite_data = (
+        datetime.now(timezone.utc) - timedelta(minutes=max(0, int(intervalo_minutos or 0)))
+    ).isoformat()
+    with conexao() as conn:
+        linhas = conn.execute(
+            """
+            SELECT * FROM telegram_canal
+            WHERE status = 'monitorando'
+              AND (ultima_coleta_em IS NULL OR ultima_coleta_em <= ?)
+            ORDER BY CASE WHEN ultima_coleta_em IS NULL THEN 0 ELSE 1 END,
+                     ultima_coleta_em ASC, LOWER(username)
+            LIMIT ?
+            """,
+            (limite_data, int(limite)),
+        ).fetchall()
+    return [dict(linha) for linha in linhas]
+
+
+def atualizar_canal_telegram(canal_id, campos):
+    permitidos = {
+        "nome",
+        "inscritos",
+        "status",
+        "metodo",
+        "ultimo_post_id",
+        "ultimo_post_em",
+        "ultima_coleta_em",
+        "inscritos_anterior",
+        "variacao_inscritos",
+        "posts_novos",
+        "atividade",
+        "ultimo_erro",
+        "observacao",
+    }
+    dados = {}
+    for campo, valor in (campos or {}).items():
+        if campo in permitidos:
+            dados[campo] = valor
+    if not dados:
+        return False
+    dados["atualizado_em"] = _agora_utc()
+    sets = ", ".join(f"{campo} = ?" for campo in dados)
+    with conexao() as conn:
+        cur = conn.execute(
+            f"UPDATE telegram_canal SET {sets} WHERE id = ?",
+            (*dados.values(), int(canal_id)),
+        )
+        return cur.rowcount > 0
+
+
+def contar_canais_telegram():
+    with conexao() as conn:
+        linhas = conn.execute(
+            "SELECT status, COUNT(*) AS total FROM telegram_canal GROUP BY status"
+        ).fetchall()
+    return {linha["status"]: int(linha["total"] or 0) for linha in linhas}
+
+
+def salvar_post_telegram(canal_id, post):
+    """Grava um post do canal; falso quando ele ja existia."""
+    post_id = int(post.get("post_id") or 0)
+    if not post_id:
+        return False
+    with conexao() as conn:
+        existente = conn.execute(
+            "SELECT id FROM telegram_post WHERE canal_id = ? AND post_id = ?",
+            (int(canal_id), post_id),
+        ).fetchone()
+        if existente:
+            visualizacoes = int(post.get("visualizacoes") or 0)
+            if visualizacoes:
+                conn.execute(
+                    "UPDATE telegram_post SET visualizacoes = ? WHERE id = ?",
+                    (visualizacoes, existente["id"]),
+                )
+            return False
+        conn.execute(
+            """
+            INSERT INTO telegram_post
+                (canal_id, post_id, link, data_post, texto, tipo_midia,
+                 visualizacoes, miniatura_url, origem, primeira_vez_em)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                int(canal_id),
+                post_id,
+                (post.get("link") or "")[:500],
+                (post.get("data") or "")[:40],
+                (post.get("texto") or "")[:4000],
+                (post.get("tipo_midia") or "")[:20],
+                max(0, int(post.get("visualizacoes") or 0)),
+                (post.get("miniatura_url") or "")[:1000],
+                (post.get("origem") or "")[:20],
+                _agora_utc(),
+            ),
+        )
+        return True
+
+
+def listar_posts_telegram(canal_id, depois_de=0, limite=200):
+    with conexao() as conn:
+        linhas = conn.execute(
+            """
+            SELECT * FROM telegram_post
+            WHERE canal_id = ? AND post_id > ?
+            ORDER BY post_id ASC LIMIT ?
+            """,
+            (int(canal_id), int(depois_de or 0), int(limite)),
+        ).fetchall()
+    return [dict(linha) for linha in linhas]
+
+
+def contar_posts_telegram(canal_id=None):
+    with conexao() as conn:
+        if canal_id:
+            linha = conn.execute(
+                "SELECT COUNT(*) AS total FROM telegram_post WHERE canal_id = ?",
+                (int(canal_id),),
+            ).fetchone()
+        else:
+            linha = conn.execute(
+                "SELECT COUNT(*) AS total FROM telegram_post"
+            ).fetchone()
+    return int((linha["total"] if linha else 0) or 0)
+
+
+def obter_cursor_telegram(criadora_id, canal_id):
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT ultimo_post_id FROM telegram_cursor_criadora"
+            " WHERE criadora_id = ? AND canal_id = ?",
+            (int(criadora_id), int(canal_id)),
+        ).fetchone()
+    return int((linha["ultimo_post_id"] if linha else 0) or 0)
+
+
+def avancar_cursor_telegram(criadora_id, canal_id, post_id):
+    """Guarda o maior post ja processado para a criadora naquele canal."""
+    post_id = int(post_id or 0)
+    if post_id <= 0:
+        return False
+    atual = obter_cursor_telegram(criadora_id, canal_id)
+    novo = max(atual, post_id)
+    agora = _agora_utc()
+    with conexao() as conn:
+        existente = conn.execute(
+            "SELECT 1 FROM telegram_cursor_criadora"
+            " WHERE criadora_id = ? AND canal_id = ?",
+            (int(criadora_id), int(canal_id)),
+        ).fetchone()
+        if existente:
+            conn.execute(
+                """
+                UPDATE telegram_cursor_criadora
+                   SET ultimo_post_id = ?, atualizado_em = ?
+                 WHERE criadora_id = ? AND canal_id = ?
+                """,
+                (novo, agora, int(criadora_id), int(canal_id)),
+            )
+        else:
+            conn.execute(
+                """
+                INSERT INTO telegram_cursor_criadora
+                    (criadora_id, canal_id, ultimo_post_id, atualizado_em)
+                VALUES (?, ?, ?, ?)
+                """,
+                (int(criadora_id), int(canal_id), novo, agora),
+            )
+    return True
+
+
+def salvar_sessao_telegram(sessao_cifrada):
+    agora = _agora_utc()
+    with conexao() as conn:
+        existente = conn.execute(
+            "SELECT id FROM telegram_sessao WHERE id = 1"
+        ).fetchone()
+        if existente:
+            conn.execute(
+                "UPDATE telegram_sessao SET sessao_cifrada = ?, atualizado_em = ?"
+                " WHERE id = 1",
+                (sessao_cifrada, agora),
+            )
+        else:
+            conn.execute(
+                "INSERT INTO telegram_sessao (id, sessao_cifrada, atualizado_em)"
+                " VALUES (1, ?, ?)",
+                (sessao_cifrada, agora),
+            )
+
+
+def obter_sessao_telegram():
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT sessao_cifrada, atualizado_em FROM telegram_sessao WHERE id = 1"
+        ).fetchone()
+    return dict(linha) if linha else None
+
+
+def apagar_sessao_telegram():
+    with conexao() as conn:
+        conn.execute("DELETE FROM telegram_sessao WHERE id = 1")
+
+
+def criar_denuncia_telegram(
+    criadora_id,
+    *,
+    leak_id=None,
+    pedido_id=None,
+    canal="",
+    post_url="",
+    tipo="dmca",
+    destinatario="",
+    status="registrada",
+    proxima_checagem_em=None,
+    observacao="",
+):
+    if tipo not in TELEGRAM_TIPOS_DENUNCIA:
+        raise ValueError("Tipo de denúncia inválido.")
+    if status not in TELEGRAM_STATUS_DENUNCIA:
+        raise ValueError("Status de denúncia inválido.")
+    agora = _agora_utc()
+    enviada_em = agora if status in ("enviada", "removida", "sem_resposta") else None
+    removida_em = agora if status == "removida" else None
+    with conexao() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO telegram_denuncia
+                (criadora_id, leak_id, pedido_id, canal, post_url, tipo,
+                 destinatario, status, proxima_checagem_em, registrada_em,
+                 enviada_em, removida_em, atualizado_em, observacao)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            RETURNING id
+            """,
+            (
+                int(criadora_id),
+                int(leak_id) if leak_id else None,
+                int(pedido_id) if pedido_id else None,
+                (canal or "").strip().lower().lstrip("@")[:80],
+                (post_url or "").strip()[:500],
+                tipo,
+                (destinatario or "").strip()[:120],
+                status,
+                proxima_checagem_em,
+                agora,
+                enviada_em,
+                removida_em,
+                agora,
+                (observacao or "").strip()[:1000],
+            ),
+        )
+        return cur.fetchone()["id"]
+
+
+def obter_denuncia_telegram(denuncia_id):
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT * FROM telegram_denuncia WHERE id = ?", (int(denuncia_id),)
+        ).fetchone()
+    return dict(linha) if linha else None
+
+
+def listar_denuncias_telegram(
+    leak_id=None,
+    criadora_id=None,
+    status=None,
+    para_checar=False,
+    limite=None,
+):
+    sql = (
+        "SELECT d.*, u.public_name, u.username, u.public_handle"
+        " FROM telegram_denuncia d"
+        " JOIN users u ON u.id = d.criadora_id"
+    )
+    condicoes = []
+    parametros = []
+    if leak_id:
+        condicoes.append("d.leak_id = ?")
+        parametros.append(int(leak_id))
+    if criadora_id:
+        condicoes.append("d.criadora_id = ?")
+        parametros.append(int(criadora_id))
+    if status:
+        condicoes.append("d.status = ?")
+        parametros.append(status)
+    if para_checar:
+        condicoes.append("d.status IN ('registrada', 'enviada')")
+        condicoes.append("d.proxima_checagem_em IS NOT NULL")
+        condicoes.append("d.proxima_checagem_em <= ?")
+        parametros.append(_agora_utc())
+    if condicoes:
+        sql += " WHERE " + " AND ".join(condicoes)
+    sql += " ORDER BY d.registrada_em DESC, d.id DESC"
+    if limite:
+        sql += " LIMIT ?"
+        parametros.append(int(limite))
+    with conexao() as conn:
+        return [
+            dict(linha) for linha in conn.execute(sql, tuple(parametros)).fetchall()
+        ]
+
+
+def atualizar_denuncia_telegram(denuncia_id, campos):
+    permitidos = {
+        "status",
+        "tipo",
+        "destinatario",
+        "canal",
+        "post_url",
+        "proxima_checagem_em",
+        "ultima_checagem_em",
+        "checagem_resultado",
+        "enviada_em",
+        "removida_em",
+        "observacao",
+    }
+    dados = {}
+    for campo, valor in (campos or {}).items():
+        if campo in permitidos:
+            dados[campo] = valor
+    if not dados:
+        return False
+    if "status" in dados:
+        if dados["status"] not in TELEGRAM_STATUS_DENUNCIA:
+            raise ValueError("Status de denúncia inválido.")
+        agora = _agora_utc()
+        if dados["status"] in ("enviada", "removida", "sem_resposta"):
+            dados.setdefault("enviada_em", agora)
+        if dados["status"] == "removida":
+            dados.setdefault("removida_em", agora)
+    dados["atualizado_em"] = _agora_utc()
+    sets = ", ".join(f"{campo} = ?" for campo in dados)
+    with conexao() as conn:
+        cur = conn.execute(
+            f"UPDATE telegram_denuncia SET {sets} WHERE id = ?",
+            (*dados.values(), int(denuncia_id)),
+        )
+        return cur.rowcount > 0
+
+
+def contar_denuncias_telegram_por_status():
+    with conexao() as conn:
+        linhas = conn.execute(
+            "SELECT status, COUNT(*) AS total FROM telegram_denuncia GROUP BY status"
+        ).fetchall()
+    return {linha["status"]: int(linha["total"] or 0) for linha in linhas}

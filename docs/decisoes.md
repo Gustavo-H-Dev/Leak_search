@@ -2292,3 +2292,46 @@ aba ou filtros). Nenhum dos dois aplicava a regra de visibilidade da lista.
   a situação de remoção (`em_remocao`, `removido`) continua só no card e no
   painel.
 - **Aba preservada:** trocar o estado mantém a aba de tipo escolhida.
+
+## D156 — Telegram integrado (cards TG0 a TG6)
+
+**Escolhas do dono:** agendador rodando dentro do site; opções A e B juntas;
+prova por link e dados do post (sem captura de tela); denúncia só registrada e
+acompanhada (o app não envia e-mail); grupos privados ou pagos só com
+tratamento manual.
+
+- **Leitura (A):** prévia pública `t.me/s/<canal>` pelo coletor seguro, sem
+  conta do Telegram. **Leitura (B):** conta dedicada via API oficial (MTProto,
+  Telethon) com `TELEGRAM_API_ID`/`TELEGRAM_API_HASH` no ambiente e sessão
+  cifrada no banco (`telegram_sessao`) ou em `TELEGRAM_SESSION`. B só entra
+  quando A não mostra o canal.
+- **Canais:** tabela `telegram_canal` (username, nome, inscritos, status
+  novo/monitorando/ignorado, atividade, último erro). Canais aparecem na seção
+  “Sites de vazamento” de `/admin/dominios`; canal achado em resultado ou na
+  descoberta entra como `novo` e só é lido depois de marcado como
+  `monitorando`. Convites e grupos privados (`t.me/+`, `joinchat`, `c`) não
+  têm leitura automática.
+- **Posts e cursor:** `telegram_post` guarda só metadados e texto; cursor por
+  canal (`ultimo_post_id`) e por criadora (`telegram_cursor_criadora`) evitam
+  perder ou repetir post. Cada post novo vira candidato na fila atual, com a
+  mesma pontuação, o mesmo consentimento de imagem e a mesma revisão; a prova
+  fica em `resposta_bruta` (link, canal, inscritos, data, visualizações) e
+  aparece no card.
+- **Estratégias:** novos blocos M6 (“Telegram: @ + termo de vazamento”) e M7
+  (“Telegram: canais conhecidos”), desligados por padrão para não mudar as
+  consultas de quem usa a estratégia padrão. `telegram` entra como provedor
+  próprio e em `todos`; o fluxo do Telegram respeita autorização ativa.
+- **Agendador:** `scheduler.iniciar_agendador_no_site` sobe uma thread daemon
+  no startup do FastAPI (`AGENDADOR_NO_SITE=1` por padrão; desligado nos testes
+  e no serviço `scheduler` do compose). A cada ciclo lê os canais vencidos
+  (intervalo padrão de 60 min, pausa de 2 s entre canais) e uma vez por dia
+  reconfere as denúncias.
+- **Denúncias:** tabela `telegram_denuncia` com status registrada/enviada/
+  removida/sem_resposta, tipo app/DMCA/abuso, endereços oficiais
+  (`dmca@telegram.org` e `abuse@telegram.org`) e próxima checagem. A rotina
+  confere o post pela prévia (ou pela conta B) e avisa o operador quando ele
+  continua no ar; nunca muda o status sozinha. A tela fica em
+  `/admin/derrubadas`.
+- **Risco assumido:** no Render gratuito o serviço web dorme; o agendador
+  embutido só roda enquanto o site estiver acordado. A conta dedicada (B) pode
+  ser limitada ou banida pelo Telegram.
