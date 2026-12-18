@@ -4555,6 +4555,21 @@ def ignorar_dominio(dominio):
     return True
 
 
+def remover_dominio_suspeito(dominio):
+    """Apaga o dominio da lista e o historico de aparicoes por execucao."""
+    dominio = (dominio or "").strip().lower()
+    if not dominio:
+        return False
+    with conexao() as conn:
+        conn.execute(
+            "DELETE FROM dominio_execucao WHERE dominio = ?", (dominio,)
+        )
+        cur = conn.execute(
+            "DELETE FROM dominio_suspeito WHERE dominio = ?", (dominio,)
+        )
+        return cur.rowcount > 0
+
+
 _COLUNAS_CANDIDATO = """
     id, user_id, url, title, source, snippet, thumbnail, engine, phash, status,
     created_at, execucao_id, url_normalizada, dominio, nota, motivos_json,

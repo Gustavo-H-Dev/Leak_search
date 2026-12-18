@@ -114,13 +114,19 @@
         <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">Rejeitar</button>
       </form>
       {% endif %}
+      <form method="post" action="/admin/dominios/{{ dominio.dominio }}/ignorar"
+            onsubmit="return confirm('Ignorar este domínio? Ele sai da tela e não volta nas próximas buscas.');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">Ignorar domínio</button>
+      </form>
       <form method="post" action="/admin/dominios/{{ dominio.dominio }}/verificar">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Verificar agora</button>
       </form>
     </div>
     <p class="ds-dica mt-2">
-      Aprovar exige o tipo; só o aprovado muda a pontuação da busca.
+      Aprovar exige o tipo; só o aprovado muda a pontuação da busca. Ignorar
+      remove o domínio da tela e bloqueia novas aparições nas buscas.
     </p>
   </section>
 

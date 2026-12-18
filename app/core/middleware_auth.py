@@ -24,6 +24,7 @@ ROTAS_PUBLICAS = {
     "/debug-instagram",
     "/test-instagram",
     "/tema",
+    "/saude",
 }
 
 # Caminhos que não pedem sessão: o CSS/JS das telas de visitante e o avatar

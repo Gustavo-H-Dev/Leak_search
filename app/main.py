@@ -4018,18 +4018,37 @@ def admin_dominios(
     status: str = "",
     foco: str = "",
     ativo: str = "",
+    vistos: str = "",
     pagina: str = "1",
     mensagem: str = "",
     erro: str = "",
 ):
     """Console único de domínios: grid enxuto; cada item abre o cadastro."""
-    todos = db.listar_dominios_suspeitos(None)
-    contagens = {"todos": len(todos)}
+    if status == "observado":
+        status = ""
+        vistos = "so"
+    if vistos not in {"sim", "so"}:
+        vistos = ""
+    if vistos == "so":
+        status = ""
+    ignorados = set(db.listar_dominios_ignorados())
+    todos = [
+        item
+        for item in db.listar_dominios_suspeitos(None)
+        if item["dominio"] not in ignorados
+    ]
+    contagens = {
+        "todos": sum(1 for item in todos if item["status"] != "observado")
+    }
     for chave in db.STATUS_DOMINIO:
         contagens[chave] = sum(1 for item in todos if item["status"] == chave)
     itens = dominios_admin.filtrar(
         todos, busca=busca, tipo=tipo, status=status, foco=foco, ativo=ativo
     )
+    if vistos == "so":
+        itens = [item for item in itens if item["status"] == "observado"]
+    elif not status and vistos != "sim":
+        itens = [item for item in itens if item["status"] != "observado"]
     itens.sort(
         key=lambda item: (
             -int(item.get("foco") or 0),
@@ -4061,6 +4080,7 @@ def admin_dominios(
                 "status": status,
                 "foco": foco,
                 "ativo": ativo,
+                "vistos": vistos,
             },
             "mensagem": mensagem,
             "erro": erro,
@@ -4160,6 +4180,16 @@ def admin_dominios_lote(
         "uso_misto_sim": {"uso_misto": 1},
         "uso_misto_nao": {"uso_misto": 0},
     }
+    if acao == "ignorar":
+        total = dominios_admin.ignorar_lote(
+            dominios,
+            ator=request.state.user,
+            ip=seguranca.ip_do_cliente(request),
+        )
+        return RedirectResponse(
+            f"/admin/dominios?mensagem={quote(f'{total} domínio(s) ignorado(s) e removido(s).')}",
+            status_code=303,
+        )
     campos = mapa.get(acao)
     if campos is None:
         raise HTTPException(status_code=400, detail="Ação em lote inválida.")
@@ -4193,6 +4223,22 @@ def admin_dominio_verificar(request: Request, dominio: str):
         mensagem = f"Domínio verificado. Redireciona para {destino}."
     return RedirectResponse(
         f"/admin/dominios?mensagem={quote(mensagem)}", status_code=303
+    )
+
+
+@app.post("/admin/dominios/{dominio}/ignorar", dependencies=_admin_csrf())
+def admin_dominio_ignorar(request: Request, dominio: str):
+    try:
+        dominios_admin.ignorar(
+            dominio, ator=request.state.user, ip=seguranca.ip_do_cliente(request)
+        )
+    except ValueError as falha:
+        return RedirectResponse(
+            f"/admin/dominios?erro={quote(str(falha))}", status_code=303
+        )
+    return RedirectResponse(
+        f"/admin/dominios?mensagem={quote('Domínio ignorado e removido da lista.')}",
+        status_code=303,
     )
 
 

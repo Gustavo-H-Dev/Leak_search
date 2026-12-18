@@ -113,8 +113,10 @@ def test_pagina_lista_sugeridos_por_nota_e_barra_nao_admin(ambiente):
     assert sem_papel.get("/dominios").status_code == 403
 
 
-def test_pagina_abre_com_os_dominios_vistos_nas_buscas(ambiente):
+def test_vistos_nas_buscas_fica_no_filtro(ambiente):
     visto = _dominio("visto")
+    sugerido = _dominio("sugerido")
+    _sugerir(sugerido, 70)
     db.registrar_sugestao_dominio(
         visto,
         0,
@@ -127,8 +129,41 @@ def test_pagina_abre_com_os_dominios_vistos_nas_buscas(ambiente):
     admin = TestClient(app)
     _entrar(admin, "admin_http")
     corpo = admin.get("/admin/dominios").text
-    assert visto in corpo
+    assert sugerido in corpo
+    assert visto not in corpo
     assert "Vistos nas buscas" in corpo
+
+    # O filtro mostra os vistos; a rota antiga com status=observado tambem.
+    assert visto in admin.get("/admin/dominios?vistos=so").text
+    assert visto in admin.get("/admin/dominios?status=observado").text
+    assert visto in admin.get("/admin/dominios?vistos=sim").text
+
+
+def test_ignorar_tira_da_tela_e_bloqueia(ambiente):
+    dominio = _dominio("ignorar")
+    outro = _dominio("outro")
+    _sugerir(dominio, 80)
+    _sugerir(outro, 80)
+
+    cliente = TestClient(app)
+    _entrar(cliente, "admin_http")
+    assert dominio in cliente.get("/admin/dominios").text
+
+    resposta = _post(cliente, f"/admin/dominios/{dominio}/ignorar", {})
+    assert resposta.status_code == 303
+    assert db.obter_dominio_suspeito(dominio) is None
+    assert db.dominio_ignorado(dominio) is True
+    corpo = cliente.get(f"/admin/dominios?busca={dominio}").text
+    assert f'href="/admin/dominios/{dominio}"' not in corpo
+    assert f'/admin/dominios/{outro}' in cliente.get("/admin/dominios").text
+
+    # Em lote: o ignorado some e os demais ficam.
+    resposta = _post(
+        cliente, "/admin/dominios/lote", {"dominios": [outro], "acao": "ignorar"}
+    )
+    assert resposta.status_code == 303
+    assert db.obter_dominio_suspeito(outro) is None
+    assert db.dominio_ignorado(outro) is True
 
 
 def test_aprovar_rejeitar_e_aprovar_sem_tipo(ambiente):

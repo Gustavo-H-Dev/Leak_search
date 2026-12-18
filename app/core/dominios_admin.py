@@ -187,6 +187,39 @@ def alterar_lote(dominios, campos: dict, ator: dict | None = None, ip: str = "")
     return total
 
 
+def ignorar(dominio: str, ator: dict | None = None, ip: str = "") -> bool:
+    """Ignora de vez: sai da tela, das buscas novas e do coletor."""
+    dominio = normalizar(dominio)
+    if not dominio_valido(dominio):
+        raise ValueError("Domínio inválido.")
+    if not db.ignorar_dominio(dominio):
+        return False
+    removido = db.remover_dominio_suspeito(dominio)
+    try:
+        db.registrar_auditoria(
+            "dominio_ignorado",
+            actor=ator,
+            alvo_tipo="dominio",
+            alvo_id=dominio,
+            detalhe="removido da lista e ignorado nas próximas buscas",
+            ip=ip,
+        )
+    except Exception:
+        pass
+    return removido
+
+
+def ignorar_lote(dominios, ator: dict | None = None, ip: str = "") -> int:
+    total = 0
+    for dominio in dominios or ():
+        try:
+            if ignorar(dominio, ator=ator, ip=ip):
+                total += 1
+        except ValueError:
+            continue
+    return total
+
+
 def verificar(dominio: str, ator: dict | None = None, ip: str = "") -> dict:
     """Pede ao coletor (K0) para conferir o dominio; nunca faz HTTP aqui."""
     dominio = normalizar(dominio)
