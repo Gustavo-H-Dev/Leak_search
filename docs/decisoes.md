@@ -2335,3 +2335,15 @@ tratamento manual.
 - **Risco assumido:** no Render gratuito o serviço web dorme; o agendador
   embutido só roda enquanto o site estiver acordado. A conta dedicada (B) pode
   ser limitada ou banida pelo Telegram.
+
+## D157 — Contador diário do TinyFish no PostgreSQL
+
+O teto diário (Search e Fetch) zerava a cada deploy porque vivia em memória
+(sem Redis configurado). Agora cada reserva de `reservar_dia_tinyfish()` e
+`reservar_dia_tinyfish_fetch()` vira uma linha da tabela `limite_uso_diario`
+(`chave`, `dia` de Brasília, `total`), incrementada de forma atômica com
+`INSERT ... ON CONFLICT DO UPDATE ... RETURNING`. Todos os processos leem o
+mesmo total, que sobrevive a reinício e deploy; `/limites` mostra esse número
+(e o consumo por etapa da tabela `consumo_api`). A janela de 30/min e as
+estatísticas por minuto continuam no Redis ou na memória, porque só valem para
+o minuto corrente.

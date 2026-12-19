@@ -1,10 +1,11 @@
 """Limite global de requisicoes ao provedor de texto.
 
 O limite e de 30 buscas por minuto no TinyFish para todas as criadoras juntas.
-Com mais de um processo (web, worker, scheduler) um contador em memoria nao
-serve, entao a janela deslizante vive no Redis. Sem Redis, cai para uma janela
-em memoria: continua correta dentro de um processo so, e o proprio Redis e
-necessario para a fila existir.
+O total do dia fica no PostgreSQL, para sobreviver a deploy e reinicio e valer
+para todos os processos. Com mais de um processo (web, worker, scheduler) um
+contador em memoria nao serve para a janela de 60 s, entao ela vive no Redis.
+Sem Redis, cai para uma janela em memoria: continua correta dentro de um
+processo so, e o proprio Redis e necessario para a fila existir.
 
 A janela e deslizante de verdade: 30 requisicoes em qualquer intervalo de 60 s,
 nao 30 por minuto de relogio (que deixaria passar 60 numa virada de minuto).
@@ -217,6 +218,53 @@ class StoreRedis:
         return {"minutos": [int(valor or 0) for valor in valores]}
 
 
+class StoreBanco:
+    """Contador do dia no PostgreSQL; janela por minuto no store de sempre.
+
+    O total do dia precisa valer para todos os processos e nao pode zerar no
+    deploy, entao cada reserva vira uma linha da tabela `limite_uso_diario`.
+    A janela de 60 s e as estatisticas continuam no Redis ou na memoria.
+    """
+
+    def __init__(self, base):
+        self._base = base
+
+    def reservar_dia(self, chave: str, agora: float) -> int:
+        dia = _dia_local(agora)
+        try:
+            from app import db
+
+            return db.reservar_uso_limite(chave, dia)
+        except Exception:
+            logger.warning(
+                "Nao foi possivel contar o uso do dia no PostgreSQL; "
+                "usando o contador local"
+            )
+            return self._base.reservar_dia(chave, agora)
+
+    def total_do_dia(self, chave: str, agora: float) -> int:
+        dia = _dia_local(agora)
+        try:
+            from app import db
+
+            return db.uso_limite_do_dia(chave, dia)
+        except Exception:
+            logger.warning(
+                "Nao foi possivel ler o uso do dia no PostgreSQL; "
+                "usando o contador local"
+            )
+            return self._base.total_do_dia(chave, agora)
+
+    def permitir(self, chave: str, limite: int, agora: float) -> float:
+        return self._base.permitir(chave, limite, agora)
+
+    def registrar_uso(self, chave: str, agora: float) -> None:
+        self._base.registrar_uso(chave, agora)
+
+    def estatisticas(self, chave: str, agora: float) -> dict:
+        return self._base.estatisticas(chave, agora)
+
+
 class Limitador:
     def __init__(
         self,
@@ -270,6 +318,7 @@ def configurar(limitador: Limitador | None) -> None:
 
 def _construir(chave="tinyfish", limite_minuto_fn=None) -> Limitador:
     url = os.getenv("REDIS_URL", "").strip()
+    base = None
     if url:
         try:
             import redis
@@ -278,15 +327,15 @@ def _construir(chave="tinyfish", limite_minuto_fn=None) -> Limitador:
                 url, socket_timeout=2, socket_connect_timeout=2
             )
             cliente.ping()
-            return Limitador(
-                StoreRedis(cliente), chave=chave, limite_minuto_fn=limite_minuto_fn
-            )
+            base = StoreRedis(cliente)
         except Exception:
             logger.warning(
                 "Redis indisponivel para o limite global; usando janela local"
             )
+    if base is None:
+        base = StoreMemoria()
     return Limitador(
-        StoreMemoria(), chave=chave, limite_minuto_fn=limite_minuto_fn
+        StoreBanco(base), chave=chave, limite_minuto_fn=limite_minuto_fn
     )
 
 

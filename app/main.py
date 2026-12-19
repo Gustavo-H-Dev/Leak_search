@@ -3123,19 +3123,36 @@ def revisao(
     # escondido (perfil sem relacao, abaixo do corte ou fora da aba) nao soma.
     nota_custom = max(0, _inteiro(nota, limiar)) if (nota or "").strip() else None
 
+    # A aba Novos tem regra propria (corte, sinais fortes, imagem em duvida)
+    # que nao muda quando a tela esta noutro estado.
+    if status == "pending":
+        pendente_nota_minima = nota_minima
+        pendente_nota_maxima = nota_maxima
+        pendente_sinais_fortes = sinais_fortes
+        pendente_imagem_em_duvida = incluir_imagem_em_duvida
+    else:
+        pendente_nota_minima = nota_custom if nota_custom is not None else limiar
+        pendente_nota_maxima = None
+        pendente_sinais_fortes = (
+            revisao_core.sinais_fortes_condicao()
+            if ordem == "prioridade" and nota_custom is None
+            else None
+        )
+        pendente_imagem_em_duvida = True
+
     def _contar_status(status_alvo, tipo_fonte=""):
         if status_alvo == "pending":
             return db.contar_candidatos_revisao_filtrada(
                 alvo["id"],
                 status=status_alvo,
-                nota_minima=nota_minima,
-                nota_maxima=nota_maxima,
+                nota_minima=pendente_nota_minima,
+                nota_maxima=pendente_nota_maxima,
                 engine=engine,
                 dominio=dominio,
                 desde_iso=desde_iso,
                 tipo_fonte=tipo_fonte,
-                sinais_fortes=sinais_fortes,
-                incluir_imagem_em_duvida=incluir_imagem_em_duvida,
+                sinais_fortes=pendente_sinais_fortes,
+                incluir_imagem_em_duvida=pendente_imagem_em_duvida,
             )
         return db.contar_candidatos_revisao_filtrada(
             alvo["id"],
@@ -3148,7 +3165,7 @@ def revisao(
         )
 
     contagens_fila = {
-        chave: _contar_status(chave, "") for chave in revisao_core.STATUS
+        chave: _contar_status(chave, aba_atual) for chave in revisao_core.STATUS
     }
     contagens_tipo = {
         "rede_social": _contar_status(status, "perfis"),
@@ -4834,11 +4851,21 @@ def buscar_serpapi_formulario():
     "/busca-web",
     response_class=HTMLResponse,
 )
-def pagina_busca_na_web(request: Request, target_user_id: int = 0):
+def pagina_busca_na_web(
+    request: Request,
+    target_user_id: int = 0,
+    mensagem: str = "",
+    erro: str = "",
+):
     # A criadora não escolhe provedor nem vê cotas: a busca é invisível para ela.
     if request.state.user["role"] == "cliente":
         return RedirectResponse("/revisao", status_code=303)
-    return _contexto_serpapi(request, target_user_id=target_user_id)
+    return _contexto_serpapi(
+        request,
+        target_user_id=target_user_id,
+        mensagem=mensagem,
+        erro=erro,
+    )
 
 
 LIMITES_REGISTROS_TINYFISH = 50
@@ -4922,8 +4949,9 @@ def _contexto_limites(
     except Exception:
         logger.warning("Não foi possível ler o consumo de hoje", exc_info=True)
         consumo_hoje = {"serpapi": 0, "tinyfish_search": 0, "tinyfish_fetch": 0}
-    # O contador em memória zera num reinício e pode viver noutro processo;
-    # o consumo gravado no banco não. A tela mostra o maior entre os dois.
+    # O contador do dia fica no PostgreSQL e vale para todos os processos e
+    # deploys; `consumo_api` guarda o consumo por etapa. A tela mostra o maior
+    # entre os dois.
     uso_dia_app = max(
         limite_taxa.uso_do_dia(), int(consumo_hoje.get("tinyfish_search", 0))
     )
@@ -5112,6 +5140,15 @@ def _progresso_do_status(user_id, base):
     return registrar
 
 
+@app.get("/buscar-vazamentos")
+def buscar_vazamentos_formulario(target_user_id: int = 0):
+    """Atualizar a página depois do POST volta para a página de busca."""
+    return RedirectResponse(
+        "/busca-web?" + urlencode({"target_user_id": target_user_id}),
+        status_code=303,
+    )
+
+
 @app.post(
     "/buscar-vazamentos",
     response_class=HTMLResponse,
@@ -5125,20 +5162,28 @@ async def buscar_vazamentos(
     """A única busca do site: onboarding, página web e agendador no mesmo caminho.
 
     O provedor, o período, os termos e os sites não vêm da tela: são os mesmos
-    que o onboarding usa, escolhidos pelo servidor.
+    que o onboarding usa, escolhidos pelo servidor. A resposta é um
+    redirecionamento (POST/Redirect/GET): atualizar a página não reenvia o
+    formulário e não começa outra busca; só mostra o progresso já salvo.
     """
     alvo = _usuario_alvo_busca(request, target_user_id)
     target_user_id = alvo["id"]
 
-    def erro(mensagem):
-        return _contexto_serpapi(request, target_user_id, erro=mensagem)
+    def voltar(**parametros):
+        return RedirectResponse(
+            "/busca-web?"
+            + urlencode({"target_user_id": target_user_id, **parametros}),
+            status_code=303,
+        )
 
     if not _perfil_pronto_para_busca(alvo):
-        return erro("Complete o nome público e a arroba no perfil de busca.")
+        return voltar(
+            erro="Complete o nome público e a arroba no perfil de busca."
+        )
     ok, mensagem = _iniciar_busca_de_vazamentos(alvo, tarefas)
     if not ok:
-        return erro(mensagem)
-    return _contexto_serpapi(request, target_user_id, mensagem=mensagem)
+        return voltar(erro=mensagem)
+    return voltar(mensagem=mensagem)
 
 
 @app.get("/busca-vazamentos/status")

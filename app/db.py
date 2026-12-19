@@ -680,6 +680,7 @@ def iniciar_banco():
         _criar_tabelas_dominios(conn)
         _criar_tabelas_reupload(conn)
         _criar_tabelas_telegram(conn)
+        _criar_tabelas_limite_taxa(conn)
     _migrar_paginas_oficiais_legadas()
     _migrar_usuarios()
     _migrar_identidade_externa()
@@ -1204,6 +1205,7 @@ def _iniciar_banco_postgresql():
         _criar_tabelas_dominios(conn)
         _criar_tabelas_reupload(conn)
         _criar_tabelas_telegram(conn)
+        _criar_tabelas_limite_taxa(conn)
 
 
 COLUNAS_BUSCA_PROVEDORES = {
@@ -9518,6 +9520,53 @@ def listar_perfil_descoberta(criadora_id, limite=50):
                 (criadora_id, max(1, min(500, int(limite or 50)))),
             ).fetchall()
         ]
+
+
+def _criar_tabelas_limite_taxa(conn):
+    """Contador diario do limite global dos provedores (Search e Fetch).
+
+    Fica no banco, e nao em memoria ou Redis, para sobreviver a deploy e
+    reinicio e valer para todos os processos que chamam o provedor.
+    """
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS limite_uso_diario (
+            chave TEXT NOT NULL,
+            dia TEXT NOT NULL,
+            total INTEGER NOT NULL DEFAULT 0,
+            atualizado_em TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (chave, dia)
+        )
+        """
+    )
+
+
+def reservar_uso_limite(chave, dia, quantidade=1):
+    """Soma ao contador do dia e devolve o total de hoje (atualizado)."""
+    quantidade = max(1, int(quantidade or 1))
+    with conexao() as conn:
+        linha = conn.execute(
+            """
+            INSERT INTO limite_uso_diario (chave, dia, total, atualizado_em)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT (chave, dia) DO UPDATE
+            SET total = limite_uso_diario.total + excluded.total,
+                atualizado_em = excluded.atualizado_em
+            RETURNING total
+            """,
+            (str(chave or "")[:40], str(dia or ""), quantidade, _agora_utc()),
+        ).fetchone()
+    return int(linha["total"] or 0) if linha else quantidade
+
+
+def uso_limite_do_dia(chave, dia):
+    """Total do dia ja contado no banco, sem reservar nada."""
+    with conexao() as conn:
+        linha = conn.execute(
+            "SELECT total FROM limite_uso_diario WHERE chave = ? AND dia = ?",
+            (str(chave or "")[:40], str(dia or "")),
+        ).fetchone()
+    return int(linha["total"] or 0) if linha else 0
 
 
 def registrar_consumo_api(criadora_id, etapa, provedor, quantidade=1):

@@ -766,7 +766,9 @@ def test_busca_na_web_e_busca_inicial_disparam_o_mesmo_trabalho(criadora):
             follow_redirects=False,
         )
         do_onboarding = executar.call_args
-    assert resposta.status_code == 200
+    # O POST redireciona para a página de busca: atualizar não reenvia o formulário.
+    assert resposta.status_code == 303
+    assert resposta.headers["location"].startswith("/busca-web?")
     assert da_web.args[1] == do_onboarding.args[1] == "serpapi"
     assert da_web.args[2] == do_onboarding.args[2]
     assert da_web.args[3] == do_onboarding.args[3]

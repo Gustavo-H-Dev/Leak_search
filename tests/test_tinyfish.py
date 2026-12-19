@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 import httpx
 
+from app import db
 from app.core import limite_taxa, tinyfish
 
 
@@ -190,6 +191,43 @@ class TinyFishTest(unittest.TestCase):
             with self.assertRaises(tinyfish.TinyFishSemCreditos) as erro:
                 tinyfish.pesquisar("ana vazado")
         self.assertIn("sem saldo", str(erro.exception))
+
+
+def test_contador_do_dia_fica_no_banco_e_sobrevive_a_reinicio(tmp_path):
+    agora = {"valor": 1764000000.0}
+    with (
+        patch.object(db, "CAMINHO_DB", tmp_path / "limites.db"),
+        patch.dict(os.environ, {"APP_TESTES_SQLITE": "1"}),
+    ):
+        db.iniciar_banco()
+        primeiro = limite_taxa.Limitador(
+            limite_taxa.StoreBanco(limite_taxa.StoreMemoria()),
+            relogio=lambda: agora["valor"],
+        )
+        limite_taxa.configurar(primeiro)
+        try:
+            assert limite_taxa.reservar_dia_tinyfish() == 1
+            assert limite_taxa.reservar_dia_tinyfish() == 2
+            # Outro processo (ou o mesmo depois do deploy) ve o mesmo total.
+            segundo = limite_taxa.Limitador(
+                limite_taxa.StoreBanco(limite_taxa.StoreMemoria()),
+                relogio=lambda: agora["valor"],
+            )
+            limite_taxa.configurar(segundo)
+            assert limite_taxa.uso_do_dia() == 2
+            assert limite_taxa.reservar_dia_tinyfish() == 3
+            assert limite_taxa.uso_do_dia() == 3
+        finally:
+            limite_taxa.configurar(None)
+        # Fetch tem contador proprio, na mesma tabela.
+        fetch = limite_taxa.StoreBanco(limite_taxa.StoreMemoria())
+        assert fetch.reservar_dia("tinyfish_fetch", agora["valor"]) == 1
+        assert fetch.reservar_dia("tinyfish_fetch", agora["valor"]) == 2
+        assert fetch.total_do_dia("tinyfish_fetch", agora["valor"]) == 2
+        # No dia seguinte comeca de zero, sem apagar o historico.
+        agora["valor"] += 86400
+        assert fetch.total_do_dia("tinyfish_fetch", agora["valor"]) == 0
+        assert fetch.reservar_dia("tinyfish_fetch", agora["valor"]) == 1
 
 
 if __name__ == "__main__":

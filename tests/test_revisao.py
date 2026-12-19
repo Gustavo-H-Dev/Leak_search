@@ -631,6 +631,61 @@ def test_contadores_das_abas_seguem_os_mesmos_filtros_da_lista(ambiente):
     assert "Perfis parecidos (0)" in tudo
 
 
+def test_contadores_de_novos_seguem_a_regra_da_fila_em_todos_os_estados(ambiente):
+    _semear(
+        ambiente.ana,
+        [
+            {"url": "https://site-vazado.com/fora", "nota": 90},
+            {"url": "https://site-vazado.com/baixo", "nota": 10},
+        ],
+    )
+    ids = _ids(ambiente.ana)
+    _acao(ambiente.cliente, [ids["https://site-vazado.com/fora"]], "leaked")
+
+    # Na tela de "No ar", a aba Novos continua contando só o que a fila de
+    # Novos mostraria: o item abaixo do corte não soma.
+    no_ar = ambiente.cliente.get("/revisao?status=leaked").text
+    assert "No ar (1)" in no_ar
+    assert "Novos (0)" in no_ar
+
+
+def test_resumo_da_busca_mostra_a_conta_fechada_e_a_fila_atual(ambiente):
+    _semear(
+        ambiente.ana,
+        [
+            {"url": "https://site-vazado.com/um", "nota": 90},
+            {"url": "https://site-vazado.com/baixo", "nota": 10},
+        ],
+    )
+    db.salvar_status_busca_usuario(
+        ambiente.ana,
+        f"vazamento_status_{ambiente.ana}",
+        json.dumps(
+            {
+                "estado": "ok",
+                "iniciado": 1,
+                "fim": 2,
+                "resumo": {
+                    "unicos": 679,
+                    "novos": 0,
+                    "atualizados": 1,
+                    "oficiais": 9,
+                    "descartados": 670,
+                },
+            }
+        ),
+    )
+    pagina = ambiente.cliente.get("/revisao").text
+    assert "679 resultado(s) único(s)" in pagina
+    assert "0 novo(s) na Revisão" in pagina
+    assert "1 já conhecido(s) atualizado(s)" in pagina
+    assert "9 página(s) sua(s) fora da Revisão" in pagina
+    assert "670 descartado(s)" in pagina
+    # O número da fila bate com a aba Novos logo abaixo.
+    assert "Novos (1)" in pagina
+    assert "Na fila de Novos agora: <strong>1</strong>" in pagina
+
+
 def test_aba_oficiais_mostra_paginas_cadastradas(ambiente):
     _semear(
         ambiente.ana,

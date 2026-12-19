@@ -127,12 +127,28 @@
     </p>
     <p class="ds-dica">Fale com a equipe pelo WhatsApp que a gente tenta de novo.</p>
     {% else %}
+    {% set resumo_unicos = resumo_busca.get("unicos", 0)|int %}
+    {% set resumo_novos = resumo_busca.get("novos", 0)|int %}
+    {% set resumo_atualizados = resumo_busca.get("atualizados", 0)|int %}
+    {% set resumo_oficiais = resumo_busca.get("oficiais", 0)|int %}
+    {% set resumo_descartados = resumo_busca.get("descartados", 0)|int %}
+    {% if resumo_unicos %}
     <p class="ds-card__texto">
-      A busca terminou com <strong>{{ resumo_busca.get("novos", 0) }} resultado(s) novo(s)</strong>
-      de {{ resumo_busca.get("unicos", 0) }} encontrado(s).
-      {% if resumo_busca.get("oficiais") %}{{ resumo_busca.get("oficiais") }} página(s) sua(s) foram deixadas de fora.{% endif %}
+      A última busca encontrou <strong>{{ resumo_unicos }} resultado(s) único(s)</strong>:
+      {{ resumo_novos }} novo(s) na Revisão,
+      {{ resumo_atualizados }} já conhecido(s) atualizado(s),
+      {{ resumo_oficiais }} página(s) sua(s) fora da Revisão e
+      {{ resumo_descartados }} descartado(s) por ficarem abaixo da nota mínima ou sem relação com você.
     </p>
-    <p class="ds-dica">O que ficou abaixo da nota mínima não aparece aqui. Você pode rodar outra busca quando quiser pelo botão da equipe.</p>
+    {% else %}
+    <p class="ds-card__texto">
+      A última busca terminou com <strong>{{ resumo_novos }} resultado(s) novo(s)</strong> na Revisão.
+    </p>
+    {% endif %}
+    <p class="ds-card__texto">
+      Na fila de Novos agora: <strong>{{ contagens.get("pending", 0) }}</strong> resultado(s){% if aba_atual %} nesta aba{% endif %}.
+    </p>
+    <p class="ds-dica">Os descartados não aparecem na Revisão. Você pode rodar outra busca quando quiser pelo botão da equipe.</p>
     {% endif %}
   </section>
 
