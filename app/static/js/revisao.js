@@ -36,7 +36,7 @@
     if (rejeicoes) rejeicoes.value = JSON.stringify(dados.rejeicoes || []);
     if (faixas) faixas.value = JSON.stringify(dados.faixas_anteriores || {});
     if (imagemUndo) imagemUndo.value = "";
-    if (texto) texto.textContent = "Revisão salva. Dá para desfazer por alguns segundos.";
+    if (texto) texto.textContent = dados.mensagem || "Revisão salva. Dá para desfazer por alguns segundos.";
     barra.hidden = false;
     barra.scrollIntoView({ block: "nearest", behavior: "smooth" });
     if (temporizador) clearTimeout(temporizador);
@@ -147,6 +147,120 @@
     });
     atualizarLote();
   }
+
+  // Remove só os cards que foram marcados como oficiais/página da criadora;
+  // os outros resultados da fila continuam na tela.
+  function removerCardsDosIds(ids) {
+    var marcados = {};
+    (ids || []).forEach(function (id) { marcados[String(id)] = true; });
+    if (!Object.keys(marcados).length) return;
+    document.querySelectorAll("[data-card-revisao]").forEach(function (card) {
+      var lista = (card.dataset.candidatoIds || "").split(",");
+      var contem = lista.some(function (id) {
+        return marcados[String(id).trim()];
+      });
+      if (contem) card.remove();
+    });
+  }
+
+  function ligarBotaoEnviado(form) {
+    form.querySelectorAll("button[name]").forEach(function (botao) {
+      botao.addEventListener("click", function () {
+        form.dataset.enviadoNome = botao.name;
+        form.dataset.enviadoValor = botao.value;
+      });
+    });
+  }
+
+  function corpoComBotao(form, evento) {
+    var corpo = new FormData(form);
+    var enviado = evento.submitter || null;
+    if (enviado && enviado.name) {
+      corpo.append(enviado.name, enviado.value);
+    } else if (form.dataset.enviadoNome) {
+      corpo.append(form.dataset.enviadoNome, form.dataset.enviadoValor || "");
+    }
+    return corpo;
+  }
+
+  document.querySelectorAll("form[data-pagina-minha]").forEach(function (form) {
+    form.addEventListener("submit", async function (evento) {
+      evento.preventDefault();
+      var card = form.closest("[data-card-revisao]");
+      var erro = (card && card.querySelector("[data-erro]")) || form.querySelector("[data-erro]");
+      var botoes = form.querySelectorAll("button");
+      var textos = {};
+      botoes.forEach(function (botao) {
+        botao.disabled = true;
+        botao.setAttribute("aria-busy", "true");
+        textos[botao.id] = botao.textContent;
+        botao.textContent = "Salvando...";
+      });
+      if (erro) erro.textContent = "";
+      try {
+        var resposta = await fetch(form.action, {
+          method: "POST",
+          body: new FormData(form),
+          headers: { Accept: "application/json" },
+          credentials: "same-origin",
+        });
+        var dados = await resposta.json().catch(function () { return {}; });
+        if (!resposta.ok || !dados.ok) {
+          throw new Error(dados.erro || "Não foi possível cadastrar esta página.");
+        }
+        removerCardsDosIds(dados.ids || []);
+        if (dados.anteriores || dados.paginas_criadas) mostrarDesfazer(dados);
+        if (!card) {
+          form.querySelectorAll("input[name='url']").forEach(function (campo) {
+            campo.value = "";
+          });
+        }
+        if (erro) erro.textContent = dados.mensagem || "Pronto!";
+      } catch (falha) {
+        if (erro) erro.textContent = falha.message || "Não foi possível salvar agora.";
+      } finally {
+        botoes.forEach(function (botao) {
+          botao.disabled = false;
+          botao.removeAttribute("aria-busy");
+          botao.textContent = textos[botao.id];
+        });
+      }
+    });
+  });
+
+  document.querySelectorAll("form[data-perfil-falso]").forEach(function (form) {
+    ligarBotaoEnviado(form);
+    form.addEventListener("submit", async function (evento) {
+      evento.preventDefault();
+      var card = form.closest("[data-card-revisao]");
+      var erro = card ? card.querySelector("[data-erro]") : null;
+      var botoes = form.querySelectorAll("button");
+      botoes.forEach(function (botao) {
+        botao.disabled = true;
+        botao.setAttribute("aria-busy", "true");
+      });
+      if (erro) erro.textContent = "";
+      try {
+        var resposta = await fetch(form.action, {
+          method: "POST",
+          body: corpoComBotao(form, evento),
+          headers: { Accept: "application/json" },
+          credentials: "same-origin",
+        });
+        var dados = await resposta.json().catch(function () { return {}; });
+        if (!resposta.ok || !dados.ok) {
+          throw new Error(dados.erro || "Não foi possível salvar agora.");
+        }
+        removerCardsDosIds(dados.ids || []);
+        if (dados.anteriores || dados.paginas_criadas) mostrarDesfazer(dados);
+      } catch (falha) {
+        if (erro) erro.textContent = falha.message || "Não foi possível salvar agora.";
+        botoes.forEach(function (botao) { botao.disabled = false; });
+      } finally {
+        botoes.forEach(function (botao) { botao.removeAttribute("aria-busy"); });
+      }
+    });
+  });
 
   document.querySelectorAll("form[data-revisao]").forEach(function (form) {
     // FormData nao inclui o botao que submeteu; guardamos o valor do "status".

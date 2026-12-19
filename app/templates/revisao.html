@@ -505,7 +505,7 @@
       Achou um perfil ou uma página sua que não estava cadastrada? Cole o
       endereço e nós cuidamos do resto.
     </p>
-    <form class="mt-3 grid gap-2" method="post" action="/revisao/pagina-minha">
+    <form class="mt-3 grid gap-2" method="post" action="/revisao/pagina-minha" data-pagina-minha>
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
       <div class="ds-campo">
@@ -521,6 +521,7 @@
           <option value="pagina">Só página oficial</option>
         </select>
       </div>
+      <p class="ds-dica m-0" data-erro role="status" aria-live="polite"></p>
       <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Salvar</button>
     </form>
   </details>
@@ -557,6 +558,7 @@
     and status_atual == "pending"
     and candidato.imagem_faixa in ("duvida", "sem_imagem") %}
   <article class="ds-card ds-card--resultado min-w-0" data-card-revisao data-faixa="{{ candidato.prioridade_faixa }}"
+           data-candidato-ids="{{ grupo.ids|join(',') }}"
            {%- if imagem_em_duvida %} data-item-imagem{% endif %}
            aria-labelledby="candidato-{{ candidato.id }}">
     <header class="ds-card__cabecalho">
@@ -736,7 +738,7 @@
     </p>
     {% else %}
     {% if candidato.eh_perfil %}
-    <form class="mt-3 grid gap-2" method="post" action="/revisao/perfil-falso">
+    <form class="mt-3 grid gap-2" method="post" action="/revisao/perfil-falso" data-perfil-falso>
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
       <input type="hidden" name="candidato_id" value="{{ candidato.id }}">
@@ -809,7 +811,7 @@
         Vamos cadastrar como sua e tirar da sua lista. Em sites
         compartilhados, cadastramos só esta página.
       </p>
-      <form class="mt-2 grid gap-2" method="post" action="/revisao/pagina-minha">
+      <form class="mt-2 grid gap-2" method="post" action="/revisao/pagina-minha" data-pagina-minha data-candidato-form>
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
         <input type="hidden" name="candidato_id" value="{{ candidato.id }}">

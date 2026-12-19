@@ -3897,19 +3897,38 @@ def acao_perfil_parecido(
     if candidato is None:
         raise HTTPException(status_code=404, detail="Candidato não encontrado.")
     dados = dict(candidato)
+    quer_json = "application/json" in request.headers.get("accept", "")
     if acao == "meu":
-        resultado = pagina_minha_core.cadastrar(
-            alvo["id"],
-            dados.get("url") or "",
-            modo="perfil",
-            candidato_id=candidato_id,
-            ator=request.state.user,
-            ip=seguranca.ip_do_cliente(request),
+        try:
+            resultado = pagina_minha_core.cadastrar(
+                alvo["id"],
+                dados.get("url") or "",
+                modo="perfil",
+                candidato_id=candidato_id,
+                ator=request.state.user,
+                ip=seguranca.ip_do_cliente(request),
+            )
+        except ValueError as falha:
+            if quer_json:
+                return JSONResponse({"ok": False, "erro": str(falha)}, status_code=400)
+            return _voltar_para_revisao(alvo["id"], str(falha))
+        paginas_criadas = (
+            [{"pagina": resultado["url"], "url": resultado["url"]}]
+            if resultado.get("criado_pagina")
+            else []
         )
+        if quer_json:
+            return JSONResponse(
+                {
+                    "ok": True,
+                    "acao": "meu",
+                    **resultado,
+                    "paginas_criadas": paginas_criadas,
+                }
+            )
         return _voltar_para_revisao(
             alvo["id"],
             resultado["mensagem"],
-            aba="perfis",
             pagina_url=resultado["url"],
             pagina_ids=",".join(str(item) for item in resultado["ids"]),
         )
@@ -3942,18 +3961,31 @@ def acao_perfil_parecido(
             detalhe=f"criadora {alvo['id']} marcou perfil parecido como cópia",
             ip=seguranca.ip_do_cliente(request),
         )
-        return _voltar_para_revisao(
-            alvo["id"],
-            "Anotado. A equipe vai tratar este perfil como uma cópia.",
-            aba="perfis",
-        )
+        mensagem = "Anotado. A equipe vai tratar este perfil como uma cópia."
+        if quer_json:
+            return JSONResponse(
+                {
+                    "ok": True,
+                    "acao": "copia",
+                    "mensagem": mensagem,
+                    "ids": [int(candidato_id)],
+                }
+            )
+        return _voltar_para_revisao(alvo["id"], mensagem)
     if acao == "sem_relacao":
         db.atualizar_status_candidato(candidato_id, alvo["id"], "not_me")
-        return _voltar_para_revisao(
-            alvo["id"],
-            "Tudo bem, tiramos este perfil da sua lista.",
-            aba="perfis",
-        )
+        mensagem = "Tudo bem, tiramos este perfil da sua lista."
+        if quer_json:
+            return JSONResponse(
+                {
+                    "ok": True,
+                    "acao": "sem_relacao",
+                    "mensagem": mensagem,
+                    "ids": [int(candidato_id)],
+                    "anteriores": {str(candidato_id): dados.get("status") or "pending"},
+                }
+            )
+        return _voltar_para_revisao(alvo["id"], mensagem)
     raise HTTPException(status_code=400, detail="Ação inválida.")
 
 
@@ -3967,6 +3999,7 @@ def cadastrar_pagina_minha(
 ):
     """Cadastra uma pagina/perfil que a criadora reconheceu como dela (#34)."""
     alvo = _usuario_alvo_busca(request, target_user_id)
+    quer_json = "application/json" in request.headers.get("accept", "")
     try:
         resultado = pagina_minha_core.cadastrar(
             alvo["id"],
@@ -3977,11 +4010,25 @@ def cadastrar_pagina_minha(
             ip=seguranca.ip_do_cliente(request),
         )
     except ValueError as falha:
+        if quer_json:
+            return JSONResponse({"ok": False, "erro": str(falha)}, status_code=400)
         return _voltar_para_revisao(alvo["id"], str(falha))
+    paginas_criadas = (
+        [{"pagina": resultado["url"], "url": resultado["url"]}]
+        if resultado.get("criado_pagina")
+        else []
+    )
+    if quer_json:
+        return JSONResponse(
+            {
+                "ok": True,
+                **resultado,
+                "paginas_criadas": paginas_criadas,
+            }
+        )
     return _voltar_para_revisao(
         alvo["id"],
         resultado["mensagem"],
-        aba="perfis" if resultado["modo"] == "perfil" else "",
         pagina_url=resultado["url"],
         pagina_ids=",".join(str(item) for item in resultado["ids"]),
     )
