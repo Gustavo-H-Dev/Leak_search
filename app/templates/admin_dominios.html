@@ -19,11 +19,11 @@
       Domínios
     </h1>
     <p class="ds-card__texto">
-      Uma página só para todos os domínios: os sugeridos, os aprovados, os
-      rejeitados e os de foco. Domínios aprovados somam na nota; os de foco
-      entram em toda busca com prioridade. Os vistos nas buscas ficam no filtro
-      <strong>Vistos nas buscas</strong> e podem ser ignorados. Clique em um
-      domínio para ver todos os dados.
+      Uma página só para todos os domínios que apareceram nas buscas, mais os
+      sugeridos, aprovados, rejeitados e de foco. Domínios aprovados somam na
+      nota; os de foco entram em toda busca com prioridade. Nada é omitido
+      sozinho: só você escolhe, em cada domínio, se ele deve ser
+      <strong>omitido da busca</strong>. Clique em um domínio para ver todos os dados.
       {% if not coletor_disponivel %}
       <strong>O coletor está desligado; nada é acessado até você ligar abaixo.</strong>
       {% endif %}
@@ -38,7 +38,7 @@
   {% if erro %}<p class="ds-alerta ds-alerta--erro" role="alert">{{ erro }}</p>{% endif %}
 
   <nav class="flex flex-wrap gap-2" aria-label="Status dos domínios">
-    {% for chave in ["sugerido", "aprovado", "rejeitado"] %}
+    {% for chave in ["observado", "sugerido", "aprovado", "rejeitado"] %}
     <a class="ds-btn ds-btn--pequeno {% if filtros.status == chave %}ds-btn--primario{% else %}ds-btn--fantasma{% endif %}"
        href="/admin/dominios?status={{ chave }}&{{ consulta_filtros }}">
       {{ rotulos[chave] }} ({{ contagens.get(chave, 0) }})
@@ -86,9 +86,8 @@
       <div class="ds-campo">
         <label class="ds-rotulo" for="filtro-vistos">Vistos nas buscas</label>
         <select class="ds-input" id="filtro-vistos" name="vistos">
-          <option value=""{% if not filtros.vistos %} selected{% endif %}>Ocultar (padrão)</option>
-          <option value="sim"{% if filtros.vistos == "sim" %} selected{% endif %}>Mostrar junto</option>
-          <option value="so"{% if filtros.vistos == "so" %} selected{% endif %}>Só eles ({{ contagens.get("observado", 0) }})</option>
+          <option value=""{% if not filtros.vistos %} selected{% endif %}>Mostrar todos (padrão)</option>
+          <option value="so"{% if filtros.vistos == "so" %} selected{% endif %}>Só vistos nas buscas ({{ contagens.get("observado", 0) }})</option>
         </select>
       </div>
     </div>
@@ -100,7 +99,7 @@
 
   <form id="lote-form" class="ds-card flex flex-wrap items-end gap-2"
         method="post" action="/admin/dominios/lote"
-        onsubmit="if (document.getElementById('lote-acao').value === 'ignorar') return confirm('Ignorar os domínios marcados? Eles saem da tela e não voltam nas próximas buscas.');">
+        onsubmit="if (document.getElementById('lote-acao').value === 'ignorar') return confirm('Omitir os domínios marcados das próximas buscas? Eles continuam na lista.');">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div class="ds-campo">
       <label class="ds-rotulo" for="lote-acao">Ação em lote</label>
@@ -112,7 +111,8 @@
         <option value="rejeitar">Rejeitar</option>
         <option value="uso_misto_sim">Marcar uso misto</option>
         <option value="uso_misto_nao">Tirar uso misto</option>
-        <option value="ignorar">Ignorar (tirar da tela)</option>
+        <option value="ignorar">Omitir da busca</option>
+        <option value="nao_ignorar">Voltar a mostrar na busca</option>
       </select>
     </div>
     <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Aplicar aos marcados</button>
@@ -132,6 +132,7 @@
         <span class="ds-badge ds-badge--alerta">{{ rotulos.get(item.status, item.status) }}</span>
         {% if item.foco %}<span class="ds-badge ds-badge--sucesso">foco</span>{% endif %}
         {% if item.uso_misto %}<span class="ds-badge ds-badge--alerta">uso misto</span>{% endif %}
+        {% if item.omitido %}<span class="ds-badge ds-badge--perigo">omitido da busca</span>{% endif %}
         <span class="ds-badge ds-badge--info">ativo: {{ item.ativo }}</span>
       </p>
       <p class="ds-lista__texto m-0">

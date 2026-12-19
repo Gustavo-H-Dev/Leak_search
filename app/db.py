@@ -2445,6 +2445,33 @@ def listar_dominios_ignorados():
         ]
 
 
+def permitir_dominio(dominio):
+    """Tira o dominio da lista de omitidos: ele volta a aparecer nas buscas."""
+    dominio = (dominio or "").strip().lower()
+    if not dominio:
+        return False
+    with conexao() as conn:
+        cur = conn.execute(
+            "DELETE FROM dominio_ignorado WHERE dominio = ?", (dominio,)
+        )
+        return cur.rowcount > 0
+
+
+def limpar_dominios_ignorados(dominios):
+    """Remove da lista de omitidos os dominios que vieram de listas antigas."""
+    total = 0
+    with conexao() as conn:
+        for dominio in dominios or ():
+            dominio = (dominio or "").strip().lower()
+            if not dominio:
+                continue
+            cur = conn.execute(
+                "DELETE FROM dominio_ignorado WHERE dominio = ?", (dominio,)
+            )
+            total += cur.rowcount
+    return total
+
+
 def registrar_execucao_dominio(dominio, execucao_id, criadora_id, aparicoes, nota):
     """Guarda (uma vez por execucao) que o dominio apareceu, para as contagens."""
     with conexao() as conn:
@@ -2455,8 +2482,10 @@ def registrar_execucao_dominio(dominio, execucao_id, criadora_id, aparicoes, not
             VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT (dominio, execucao_id) DO UPDATE SET
                 criadora_id = excluded.criadora_id,
-                aparicoes = excluded.aparicoes,
-                nota = excluded.nota
+                aparicoes = CASE WHEN excluded.aparicoes > dominio_execucao.aparicoes
+                    THEN excluded.aparicoes ELSE dominio_execucao.aparicoes END,
+                nota = CASE WHEN excluded.nota > dominio_execucao.nota
+                    THEN excluded.nota ELSE dominio_execucao.nota END
             """,
             (
                 (dominio or "").strip().lower(),

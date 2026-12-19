@@ -56,7 +56,7 @@ def _dominio_unico(nome="site") -> str:
     return f"{nome}-{uuid.uuid4().hex[:8]}.example"
 
 
-def test_dominio_ignorado_nunca_e_sugerido():
+def test_plataforma_comum_aparece_mas_nunca_e_sugerida():
     criadora_id = _criadora()
     url = "https://tiktok.com/@morph1ne/video/123"
     for _ in range(2):
@@ -66,8 +66,55 @@ def test_dominio_ignorado_nunca_e_sugerido():
         )
         assert _avaliar(execucao) == []
 
-    assert db.obter_dominio_suspeito("tiktok.com") is None
-    assert db.contagens_do_dominio("tiktok.com")["execucoes"] == 0
+    # A plataforma aparece na lista para o operador decidir se omite.
+    registro = db.obter_dominio_suspeito("tiktok.com")
+    assert registro is not None
+    assert registro["status"] == "observado"
+    assert db.contagens_do_dominio("tiktok.com")["execucoes"] == 2
+    assert "tiktok.com" not in {
+        item["dominio"] for item in db.listar_dominios_suspeitos("sugerido")
+    }
+
+
+def test_dominios_de_resultados_descartados_entram_na_lista():
+    criadora_id = _criadora()
+    execucao = db.criar_busca_execucao(criadora_id, "teste", ["vazado"])
+    itens = [
+        {
+            "dominio": dominio,
+            "url": f"https://{dominio}/album/123",
+            "titulo": "Music",
+            "trecho": "ouca agora",
+        }
+        for dominio in (
+            "music.youtube.com",
+            "music.apple.com",
+            "open.spotify.com",
+        )
+    ]
+    dominios_suspeitos.registrar_dominios_resultados(
+        execucao,
+        itens,
+        arrobas=["Morph1ne2.0"],
+        variantes=("morph1ne",),
+        nome_base="morph1ne",
+    )
+    for dominio in ("music.youtube.com", "music.apple.com", "open.spotify.com"):
+        registro = db.obter_dominio_suspeito(dominio)
+        assert registro is not None, dominio
+        assert registro["status"] == "observado"
+        assert registro["n_aparicoes"] == 1
+
+
+def test_boot_limpa_omissoes_automaticas_antigas():
+    criadora_id = _criadora()
+    db.ignorar_dominio("youtube.com")
+    db.ignorar_dominio("meu-site.example")
+    dominios_suspeitos.garantir_seed()
+    # A plataforma que era omitida sozinha volta a aparecer; a escolha do
+    # operador em outro dominio continua valendo.
+    assert db.dominio_ignorado("youtube.com") is False
+    assert db.dominio_ignorado("meu-site.example") is True
 
 
 def test_uma_aparicao_em_uma_execucao_nao_e_sugerido():

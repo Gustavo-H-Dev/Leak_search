@@ -132,6 +132,7 @@
     {% set resumo_atualizados = resumo_busca.get("atualizados", 0)|int %}
     {% set resumo_oficiais = resumo_busca.get("oficiais", 0)|int %}
     {% set resumo_descartados = resumo_busca.get("descartados", 0)|int %}
+    {% set resumo_omitidos = resumo_busca.get("omitidos", 0)|int %}
     {% if resumo_unicos %}
     <p class="ds-card__texto">
       A última busca encontrou <strong>{{ resumo_unicos }} resultado(s) único(s)</strong>:
@@ -140,6 +141,11 @@
       {{ resumo_oficiais }} página(s) sua(s) fora da Revisão e
       {{ resumo_descartados }} descartado(s) por ficarem abaixo da nota mínima ou sem relação com você.
     </p>
+    {% if resumo_omitidos %}
+    <p class="ds-card__texto">
+      {{ resumo_omitidos }} resultado(s) ficaram de fora porque você marcou o domínio como omitido nas buscas.
+    </p>
+    {% endif %}
     {% else %}
     <p class="ds-card__texto">
       A última busca terminou com <strong>{{ resumo_novos }} resultado(s) novo(s)</strong> na Revisão.

@@ -323,6 +323,17 @@ A partir de 3, a resposta sugere ignorar o domínio; a tela mostra o aviso com
 "Ignorar domínio" (grava em `dominio_ignorado`) e "Agora não". A decisão é
 sempre da criadora; nada é ignorado sozinho.
 
+### D158 — Todo domínio visto aparece; omitir é escolha do operador
+
+A lista `/admin/dominios` mostra todos os domínios que vieram nas buscas,
+inclusive YouTube, Apple Music, Spotify, resultados oficiais, descartados e
+os antigos "ignorados". O seed e `IGNORADOS_PADRAO` não omitem mais nada
+sozinhos (o boot limpa essas omissões antigas); plataformas comuns só não viram
+sugestão automática. O operador marca "Omitir da busca" (grava em
+`dominio_ignorado`) ou "Voltar a mostrar na busca" (remove de lá). O domínio
+omitido continua listado com o selo "omitido da busca", e a busca deixa de
+salvar resultados dele (`resumo["omitidos"]`).
+
 ### D31 — Link externo e conteúdo adulto
 
 Nenhum título é link direto. Abrir o site exige abrir o `<details>` "Abrir site

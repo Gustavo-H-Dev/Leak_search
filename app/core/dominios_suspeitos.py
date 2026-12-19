@@ -35,7 +35,9 @@ TIPOS = (
 STATUS = ("observado", "sugerido", "aprovado", "rejeitado")
 TIPOS_HOSPEDAGEM = ("hospedagem_arquivos", "indice_albuns")
 
-# Plataformas que nunca devem ser sugeridas (somadas ao arquivo de seed).
+# Plataformas conhecidas que nunca viram sugestao automatica de vazamento.
+# Elas continuam aparecendo na lista de dominios como "vistos nas buscas" e
+# so o operador decide se devem ser omitidas das buscas.
 IGNORADOS_PADRAO = (
     "instagram.com",
     "tiktok.com",
@@ -192,23 +194,48 @@ def carregar_seed() -> tuple[list[dict], list[str]]:
 
 
 def dominios_ignorados() -> set[str]:
-    """Lista base + seed + configuracao avulsa (DOMINIOS_IGNORADOS)."""
+    """Dominios omitidos por escolha explicita (DOMINIOS_IGNORADOS).
+
+    A lista antiga de plataformas e a do arquivo de seed nao omitem mais nada
+    sozinhas: quem escolhe o que sai da busca e o operador.
+    """
+    return {
+        normalizar_dominio(item)
+        for item in _lista_env("DOMINIOS_IGNORADOS")
+        if normalizar_dominio(item)
+    }
+
+
+def dominios_nunca_sugeridos() -> set[str]:
+    """Plataformas comuns que aparecem, mas nao viram sugestao automatica."""
     _itens, do_arquivo = carregar_seed()
-    todos = [
-        *IGNORADOS_PADRAO,
-        *do_arquivo,
-        *_lista_env("DOMINIOS_IGNORADOS"),
-    ]
+    todos = [*IGNORADOS_PADRAO, *do_arquivo]
     return {normalizar_dominio(item) for item in todos if normalizar_dominio(item)}
 
 
 def garantir_seed() -> dict:
-    """Aplica o seed e a lista de ignorados no banco (idempotente)."""
+    """Aplica o seed no banco e limpa omissoes automaticas antigas.
+
+    Versoes anteriores gravavam plataformas como YouTube e Instagram na lista
+    de omitidos sem o operador escolher. Elas sao removidas uma vez; daqui em
+    diante so a escolha do operador (ou DOMINIOS_IGNORADOS) omite um dominio.
+    """
     from app import db
 
     itens, do_arquivo = carregar_seed()
-    ignorados = [*IGNORADOS_PADRAO, *do_arquivo, *_lista_env("DOMINIOS_IGNORADOS")]
-    return db.semear_dominios(itens, ignorados)
+    explicitos = {
+        normalizar_dominio(item)
+        for item in _lista_env("DOMINIOS_IGNORADOS")
+        if normalizar_dominio(item)
+    }
+    relatorio = db.semear_dominios(itens, explicitos)
+    legados = {
+        normalizar_dominio(item)
+        for item in (*IGNORADOS_PADRAO, *do_arquivo)
+        if normalizar_dominio(item)
+    }
+    db.limpar_dominios_ignorados(legados - explicitos)
+    return relatorio
 
 
 def _contem(texto: str, nome: str) -> bool:
@@ -355,39 +382,18 @@ def hosts_para_consulta() -> list[dict]:
     return resultado
 
 
-def avaliar_dominios(
-    execucao_id: int, *, arrobas=(), variantes=(), nome_base: str = ""
+def _registrar_por_dominio(
+    execucao_id: int,
+    criadora_id: int,
+    por_dominio: dict[str, list[dict]],
+    *,
+    arrobas=(),
+    variantes=(),
+    nome_base: str = "",
 ) -> list[dict]:
-    """Registra os domínios de uma execução e sugere os maduros.
-
-    Todo domínio não ignorado entra na lista como `observado` (é o que a tela
-    /dominios mostra). A sugestão exige sinais acima do limite E aparição em
-    pelo menos 2 execuções distintas (ou 2 criadoras distintas). Domínio já
-    aprovado ou rejeitado não é tocado; nada é aprovado automaticamente.
-    """
+    """Registra cada dominio visto e devolve os que viraram sugestao."""
     from app import db
 
-    execucao = db.obter_busca_execucao(execucao_id)
-    if not execucao:
-        return []
-    criadora_id = execucao["criadora_id"]
-    candidatos = db.listar_candidatos_da_execucao(execucao_id)
-    if not candidatos:
-        return []
-
-    por_dominio: dict[str, list[dict]] = defaultdict(list)
-    for candidato in candidatos:
-        dominio = normalizar_dominio(
-            candidato.get("dominio") or pontuacao.dominio_de(candidato.get("url") or "")
-        )
-        if dominio:
-            por_dominio[dominio].append(dict(candidato))
-
-    ignorados = dominios_ignorados()
-    try:
-        ignorados |= set(db.listar_dominios_ignorados())
-    except Exception:
-        pass
     conhecidos = {
         item["dominio"]: item["status"] for item in db.listar_dominios_suspeitos()
     }
@@ -395,23 +401,27 @@ def avaliar_dominios(
         item["dominio"].split(".")[0]: item["dominio"]
         for item in db.dominios_aprovados()
     }
-
+    nunca_sugerir = dominios_nunca_sugeridos()
     sugestoes = []
     for dominio, lista in sorted(por_dominio.items()):
-        if dominio in ignorados or conhecidos.get(dominio) in {"aprovado", "rejeitado"}:
+        if conhecidos.get(dominio) in {"aprovado", "rejeitado"}:
             continue
         avaliacao = sinais_do_dominio(
             lista, arrobas=arrobas, variantes=variantes, nome_base=nome_base
         )
-        # Toda aparicao conta, mesmo sem sinal forte: e o que a tela de
-        # dominios mostra para explicar o que as buscas encontraram.
+        # Toda aparicao conta, mesmo sem sinal forte ou mesmo que o operador
+        # tenha omitido o dominio: e o que a tela de dominios mostra.
         db.registrar_execucao_dominio(
             dominio, execucao_id, criadora_id, len(lista), avaliacao["nota"]
         )
         contagens = db.contagens_do_dominio(dominio)
-        maduro = avaliacao["nota"] >= limiar() and (
-            contagens["execucoes"] >= minimo_execucoes()
-            or contagens["criadoras"] >= minimo_criadoras()
+        maduro = (
+            dominio not in nunca_sugerir
+            and avaliacao["nota"] >= limiar()
+            and (
+                contagens["execucoes"] >= minimo_execucoes()
+                or contagens["criadoras"] >= minimo_criadoras()
+            )
         )
 
         observacao = ""
@@ -448,6 +458,75 @@ def avaliar_dominios(
     return sugestoes
 
 
+def registrar_dominios_resultados(
+    execucao_id: int, itens, *, arrobas=(), variantes=(), nome_base: str = ""
+) -> list[dict]:
+    """Registra TODOS os dominios que vieram nos resultados da busca.
+
+    Vale para resultado salvo, oficial, descartado ou omitido: a lista de
+    dominios mostra tudo o que apareceu. O operador decide depois o que
+    omitir das proximas buscas.
+    """
+    from app import db
+
+    execucao = db.obter_busca_execucao(execucao_id)
+    if not execucao:
+        return []
+    por_dominio: dict[str, list[dict]] = defaultdict(list)
+    for item in itens or ():
+        dados = dict(item)
+        dominio = normalizar_dominio(
+            dados.get("dominio") or pontuacao.dominio_de(dados.get("url") or "")
+        )
+        if dominio:
+            por_dominio[dominio].append(dados)
+    if not por_dominio:
+        return []
+    return _registrar_por_dominio(
+        execucao_id,
+        execucao["criadora_id"],
+        por_dominio,
+        arrobas=arrobas,
+        variantes=variantes,
+        nome_base=nome_base,
+    )
+
+
+def avaliar_dominios(
+    execucao_id: int, *, arrobas=(), variantes=(), nome_base: str = ""
+) -> list[dict]:
+    """Registra os domínios dos candidatos salvos e sugere os maduros.
+
+    Todo domínio entra na lista como `observado` (é o que a tela /dominios
+    mostra). A sugestão exige sinais acima do limite E aparição em pelo menos
+    2 execuções distintas (ou 2 criadoras distintas). Domínio já aprovado ou
+    rejeitado não é tocado; nada é aprovado automaticamente.
+    """
+    from app import db
+
+    execucao = db.obter_busca_execucao(execucao_id)
+    if not execucao:
+        return []
+    candidatos = db.listar_candidatos_da_execucao(execucao_id)
+    if not candidatos:
+        return []
+    por_dominio: dict[str, list[dict]] = defaultdict(list)
+    for candidato in candidatos:
+        dominio = normalizar_dominio(
+            candidato.get("dominio") or pontuacao.dominio_de(candidato.get("url") or "")
+        )
+        if dominio:
+            por_dominio[dominio].append(dict(candidato))
+    return _registrar_por_dominio(
+        execucao_id,
+        execucao["criadora_id"],
+        por_dominio,
+        arrobas=arrobas,
+        variantes=variantes,
+        nome_base=nome_base,
+    )
+
+
 def reconstruir_dominios_vistos() -> int:
     """Completa a lista de domínios a partir das buscas já salvas.
 
@@ -466,11 +545,6 @@ def reconstruir_dominios_vistos() -> int:
     if not linhas:
         return 0
 
-    ignorados = dominios_ignorados()
-    try:
-        ignorados |= set(db.listar_dominios_ignorados())
-    except Exception:
-        pass
     conhecidos = {
         item["dominio"]: item["status"] for item in db.listar_dominios_suspeitos()
     }
@@ -482,7 +556,7 @@ def reconstruir_dominios_vistos() -> int:
     agrupados: dict[tuple, dict] = {}
     for linha in linhas:
         dominio = normalizar_dominio(linha.get("dominio") or "")
-        if not dominio or dominio in ignorados:
+        if not dominio:
             continue
         if conhecidos.get(dominio) in {"aprovado", "rejeitado"}:
             continue

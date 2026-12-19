@@ -129,18 +129,21 @@ def test_vistos_nas_buscas_fica_no_filtro(ambiente):
     admin = TestClient(app)
     _entrar(admin, "admin_http")
     corpo = admin.get("/admin/dominios").text
+    # Por padrao a lista mostra tudo, inclusive os vistos nas buscas.
     assert sugerido in corpo
-    assert visto not in corpo
+    assert visto in corpo
     assert "Vistos nas buscas" in corpo
 
-    # O filtro mostra os vistos; a rota antiga com status=observado tambem.
-    assert visto in admin.get("/admin/dominios?vistos=so").text
+    # O filtro mostra so os vistos; a rota antiga com status=observado tambem.
+    so_vistos = admin.get("/admin/dominios?vistos=so").text
+    assert visto in so_vistos
+    assert f'href="/admin/dominios/{sugerido}"' not in so_vistos
     assert visto in admin.get("/admin/dominios?status=observado").text
     assert visto in admin.get("/admin/dominios?vistos=sim").text
 
 
-def test_ignorar_tira_da_tela_e_bloqueia(ambiente):
-    dominio = _dominio("ignorar")
+def test_omitir_marca_o_dominio_e_nao_tira_da_lista(ambiente):
+    dominio = _dominio("omitir")
     outro = _dominio("outro")
     _sugerir(dominio, 80)
     _sugerir(outro, 80)
@@ -151,19 +154,37 @@ def test_ignorar_tira_da_tela_e_bloqueia(ambiente):
 
     resposta = _post(cliente, f"/admin/dominios/{dominio}/ignorar", {})
     assert resposta.status_code == 303
-    assert db.obter_dominio_suspeito(dominio) is None
+    # O dominio continua no cadastro e na lista, marcado como omitido.
+    assert db.obter_dominio_suspeito(dominio) is not None
     assert db.dominio_ignorado(dominio) is True
     corpo = cliente.get(f"/admin/dominios?busca={dominio}").text
-    assert f'href="/admin/dominios/{dominio}"' not in corpo
+    assert f'href="/admin/dominios/{dominio}"' in corpo
+    assert "omitido da busca" in corpo
     assert f'/admin/dominios/{outro}' in cliente.get("/admin/dominios").text
 
-    # Em lote: o ignorado some e os demais ficam.
+    # Voltar a mostrar tira a omissao.
+    resposta = _post(cliente, f"/admin/dominios/{dominio}/mostrar", {})
+    assert resposta.status_code == 303
+    assert db.dominio_ignorado(dominio) is False
+    assert db.obter_dominio_suspeito(dominio) is not None
+
+    # Em lote: omitir os dois e depois voltar a mostrar so um.
     resposta = _post(
-        cliente, "/admin/dominios/lote", {"dominios": [outro], "acao": "ignorar"}
+        cliente,
+        "/admin/dominios/lote",
+        {"dominios": [dominio, outro], "acao": "ignorar"},
     )
     assert resposta.status_code == 303
-    assert db.obter_dominio_suspeito(outro) is None
+    assert db.dominio_ignorado(dominio) is True
     assert db.dominio_ignorado(outro) is True
+    resposta = _post(
+        cliente,
+        "/admin/dominios/lote",
+        {"dominios": [outro], "acao": "nao_ignorar"},
+    )
+    assert resposta.status_code == 303
+    assert db.dominio_ignorado(dominio) is True
+    assert db.dominio_ignorado(outro) is False
 
 
 def test_aprovar_rejeitar_e_aprovar_sem_tipo(ambiente):
@@ -320,6 +341,8 @@ def test_seed_no_boot_e_idempotente(ambiente):
     total = len(db.listar_dominios_suspeitos())
     ignorados = db.listar_dominios_ignorados()
     assert "bunkr.cr" in {item["dominio"] for item in db.listar_dominios_suspeitos()}
+    # Nada e omitido automaticamente: nem YouTube nem as demais plataformas.
+    assert "youtube.com" not in ignorados
     assert len(ignorados) == len(set(ignorados))
 
     assert db.atualizar_status_dominio(

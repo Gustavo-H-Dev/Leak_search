@@ -4063,14 +4063,12 @@ def admin_dominios(
     if vistos == "so":
         status = ""
     ignorados = set(db.listar_dominios_ignorados())
-    todos = [
-        item
-        for item in db.listar_dominios_suspeitos(None)
-        if item["dominio"] not in ignorados
-    ]
-    contagens = {
-        "todos": sum(1 for item in todos if item["status"] != "observado")
-    }
+    # Tudo o que apareceu nas buscas fica visivel; omitir so tira o dominio
+    # das proximas buscas e marca o item na lista.
+    todos = [dict(item) for item in db.listar_dominios_suspeitos(None)]
+    for item in todos:
+        item["omitido"] = item["dominio"] in ignorados
+    contagens = {"todos": len(todos)}
     for chave in db.STATUS_DOMINIO:
         contagens[chave] = sum(1 for item in todos if item["status"] == chave)
     itens = dominios_admin.filtrar(
@@ -4078,8 +4076,6 @@ def admin_dominios(
     )
     if vistos == "so":
         itens = [item for item in itens if item["status"] == "observado"]
-    elif not status and vistos != "sim":
-        itens = [item for item in itens if item["status"] != "observado"]
     itens.sort(
         key=lambda item: (
             -int(item.get("foco") or 0),
@@ -4140,6 +4136,7 @@ def admin_dominio_detalhe(
     if registro is None:
         raise HTTPException(status_code=404, detail="Domínio não encontrado.")
     item = dict(registro)
+    item["omitido"] = db.dominio_ignorado(item["dominio"])
     item["contadores"] = dominios_admin.contadores(item["dominio"])
     return templates.TemplateResponse(
         request,
@@ -4221,7 +4218,17 @@ def admin_dominios_lote(
             ip=seguranca.ip_do_cliente(request),
         )
         return RedirectResponse(
-            f"/admin/dominios?mensagem={quote(f'{total} domínio(s) ignorado(s) e removido(s).')}",
+            f"/admin/dominios?mensagem={quote(f'{total} domínio(s) omitido(s) das próximas buscas.')}",
+            status_code=303,
+        )
+    if acao == "nao_ignorar":
+        total = dominios_admin.desomitir_lote(
+            dominios,
+            ator=request.state.user,
+            ip=seguranca.ip_do_cliente(request),
+        )
+        return RedirectResponse(
+            f"/admin/dominios?mensagem={quote(f'{total} domínio(s) voltaram a aparecer nas buscas.')}",
             status_code=303,
         )
     campos = mapa.get(acao)
@@ -4271,7 +4278,23 @@ def admin_dominio_ignorar(request: Request, dominio: str):
             f"/admin/dominios?erro={quote(str(falha))}", status_code=303
         )
     return RedirectResponse(
-        f"/admin/dominios?mensagem={quote('Domínio ignorado e removido da lista.')}",
+        f"/admin/dominios?mensagem={quote('Domínio omitido das próximas buscas. Ele continua na lista.')}",
+        status_code=303,
+    )
+
+
+@app.post("/admin/dominios/{dominio}/mostrar", dependencies=_admin_csrf())
+def admin_dominio_mostrar(request: Request, dominio: str):
+    try:
+        dominios_admin.desomitir(
+            dominio, ator=request.state.user, ip=seguranca.ip_do_cliente(request)
+        )
+    except ValueError as falha:
+        return RedirectResponse(
+            f"/admin/dominios?erro={quote(str(falha))}", status_code=303
+        )
+    return RedirectResponse(
+        f"/admin/dominios?mensagem={quote('Domínio voltou a aparecer nas buscas.')}",
         status_code=303,
     )
 

@@ -23,6 +23,7 @@
       <span class="ds-badge ds-badge--alerta">{{ rotulos.get(dominio.status, dominio.status) }}</span>
       {% if dominio.foco %}<span class="ds-badge ds-badge--sucesso">foco</span>{% endif %}
       {% if dominio.uso_misto %}<span class="ds-badge ds-badge--alerta">uso misto</span>{% endif %}
+      {% if dominio.omitido %}<span class="ds-badge ds-badge--perigo">omitido da busca</span>{% endif %}
       <span class="ds-badge ds-badge--info">ativo: {{ dominio.ativo }}</span>
       <span class="ds-badge ds-badge--info">origem: {{ dominio.origem }}</span>
     </p>
@@ -114,19 +115,27 @@
         <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">Rejeitar</button>
       </form>
       {% endif %}
-      <form method="post" action="/admin/dominios/{{ dominio.dominio }}/ignorar"
-            onsubmit="return confirm('Ignorar este domínio? Ele sai da tela e não volta nas próximas buscas.');">
+      {% if dominio.omitido %}
+      <form method="post" action="/admin/dominios/{{ dominio.dominio }}/mostrar">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">Ignorar domínio</button>
+        <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Voltar a mostrar na busca</button>
       </form>
+      {% else %}
+      <form method="post" action="/admin/dominios/{{ dominio.dominio }}/ignorar"
+            onsubmit="return confirm('Omitir este domínio das próximas buscas? Ele continua na lista.');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="ds-btn ds-btn--fantasma ds-btn--pequeno">Omitir da busca</button>
+      </form>
+      {% endif %}
       <form method="post" action="/admin/dominios/{{ dominio.dominio }}/verificar">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button type="submit" class="ds-btn ds-btn--secundario ds-btn--pequeno">Verificar agora</button>
       </form>
     </div>
     <p class="ds-dica mt-2">
-      Aprovar exige o tipo; só o aprovado muda a pontuação da busca. Ignorar
-      remove o domínio da tela e bloqueia novas aparições nas buscas.
+      Aprovar exige o tipo; só o aprovado muda a pontuação da busca. Omitir
+      tira os resultados deste domínio das próximas buscas, mas o domínio
+      continua listado para você poder voltar atrás.
     </p>
   </section>
 

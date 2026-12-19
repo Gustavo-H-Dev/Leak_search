@@ -188,25 +188,24 @@ def alterar_lote(dominios, campos: dict, ator: dict | None = None, ip: str = "")
 
 
 def ignorar(dominio: str, ator: dict | None = None, ip: str = "") -> bool:
-    """Ignora de vez: sai da tela, das buscas novas e do coletor."""
+    """Omite o dominio das proximas buscas, sem tirar da lista."""
     dominio = normalizar(dominio)
     if not dominio_valido(dominio):
         raise ValueError("Domínio inválido.")
     if not db.ignorar_dominio(dominio):
         return False
-    removido = db.remover_dominio_suspeito(dominio)
     try:
         db.registrar_auditoria(
-            "dominio_ignorado",
+            "dominio_omitido",
             actor=ator,
             alvo_tipo="dominio",
             alvo_id=dominio,
-            detalhe="removido da lista e ignorado nas próximas buscas",
+            detalhe="omitido das próximas buscas; continua na lista de domínios",
             ip=ip,
         )
     except Exception:
         pass
-    return removido
+    return True
 
 
 def ignorar_lote(dominios, ator: dict | None = None, ip: str = "") -> int:
@@ -214,6 +213,38 @@ def ignorar_lote(dominios, ator: dict | None = None, ip: str = "") -> int:
     for dominio in dominios or ():
         try:
             if ignorar(dominio, ator=ator, ip=ip):
+                total += 1
+        except ValueError:
+            continue
+    return total
+
+
+def desomitir(dominio: str, ator: dict | None = None, ip: str = "") -> bool:
+    """Volta a mostrar o dominio nas buscas (tira da lista de omitidos)."""
+    dominio = normalizar(dominio)
+    if not dominio_valido(dominio):
+        raise ValueError("Domínio inválido.")
+    if not db.permitir_dominio(dominio):
+        return False
+    try:
+        db.registrar_auditoria(
+            "dominio_mostrado",
+            actor=ator,
+            alvo_tipo="dominio",
+            alvo_id=dominio,
+            detalhe="voltou a aparecer nas buscas",
+            ip=ip,
+        )
+    except Exception:
+        pass
+    return True
+
+
+def desomitir_lote(dominios, ator: dict | None = None, ip: str = "") -> int:
+    total = 0
+    for dominio in dominios or ():
+        try:
+            if desomitir(dominio, ator=ator, ip=ip):
                 total += 1
         except ValueError:
             continue

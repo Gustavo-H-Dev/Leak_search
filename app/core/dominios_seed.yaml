@@ -81,8 +81,10 @@ seed:
     uso_misto: true
     observacao: uso misto
 
-# Plataformas que nunca devem ser sugeridas. A lista base tambem existe no
-# codigo (dominios_suspeitos.IGNORADOS_PADRAO); o que estiver aqui e somado.
+# Plataformas que nunca devem ser sugeridas automaticamente. Elas continuam
+# aparecendo na lista de dominios; quem escolhe se devem ser omitidas das
+# buscas e o operador. A lista base tambem existe no codigo
+# (dominios_suspeitos.IGNORADOS_PADRAO); o que estiver aqui e somado.
 ignorados:
   - instagram.com
   - tiktok.com

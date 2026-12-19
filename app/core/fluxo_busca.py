@@ -290,6 +290,7 @@ def executar(
         "novos": 0,
         "atualizados": 0,
         "descartados": 0,
+        "omitidos": 0,
         "oficiais": 0,
         "duplicados": 0,
         "nota_minima": limiar_revisao,
@@ -368,6 +369,45 @@ def executar(
     situacao_por_url: dict[str, str] = {}
     chaves_vistas: set[str] = set()
     candidatos_por_log: dict[int, int] = {}
+    # Dominios que o operador escolheu omitir das buscas. Sem escolha, nada
+    # e omitido; todas as plataformas aparecem na lista de dominios.
+    dominios_omitidos = set(db.listar_dominios_ignorados()) | set(
+        dominios_suspeitos.dominios_ignorados()
+    )
+    dominios_vistos: dict[str, list[dict]] = {}
+    dominios_novos: set[str] = set()
+    urls_dos_dominios: set[str] = set()
+    urls_omitidas: set[str] = set()
+
+    def _dominio_omitido(dominio: str) -> bool:
+        if not dominio:
+            return False
+        return any(
+            dominio == item or dominio.endswith(f".{item}")
+            for item in dominios_omitidos
+            if item
+        )
+
+    def _registrar_dominios_vistos() -> None:
+        if not dominios_novos:
+            return
+        lote_dominios = [
+            {"dominio": dominio, **amostra}
+            for dominio in dominios_novos
+            for amostra in dominios_vistos.get(dominio, [])
+        ]
+        dominios_novos.clear()
+        try:
+            sugestoes = dominios_suspeitos.registrar_dominios_resultados(
+                execucao_id,
+                lote_dominios,
+                arrobas=arrobas,
+                variantes=variantes,
+                nome_base=nome_base,
+            )
+            resumo["dominios_sugeridos"] += len(sugestoes)
+        except Exception:
+            logger.exception("Falha ao registrar os dominios vistos na busca")
 
     def _situacao_da_avaliacao(avaliacao, origem_imagem):
         if avaliacao["classificacao"] == "oficial":
@@ -579,6 +619,26 @@ def executar(
                 resumo["por_provedor"][nome_provedor] = (
                     resumo["por_provedor"].get(nome_provedor, 0) + 1
                 )
+            dominio_candidato = (candidato.dominio or "").strip().lower()
+            if not dominio_candidato:
+                dominio_candidato = pontuacao.dominio_de(candidato.url)
+            if candidato.url not in urls_dos_dominios:
+                urls_dos_dominios.add(candidato.url)
+                if dominio_candidato:
+                    dominios_vistos.setdefault(dominio_candidato, []).append(
+                        {
+                            "url": candidato.url,
+                            "titulo": candidato.titulo,
+                            "trecho": candidato.trecho,
+                        }
+                    )
+                    dominios_novos.add(dominio_candidato)
+            # Dominio que o operador escolheu omitir: nao entra na Revisao.
+            if _dominio_omitido(dominio_candidato):
+                if candidato.url not in urls_omitidas:
+                    urls_omitidas.add(candidato.url)
+                    resumo["omitidos"] += 1
+                continue
             imagem_nova = False
             if imagem:
                 imagem_nova = candidato.url not in urls_de_imagem
@@ -616,6 +676,9 @@ def executar(
             resumo["erros"].append(
                 f"{consulta[:120]}: falha ao salvar resultados: {erro}"
             )
+        # Tudo o que veio nesta consulta entra na lista de dominios, mesmo que
+        # tenha sido descartado, oficial ou omitido.
+        _registrar_dominios_vistos()
         avisar(consulta, indice, len(todos_planos), len(encontrados))
 
     _registrar_consumo_da_etapa(resumo.get("chamadas_por_provedor"))
@@ -762,7 +825,7 @@ def executar(
 
     # Sugere dominios novos para revisao humana; nunca aprova sozinho.
     try:
-        resumo["dominios_sugeridos"] = len(
+        resumo["dominios_sugeridos"] += len(
             dominios_suspeitos.avaliar_dominios(
                 execucao_id,
                 arrobas=arrobas,

@@ -295,6 +295,78 @@ def test_consulta_vai_para_a_revisao_antes_da_proxima_comecar(monkeypatch):
     assert ALBUM_BUNKR in salvos
 
 
+def test_todos_os_dominios_das_buscas_entram_na_lista_e_o_omitido_fica_de_fora(monkeypatch):
+    criadora = _criadora_teste()
+    spotify = _candidato(
+        "https://open.spotify.com/album/123",
+        "Morph1ne - album",
+        "ouca agora",
+    )
+    youtube = _candidato(
+        "https://music.youtube.com/watch?v=abc",
+        "Morph1ne - Video",
+        "clipe oficial",
+    )
+    apple = _candidato(
+        "https://music.apple.com/br/album/123",
+        "Morph1ne - Album",
+        "Apple Music",
+    )
+    omitido = _candidato(
+        "https://site-omitido.example/post/1",
+        "Morph1ne - Videos",
+        "album de videos",
+    )
+    relacionado = _candidato(ALBUM_BUNKR, "Morph1ne - Videos", "album de videos")
+    monkeypatch.setattr(fluxo_busca, "_passo_instagram", lambda alvo: ("", False))
+    monkeypatch.setattr(
+        fluxo_busca,
+        "dados_do_perfil",
+        lambda alvo: (
+            ["Morph1ne2.0"],
+            ["morph1ne2.0", "morph1ne"],
+            [],
+        ),
+    )
+    monkeypatch.setattr(
+        busca_provedores,
+        "buscar",
+        lambda provedor, consulta, **opcoes: [
+            spotify,
+            youtube,
+            apple,
+            omitido,
+            relacionado,
+        ],
+    )
+    db.ignorar_dominio("site-omitido.example")
+
+    resumo = fluxo_busca.executar(
+        criadora, "tinyfish", termos=["vazado"], sites=[], limite=1
+    )
+
+    salvos = {
+        linha["url"]
+        for linha in db.listar_candidatos_revisao(criadora["id"], "pending", 0)
+    }
+    assert ALBUM_BUNKR in salvos
+    assert omitido.url not in salvos
+    assert resumo["omitidos"] == 1
+
+    # Mesmo resultados descartados ou omitidos aparecem na lista de dominios.
+    for dominio in (
+        "open.spotify.com",
+        "music.youtube.com",
+        "music.apple.com",
+        "site-omitido.example",
+        "bunkr.cr",
+    ):
+        registro = db.obter_dominio_suspeito(dominio)
+        assert registro is not None, dominio
+        if dominio != "bunkr.cr":
+            assert registro["n_aparicoes"] >= 1, dominio
+
+
 def test_busca_segue_quando_o_instagram_nao_encontra_o_perfil(monkeypatch):
     """O onboarding nao pode terminar sem consulta so porque o Instagram falhou."""
     from app.core import instagram, perfis_monitorados
