@@ -265,6 +265,36 @@ def test_fluxo_usa_imagem_e_registra_modelo_l1(monkeypatch):
     assert candidatos[imagem_url]["nota"] == 0
 
 
+def test_consulta_vai_para_a_revisao_antes_da_proxima_comecar(monkeypatch):
+    criadora = _criadora_teste()
+    monkeypatch.setattr(fluxo_busca, "_passo_instagram", lambda alvo: ("", False))
+    monkeypatch.setattr(
+        fluxo_busca,
+        "dados_do_perfil",
+        lambda alvo: (["Morph1ne2.0"], ["morph1ne2.0"], []),
+    )
+    chamadas = []
+
+    def fake_buscar(provedor, consulta, **opcoes):
+        chamadas.append(consulta)
+        if len(chamadas) == 1:
+            return [_candidato(ALBUM_BUNKR, "morph1ne - Videos", "album de videos")]
+        raise RuntimeError("queda no meio da busca")
+
+    monkeypatch.setattr(busca_provedores, "buscar", fake_buscar)
+
+    with pytest.raises(RuntimeError):
+        fluxo_busca.executar(
+            criadora, "tinyfish", termos=["vazado"], sites=[], limite=18
+        )
+
+    salvos = {
+        linha["url"]
+        for linha in db.listar_candidatos_revisao(criadora["id"], "pending", 0)
+    }
+    assert ALBUM_BUNKR in salvos
+
+
 def test_busca_segue_quando_o_instagram_nao_encontra_o_perfil(monkeypatch):
     """O onboarding nao pode terminar sem consulta so porque o Instagram falhou."""
     from app.core import instagram, perfis_monitorados

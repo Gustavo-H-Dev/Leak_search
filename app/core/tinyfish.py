@@ -18,6 +18,9 @@ TIMEOUT = 30
 LOCATION = "BR"
 LANGUAGE = "pt"
 TENTATIVAS = 3
+RESULTADOS_POR_PAGINA = 10
+MAX_PAGINAS = 10
+TOTAL_RESULTADOS_PADRAO = RESULTADOS_POR_PAGINA * MAX_PAGINAS
 
 
 class ErroTinyFish(Exception):
@@ -57,6 +60,22 @@ def _limite_por_minuto() -> int:
 
 def configurada() -> bool:
     return bool(os.getenv("TINYFISH_API_KEY", "").strip())
+
+
+def paginas_por_consulta() -> int:
+    """Quantas paginas de 10 resultados cada consulta busca (1 a 10).
+
+    Controlado por ``TINYFISH_PAGINAS_POR_CONSULTA``. O padrao 10 busca ate
+    100 resultados por consulta; use 1 para voltar aos 10 resultados antigos.
+    """
+    bruto = os.getenv("TINYFISH_PAGINAS_POR_CONSULTA", "").strip()
+    if not bruto:
+        return MAX_PAGINAS
+    try:
+        paginas = int(bruto)
+    except ValueError:
+        return MAX_PAGINAS
+    return max(1, min(MAX_PAGINAS, paginas))
 
 
 def _chave() -> str:
@@ -147,11 +166,19 @@ def obter_uso(limite: int = 50, desde: str = "") -> dict:
     }
 
 
-def pesquisar(query: str) -> dict:
+def pesquisar(query: str, pagina: int = 0) -> dict:
     """Executa uma busca e devolve o JSON bruto da resposta."""
     chave = _chave()
     if not (query or "").strip():
         raise ErroTinyFish("A consulta do TinyFish está vazia.")
+
+    parametros = {
+        "query": query.strip(),
+        "location": LOCATION,
+        "language": LANGUAGE,
+    }
+    if pagina:
+        parametros["page"] = max(0, min(MAX_PAGINAS, int(pagina)))
 
     ultima_falha = ""
     for tentativa in range(TENTATIVAS):
@@ -162,11 +189,7 @@ def pesquisar(query: str) -> dict:
         try:
             resposta = httpx.get(
                 API_URL,
-                params={
-                    "query": query.strip(),
-                    "location": LOCATION,
-                    "language": LANGUAGE,
-                },
+                params=parametros,
                 headers={"X-API-Key": chave},
                 timeout=TIMEOUT,
             )

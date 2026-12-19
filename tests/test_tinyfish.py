@@ -49,6 +49,26 @@ class TinyFishTest(unittest.TestCase):
             {"query": "ana vazado", "location": "BR", "language": "pt"},
         )
 
+    def test_pagina_vai_na_requisicao_e_configuracao_fica_entre_1_e_10(self):
+        with (
+            patch.dict(os.environ, {"TINYFISH_API_KEY": "segredo"}),
+            patch(
+                "app.core.tinyfish.httpx.get",
+                return_value=_resposta(200, {"results": []}),
+            ) as get,
+        ):
+            tinyfish.pesquisar("ana vazado", pagina=3)
+        self.assertEqual(
+            get.call_args.kwargs["params"],
+            {"query": "ana vazado", "location": "BR", "language": "pt", "page": 3},
+        )
+        with patch.dict(os.environ, {"TINYFISH_PAGINAS_POR_CONSULTA": "99"}):
+            self.assertEqual(tinyfish.paginas_por_consulta(), 10)
+        with patch.dict(os.environ, {"TINYFISH_PAGINAS_POR_CONSULTA": "0"}):
+            self.assertEqual(tinyfish.paginas_por_consulta(), 1)
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(tinyfish.paginas_por_consulta(), 10)
+
     def test_uso_da_conta_le_registros_sem_consumir_busca(self):
         resposta = _resposta(
             200,

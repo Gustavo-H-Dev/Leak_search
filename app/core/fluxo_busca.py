@@ -358,6 +358,129 @@ def executar(
     urls_de_imagem: set[str] = set()
     origem_consulta: dict[str, tuple[int | None, int]] = {}
     todos_planos = planos + planos_imagem
+
+    # A pontuacao e o salvamento acontecem consulta a consulta: se a busca cair
+    # no meio, o que ja foi encontrado continua na Revisao.
+    contexto_dominios = dominios_suspeitos.contexto_aprovado()
+    contexto_fonte = db.contexto_tipo_fonte(criadora_id)
+    conhece_antes = db.urls_conhecidas(criadora_id)
+    unicos: dict[str, object] = {}
+    situacao_por_url: dict[str, str] = {}
+    chaves_vistas: set[str] = set()
+    candidatos_por_log: dict[int, int] = {}
+
+    def _situacao_da_avaliacao(avaliacao, origem_imagem):
+        if avaliacao["classificacao"] == "oficial":
+            return "oficial"
+        # Sem @, nome, variante ou imagem da criadora o resultado nao entra na
+        # fila: dominio conhecido e palavra generica sozinhos nao ligam o
+        # resultado a ela (era o caso dos albuns genericos de hospedagem).
+        if not avaliacao.get("sinal_identidade"):
+            return "descartado"
+        # A mesma foto achada pelo Lens entra mesmo com a nota do texto abaixo
+        # do corte: sem os +35, quem decide e a validacao por imagem, e o item
+        # vai para a mesma fila (nada de fila separada).
+        if avaliacao["nota"] < resumo["nota_minima"] and not origem_imagem:
+            return "descartado"
+        return "salvo"
+
+    def _persistir_lote(lote):
+        """Avalia e salva na Revisao os candidatos novos de uma consulta."""
+        para_salvar = []
+        reavaliados = 0
+        logs_tocados = set()
+        for candidato, log_id, posicao, origem_imagem in lote:
+            url = candidato.url
+            fonte = tipo_fonte.classificar(url, **contexto_fonte)
+            avaliacao = pontuacao.avaliar(
+                url,
+                candidato.titulo,
+                candidato.trecho,
+                arrobas=arrobas,
+                dominios_vazamento=sites,
+                paginas_oficiais=paginas_oficiais,
+                nome=nome,
+                variantes=variantes,
+                nome_base=nome_base,
+                dominios_aprovados=contexto_dominios["vazamento"],
+                tipos_aprovados=contexto_dominios["tipos"],
+                origem_imagem=origem_imagem,
+                tipo_fonte=fonte["tipo_fonte"],
+                uso_misto=candidato.dominio in contexto_fonte["uso_misto"],
+                termos_exclusao=conta["termos_exclusao"],
+                termos_contexto=conta["termos_contexto"],
+                limiar_revisao=limiar_revisao,
+                limiar_vazamento=limiar_vazamento,
+            )
+            situacao = _situacao_da_avaliacao(avaliacao, origem_imagem)
+            anterior = situacao_por_url.get(url)
+            if anterior == situacao:
+                if situacao != "salvo" or not origem_imagem:
+                    continue
+                # Ja estava salvo pelo texto; a imagem atualiza a nota.
+                reavaliados += 1
+            else:
+                if anterior == "oficial":
+                    resumo["oficiais"] -= 1
+                elif anterior == "descartado":
+                    resumo["descartados"] -= 1
+                if situacao == "oficial":
+                    resumo["oficiais"] += 1
+                    situacao_por_url[url] = situacao
+                    continue
+                if situacao == "descartado":
+                    resumo["descartados"] += 1
+                    situacao_por_url[url] = situacao
+                    continue
+                situacao_por_url[url] = "salvo"
+                chave = pontuacao.chave_grupo(url)
+                if chave:
+                    chaves_vistas.add(chave)
+                log_do_item, _ = origem_consulta.get(url, (log_id, posicao))
+                if log_do_item:
+                    candidatos_por_log[log_do_item] = (
+                        candidatos_por_log.get(log_do_item, 0) + 1
+                    )
+                    logs_tocados.add(log_do_item)
+            log_do_item, posicao_item = origem_consulta.get(url, (log_id, posicao))
+            chave = pontuacao.chave_grupo(url)
+            para_salvar.append(
+                {
+                    "url_normalizada": url,
+                    "dominio": candidato.dominio,
+                    "titulo": candidato.titulo,
+                    "trecho": candidato.trecho,
+                    "miniatura_url": candidato.miniatura_url,
+                    "provedor": candidato.provedor,
+                    "origem": candidato.dominio,
+                    "nota": avaliacao["nota"],
+                    "motivos": avaliacao["motivos"],
+                    "classificacao": avaliacao["classificacao"],
+                    "resposta_bruta": candidato.resposta_bruta,
+                    "chave_grupo": chave,
+                    "consulta_log_id": log_do_item,
+                    "posicao_busca": posicao_item,
+                    "tipo_fonte": fonte,
+                }
+            )
+        if para_salvar:
+            novos_lote, atualizados_lote = db.salvar_candidatos_busca(
+                criadora_id, execucao_id, para_salvar
+            )
+            resumo["novos"] += novos_lote
+            # A URL reavaliada pela imagem ja estava salva nesta busca; o
+            # banco a conta como atualizada de novo, entao desfaz essa soma.
+            resumo["atualizados"] += max(0, atualizados_lote - reavaliados)
+        for log_id in logs_tocados:
+            try:
+                db.definir_candidatos_consulta_log(
+                    log_id, candidatos_por_log.get(log_id, 0)
+                )
+            except Exception:
+                logger.exception(
+                    "Falha ao fechar o rendimento da consulta %s", log_id
+                )
+
     for indice, plano in enumerate(todos_planos, start=1):
         if provedor == "telegram":
             # Sem buscador externo: o passo do Telegram le os canais monitorados.
@@ -394,11 +517,30 @@ def executar(
                         f"{consulta[:100]}: {erro}" for erro in erros_paralelo
                     )
             else:
+                opcoes_busca = {"engine": engine, "parametros": parametros}
+                if not imagem:
+                    def _progresso_pagina(
+                        feitas,
+                        paginas,
+                        _consulta=consulta,
+                        _indice=indice,
+                    ):
+                        # A barra avanca dentro da consulta, pagina a pagina.
+                        if not paginas:
+                            return
+                        fracao = max(0.0, min(1.0, feitas / paginas))
+                        avisar(
+                            f"{_consulta} (página {feitas} de {paginas})",
+                            _indice - 1 + fracao,
+                            len(todos_planos),
+                            len(encontrados),
+                        )
+
+                    opcoes_busca["progresso"] = _progresso_pagina
                 resultados = busca_provedores.buscar(
                     provedor,
                     consulta,
-                    engine=engine,
-                    parametros=parametros,
+                    **opcoes_busca,
                 )
         except serpapi.SemResultados:
             resultados = []
@@ -430,14 +572,31 @@ def executar(
         except Exception:
             logger.exception("Falha ao registrar a consulta no log")
             log_id = None
+        lote = []
         for posicao, candidato in enumerate(resultados, start=1):
             origem_consulta.setdefault(candidato.url, (log_id, posicao))
             for nome_provedor in candidato.provedores or (candidato.provedor,):
                 resumo["por_provedor"][nome_provedor] = (
                     resumo["por_provedor"].get(nome_provedor, 0) + 1
                 )
+            imagem_nova = False
             if imagem:
+                imagem_nova = candidato.url not in urls_de_imagem
                 urls_de_imagem.add(candidato.url)
+            if candidato.url in unicos:
+                resumo["duplicados"] += 1
+                if imagem and imagem_nova:
+                    # A URL ja tinha sido pontuada pelo texto; a imagem agora
+                    # entra na avaliacao dela.
+                    log_origem, pos_origem = origem_consulta.get(
+                        candidato.url, (log_id, posicao)
+                    )
+                    lote.append(
+                        (unicos[candidato.url], log_origem, pos_origem, True)
+                    )
+                continue
+            unicos[candidato.url] = candidato
+            lote.append((candidato, log_id, posicao, bool(imagem)))
         resumo["por_consulta"].append(
             {
                 "consulta": consulta,
@@ -447,17 +606,21 @@ def executar(
         )
         resumo["total_resultados"] += len(resultados)
         encontrados.extend(resultados)
+        try:
+            _persistir_lote(lote)
+        except Exception as erro:
+            logger.exception(
+                "Falha ao salvar os resultados da consulta %r", consulta
+            )
+            falhas += 1
+            resumo["erros"].append(
+                f"{consulta[:120]}: falha ao salvar resultados: {erro}"
+            )
         avisar(consulta, indice, len(todos_planos), len(encontrados))
 
     _registrar_consumo_da_etapa(resumo.get("chamadas_por_provedor"))
     avisar("Pontuando e salvando os resultados", len(planos), len(planos), len(encontrados))
 
-    unicos: dict[str, object] = {}
-    for candidato in encontrados:
-        if candidato.url in unicos:
-            resumo["duplicados"] += 1
-            continue
-        unicos[candidato.url] = candidato
     resumo["unicos"] = len(unicos)
     # Todo canal t.me que apareceu no resultado entra em Sites de vazamento
     # como 'novo'; quem decide monitorar e o operador.
@@ -468,95 +631,7 @@ def executar(
     except Exception:
         logger.exception("Falha ao registrar canais do Telegram encontrados")
         resumo["canais_telegram"] = 0
-
-    # Lista aprovada na revisao humana: usada na pontuacao e nas consultas.
-    contexto_dominios = dominios_suspeitos.contexto_aprovado()
-    contexto_fonte = db.contexto_tipo_fonte(criadora_id)
-    para_salvar = []
-    chaves_vistas: set[str] = set()
-    for candidato in unicos.values():
-        fonte = tipo_fonte.classificar(candidato.url, **contexto_fonte)
-        avaliacao = pontuacao.avaliar(
-            candidato.url,
-            candidato.titulo,
-            candidato.trecho,
-            arrobas=arrobas,
-            dominios_vazamento=sites,
-            paginas_oficiais=paginas_oficiais,
-            nome=nome,
-            variantes=variantes,
-            nome_base=nome_base,
-            dominios_aprovados=contexto_dominios["vazamento"],
-            tipos_aprovados=contexto_dominios["tipos"],
-            origem_imagem=candidato.url in urls_de_imagem,
-            tipo_fonte=fonte["tipo_fonte"],
-            uso_misto=candidato.dominio in contexto_fonte["uso_misto"],
-            termos_exclusao=conta["termos_exclusao"],
-            termos_contexto=conta["termos_contexto"],
-            limiar_revisao=limiar_revisao,
-            limiar_vazamento=limiar_vazamento,
-        )
-        if avaliacao["classificacao"] == "oficial":
-            resumo["oficiais"] += 1
-            continue
-        # Sem @, nome, variante ou imagem da criadora o resultado nao entra na
-        # fila: dominio conhecido e palavra generica sozinhos nao ligam o
-        # resultado a ela (era o caso dos albuns genericos de hospedagem).
-        if not avaliacao.get("sinal_identidade"):
-            resumo["descartados"] += 1
-            continue
-        # A mesma foto achada pelo Lens entra mesmo com a nota do texto abaixo
-        # do corte: sem os +35, quem decide é a validação por imagem, e o item
-        # vai para a mesma fila (nada de fila separada).
-        if (
-            avaliacao["nota"] < resumo["nota_minima"]
-            and candidato.url not in urls_de_imagem
-        ):
-            resumo["descartados"] += 1
-            continue
-        log_id, posicao = origem_consulta.get(candidato.url, (None, 0))
-        chave = pontuacao.chave_grupo(candidato.url)
-        if chave:
-            chaves_vistas.add(chave)
-        para_salvar.append(
-            {
-                "url_normalizada": candidato.url,
-                "dominio": candidato.dominio,
-                "titulo": candidato.titulo,
-                "trecho": candidato.trecho,
-                "miniatura_url": candidato.miniatura_url,
-                "provedor": candidato.provedor,
-                "origem": candidato.dominio,
-                "nota": avaliacao["nota"],
-                "motivos": avaliacao["motivos"],
-                "classificacao": avaliacao["classificacao"],
-                "resposta_bruta": candidato.resposta_bruta,
-                "chave_grupo": chave,
-                "consulta_log_id": log_id,
-                "posicao_busca": posicao,
-                "tipo_fonte": fonte,
-            }
-        )
     resumo["grupos"] = len(chaves_vistas)
-
-    # Fecha o rendimento de cada consulta (card 10): quantos resultados
-    # brutos e quantos candidatos passaram do corte.
-    por_consulta_log: dict[int, int] = {}
-    for item in para_salvar:
-        log_id = item.get("consulta_log_id")
-        if log_id:
-            por_consulta_log[log_id] = por_consulta_log.get(log_id, 0) + 1
-    for log_id, total in por_consulta_log.items():
-        try:
-            db.definir_candidatos_consulta_log(log_id, total)
-        except Exception:
-            logger.exception("Falha ao fechar o rendimento da consulta %s", log_id)
-
-    novos, atualizados = db.salvar_candidatos_busca(
-        criadora_id, execucao_id, para_salvar
-    )
-    resumo["novos"] = novos
-    resumo["atualizados"] = atualizados
 
     # Provedor Telegram: com 'telegram' le so os canais monitorados; com
     # 'todos' roda depois dos buscadores de texto, se o Telegram estiver ativo.

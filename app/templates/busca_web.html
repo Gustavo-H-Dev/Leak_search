@@ -69,9 +69,13 @@
     {% if vazamento_status.estado == "rodando" %}
     <p role="status"><strong>Busca em andamento</strong> desde {{ vazamento_status.iniciado }}. Esta página atualiza sozinha.</p>
     <p id="vazamento-progresso" class="account-usage-note" aria-live="polite">
-      {% if vazamento_status.etapa %}{{ vazamento_status.etapa }}{% else %}Preparando a busca…{% endif %}{% if vazamento_status.total %} · {{ vazamento_status.concluidas }}/{{ vazamento_status.total }} consultas{% endif %}{% if vazamento_status.resultados %} · {{ vazamento_status.resultados }} resultado(s){% endif %}
+      {% if vazamento_status.etapa %}{{ vazamento_status.etapa }}{% else %}Preparando a busca…{% endif %}{% if vazamento_status.total %} · {{ (vazamento_status.concluidas or 0)|int }}/{{ vazamento_status.total }} consultas{% endif %}{% if vazamento_status.resultados %} · {{ vazamento_status.resultados }} resultado(s){% endif %}
     </p>
-    <progress id="vazamento-barra" max="{{ vazamento_status.total or 1 }}" value="{{ vazamento_status.concluidas or 0 }}"{% if not vazamento_status.total %} hidden{% endif %}></progress>
+    {% if vazamento_status.total %}
+    <progress id="vazamento-barra" class="usage-progress" max="{{ vazamento_status.total }}" value="{{ vazamento_status.concluidas or 0 }}" aria-label="Consultas concluídas"></progress>
+    {% else %}
+    <progress id="vazamento-barra" class="usage-progress" aria-label="Busca em andamento"></progress>
+    {% endif %}
     {% elif vazamento_status.estado == "erro" %}
     <p class="erro" role="alert">A última busca falhou ({{ vazamento_status.iniciado }}): {{ vazamento_status.erro }}</p>
     {% else %}
@@ -127,7 +131,7 @@
     let encerrado = false;
     function descrever(dados) {
       const partes = [dados.etapa || "Preparando a busca…"];
-      if (dados.total) partes.push(dados.concluidas + "/" + dados.total + " consultas");
+      if (dados.total) partes.push(Math.floor(dados.concluidas) + "/" + dados.total + " consultas");
       if (dados.resultados) partes.push(dados.resultados + " resultado(s)");
       return partes.join(" · ");
     }

@@ -4676,9 +4676,10 @@ def _formatar_status_vazamento(status):
     for chave in ("iniciado", "fim"):
         if isinstance(status.get(chave), (int, float)):
             formatado[chave] = datas.formatar(status[chave])
+    limite = status.get("tempo_maximo") or TEMPO_MAXIMO_BUSCA_VAZAMENTO
     if (
         status.get("estado") == "rodando"
-        and time.time() - status.get("iniciado", 0) > TEMPO_MAXIMO_BUSCA_VAZAMENTO
+        and time.time() - status.get("iniciado", 0) > limite
     ):
         formatado["estado"] = "erro"
         formatado["erro"] = "A busca não terminou (o servidor pode ter reiniciado)."
@@ -4947,6 +4948,8 @@ def _contexto_limites(
             "limitador": limite_taxa.estatisticas(),
             "limite_minuto": limite_taxa.limite_por_minuto(),
             "limite_dia": limite_taxa.limite_por_dia(),
+            "tinyfish_paginas": tinyfish.paginas_por_consulta(),
+            "tinyfish_por_pagina": tinyfish.RESULTADOS_POR_PAGINA,
             "limitador_fetch": limite_taxa.estatisticas_fetch(),
             "limite_fetch_minuto": limite_taxa.limite_fetch_por_minuto(),
             "limite_fetch_dia": limite_taxa.limite_fetch_por_dia(),
@@ -5056,6 +5059,19 @@ async def buscar_serpapi(
 
 
 TEMPO_MAXIMO_BUSCA_VAZAMENTO = 900
+
+
+def _tempo_maximo_da_busca(provedor: str, total_consultas: int) -> int:
+    """Teto de tempo do status, contando as paginas do TinyFish."""
+    paginas = 1
+    if provedor in ("tinyfish", estrategias_busca.PROVEDOR_PARALELO):
+        paginas = max(1, tinyfish.paginas_por_consulta())
+    try:
+        por_minuto = max(1, limite_taxa.limite_por_minuto())
+    except Exception:
+        por_minuto = 30
+    espera = int(max(1, total_consultas) * paginas * 60 / por_minuto)
+    return max(TEMPO_MAXIMO_BUSCA_VAZAMENTO, espera + TEMPO_MAXIMO_BUSCA_VAZAMENTO)
 
 
 def _chave_status_vazamento(user_id):
@@ -5240,8 +5256,9 @@ def _iniciar_busca_de_vazamentos(
         return False, "Ainda não há uma busca configurada. Fale com a equipe."
 
     atual = _status_vazamento(alvo["id"])
+    limite_atual = atual.get("tempo_maximo") or TEMPO_MAXIMO_BUSCA_VAZAMENTO
     if atual.get("estado") == "rodando" and (
-        time.time() - atual.get("iniciado", 0) < TEMPO_MAXIMO_BUSCA_VAZAMENTO
+        time.time() - atual.get("iniciado", 0) < limite_atual
     ):
         return False, "Já existe uma busca em andamento para esta criadora."
 
@@ -5257,6 +5274,7 @@ def _iniciar_busca_de_vazamentos(
             "api": mecanismo,
             "provedor": provedor,
             "modo": modo,
+            "tempo_maximo": _tempo_maximo_da_busca(provedor, len(consultas)),
         },
     )
     tarefas.add_task(
@@ -5295,8 +5313,11 @@ def _executar_busca_provedor(
 ):
     """Roda em segundo plano: Instagram, consultas, pontuacao e persistencia."""
     user_id = alvo["id"]
-    inicio = _status_vazamento(user_id).get("iniciado", time.time())
+    anterior = _status_vazamento(user_id)
+    inicio = anterior.get("iniciado", time.time())
     base = {"iniciado": inicio, "api": engine, "provedor": provedor}
+    if anterior.get("tempo_maximo"):
+        base["tempo_maximo"] = anterior["tempo_maximo"]
     try:
         resumo = fluxo_busca.executar(
             alvo,

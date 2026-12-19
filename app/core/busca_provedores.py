@@ -56,7 +56,7 @@ def buscar_serpapi(
     # A estratégia manda gl/hl/safe (e às vezes tbs) em ``parametros``; os
     # padrões daqui só valem para quem não informou nada, senão a SerpApi
     # recebe o mesmo argumento duas vezes.
-    opcoes = {"gl": "br", "hl": "pt", "safe": "off"}
+    opcoes = {"gl": "br", "hl": "pt", "safe": "off", "num": "100"}
     opcoes.update(parametros or {})
     dados = serpapi.pesquisar(engine, q=query, **opcoes)
     candidatos = []
@@ -97,31 +97,62 @@ def buscar_imagem(url_imagem: str) -> list[Candidato]:
     return candidatos
 
 
-def buscar_tinyfish(query: str) -> list[Candidato]:
-    dados = tinyfish.pesquisar(query)
+def buscar_tinyfish(query: str, progresso=None) -> list[Candidato]:
     candidatos = []
-    resultados = dados.get("results")
-    if not isinstance(resultados, list):
-        return candidatos
-    for item in resultados:
-        if not isinstance(item, dict):
-            continue
-        candidato = _candidato(
-            "tinyfish",
-            item.get("url", ""),
-            item.get("title", ""),
-            item.get("snippet", ""),
-            "",
-            {"query": query, "resultado": item},
-        )
-        if candidato:
-            candidatos.append(candidato)
+    vistos: set[str] = set()
+    total_paginas = tinyfish.paginas_por_consulta()
+    for pagina in range(total_paginas):
+        try:
+            dados = tinyfish.pesquisar(query, pagina=pagina)
+        except Exception:
+            if pagina == 0:
+                raise
+            logger.exception(
+                "TinyFish falhou na pagina %s da consulta %r; usando o que ja veio",
+                pagina,
+                query,
+            )
+            break
+        resultados = dados.get("results")
+        if not isinstance(resultados, list):
+            break
+        antes = len(candidatos)
+        for item in resultados:
+            if not isinstance(item, dict):
+                continue
+            candidato = _candidato(
+                "tinyfish",
+                item.get("url", ""),
+                item.get("title", ""),
+                item.get("snippet", ""),
+                "",
+                {"query": query, "resultado": item},
+            )
+            if candidato and candidato.url not in vistos:
+                vistos.add(candidato.url)
+                candidatos.append(candidato)
+        if progresso is not None:
+            try:
+                progresso(pagina + 1, total_paginas)
+            except Exception:
+                logger.exception("Falha ao informar o progresso da pagina")
+        if len(resultados) < tinyfish.RESULTADOS_POR_PAGINA:
+            break
+        # Pagina inteira repetida: a API nao avancou ou nao ha mais nada novo.
+        # Parar aqui evita gastar as chamadas restantes sem trazer resultado.
+        if pagina + 1 < total_paginas and len(candidatos) == antes:
+            logger.info(
+                "TinyFish repetiu a pagina %s da consulta %r; parando",
+                pagina + 1,
+                query,
+            )
+            break
     return candidatos
 
 
 def buscar(provedor: str, query: str, **opcoes) -> list[Candidato]:
     if provedor == "tinyfish":
-        return buscar_tinyfish(query)
+        return buscar_tinyfish(query, progresso=opcoes.get("progresso"))
     if provedor == "serpapi":
         return buscar_serpapi(
             query, engine=opcoes.get("engine", "google"), parametros=opcoes.get("parametros")
@@ -172,6 +203,9 @@ def buscar_paralelo(
     unicos: dict[str, Candidato] = {}
     erros: list[str] = []
     limite = min(_limite_paralelo(), len(nomes))
+    # TinyFish pagina em varias chamadas; o tempo da consulta acompanha isso.
+    paginas = tinyfish.paginas_por_consulta() if "tinyfish" in nomes else 1
+    timeout_consulta = _timeout_consulta() * 2 * max(1, paginas)
     with ThreadPoolExecutor(max_workers=limite) as pool:
         futuros = {
             pool.submit(
@@ -179,7 +213,7 @@ def buscar_paralelo(
             ): nome
             for nome in nomes
         }
-        for futuro in as_completed(futuros, timeout=_timeout_consulta() * 2):
+        for futuro in as_completed(futuros, timeout=timeout_consulta):
             nome = futuros[futuro]
             try:
                 resultados = futuro.result()

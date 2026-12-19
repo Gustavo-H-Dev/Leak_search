@@ -113,7 +113,7 @@
     {% if total_busca %}
     <progress id="status-busca-barra" class="usage-progress" max="{{ total_busca }}"
               value="{{ feitas_busca }}" aria-label="Consultas concluídas"></progress>
-    <p class="ds-dica" data-status-progresso>{{ feitas_busca }} de {{ total_busca }} consultas.</p>
+    <p class="ds-dica" data-status-progresso>{{ feitas_busca|int }} de {{ total_busca }} consultas.</p>
     {% else %}
     <progress id="status-busca-barra" class="usage-progress" aria-label="Busca em andamento"></progress>
     <p class="ds-dica" data-status-progresso>
@@ -174,7 +174,7 @@
           }
           if (progresso) {
             progresso.textContent = dados.total
-              ? dados.concluidas + " de " + dados.total + " consultas."
+              ? Math.floor(dados.concluidas) + " de " + dados.total + " consultas."
               : "Preparando as consultas… você não precisa ficar nesta tela.";
           }
         } catch (erro) {
