@@ -3182,6 +3182,20 @@ def revisao(
     fila_imagem = (
         revisao_imagem_core.fila_criadora(alvo["id"]) if eh_minha_revisao else {}
     )
+    # Quantos filtros estao diferentes do padrao: o botao "Filtros" mostra isso.
+    filtros_ativos = sum(
+        1
+        for ativo in (
+            bool(engine),
+            bool(dominio),
+            bool((nota or "").strip()),
+            dias_filtro > 0,
+            ordem != "prioridade",
+            faixa_atual is not None,
+            filtro_abaixo,
+        )
+        if ativo
+    )
     return templates.TemplateResponse(
         request,
         "revisao.html",
@@ -3244,6 +3258,7 @@ def revisao(
             "pagina_url": pagina_url,
             "pagina_ids": pagina_ids,
             "eh_minha_revisao": eh_minha_revisao,
+            "filtros_ativos": filtros_ativos,
             "base_comparacao": (
                 referencias_core.base_para_comparacao(alvo["id"])
                 if eh_minha_revisao
@@ -4821,6 +4836,14 @@ def _contexto_busca_web(request: Request, target_user_id: int = 0, **valores):
     alvo = _usuario_alvo_busca(request, target_user_id)
     target_user_id = alvo["id"]
     fotos = db.listar_fotos_busca(target_user_id)
+    try:
+        buscas_hoje = db.contar_execucoes_desde(
+            target_user_id, datas.inicio_do_dia().isoformat()
+        )
+    except Exception:
+        logger.warning("Não foi possível contar as buscas de hoje", exc_info=True)
+        buscas_hoje = 0
+    limite_dia = db.limite_buscas_por_dia(target_user_id)
     contexto = {
         "erro": "",
         "mensagem": "",
@@ -4859,6 +4882,9 @@ def _contexto_busca_web(request: Request, target_user_id: int = 0, **valores):
         "vazamento_status": _formatar_status_vazamento(
             _status_vazamento(target_user_id)
         ),
+        "buscas_hoje": buscas_hoje,
+        "buscas_limite_dia": limite_dia,
+        "buscas_restantes_hoje": max(0, limite_dia - buscas_hoje),
         "query_perfil": (
             _termos_busca(alvo) if _perfil_pronto_para_busca(alvo) else ""
         ),
@@ -6638,7 +6664,69 @@ def admin_painel(request: Request, mensagem: str = ""):
             "auditoria": db.listar_auditoria(10),
             "acoes": db.ACAO_AUDITORIA,
             "retencao_dias": db.dias_retencao_auditoria(),
+            "versao_schema": db.versao_schema(),
         },
+    )
+
+
+@app.get(
+    "/admin/funil", response_class=HTMLResponse, dependencies=[Depends(exigir_admin)]
+)
+def admin_funil(request: Request):
+    """Funil inteiro: resultado da busca -> revisao -> pedido -> remocao."""
+    dados = db.contar_funil()
+    etapas = []
+    anterior = None
+    for chave, titulo, ajuda in (
+        (
+            "encontrados",
+            "Resultados guardados",
+            "Tudo o que as buscas já guardaram, mesmo o que ainda não foi revisado.",
+        ),
+        (
+            "revisados",
+            "Resultados revisados",
+            "Resultados em que alguém já marcou vazado, página sua, outra pessoa ou não sei.",
+        ),
+        (
+            "confirmados",
+            "Confirmados como vazados",
+            "Links que a criadora confirmou e que entraram na fila de remoção.",
+        ),
+        (
+            "pedidos",
+            "Pedidos de remoção",
+            "Pedidos criados para tirar um ou mais links do ar.",
+        ),
+        (
+            "pedidos_enviados",
+            "Pedidos enviados",
+            "Pedidos que já saíram de “A enviar”.",
+        ),
+        (
+            "removidos",
+            "Links removidos",
+            "Links marcados como removidos no acompanhamento.",
+        ),
+    ):
+        valor = int(dados.get(chave) or 0)
+        taxa = None
+        if anterior:
+            taxa = round(100 * valor / anterior)
+        etapas.append(
+            {
+                "chave": chave,
+                "titulo": titulo,
+                "ajuda": ajuda,
+                "valor": valor,
+                "taxa": taxa,
+            }
+        )
+        anterior = valor
+    return templates.TemplateResponse(
+        request,
+        "admin_funil.html",
+        {"titulo": "Funil", "dados": dados, "etapas": etapas},
     )
 
 

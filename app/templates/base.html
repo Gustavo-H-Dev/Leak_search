@@ -58,20 +58,29 @@
 {% set itens_conta = [
   {"nome": "Minha conta", "href": "/configuracoes/conta", "icone": "usuarios", "ativo": caminho.startswith("/configuracoes/conta")}
 ] %}
-{% set itens_admin = [
-  {"nome": "Painel admin", "href": "/admin", "icone": "escudo", "ativo": caminho.startswith("/admin")},
-  {"nome": "Busca na web", "href": "/busca-web", "icone": "busca", "ativo": caminho.startswith("/busca-web")},
-  {"nome": "Histórico", "href": "/execucoes", "icone": "historico", "ativo": caminho.startswith("/execucoes")},
-  {"nome": "Agendamentos", "href": "/admin/agendamentos", "icone": "historico", "ativo": caminho.startswith("/admin/agendamentos")},
-  {"nome": "Estratégias", "href": "/admin/estrategias", "icone": "busca", "ativo": caminho.startswith("/admin/estrategias")},
-  {"nome": "Usuários", "href": "/usuarios", "icone": "usuarios", "ativo": caminho.startswith("/usuarios")},
-  {"nome": "Atribuições", "href": "/admin/atribuicoes", "icone": "usuarios", "ativo": caminho.startswith("/admin/atribuicoes")},
-  {"nome": "Domínios", "href": "/admin/dominios", "icone": "dominios", "ativo": caminho.startswith("/admin/dominios") or caminho.startswith("/dominios")},
-  {"nome": "Derrubadas", "href": "/admin/derrubadas", "icone": "remocoes", "ativo": caminho.startswith("/admin/derrubadas")},
-  {"nome": "Contatos", "href": "/contatos-abuso", "icone": "dominios", "ativo": caminho.startswith("/contatos-abuso")},
-  {"nome": "Análise", "href": "/analise", "icone": "analise", "ativo": caminho.startswith("/analise")},
-  {"nome": "Limites", "href": "/limites", "icone": "limites", "ativo": caminho.startswith("/limites")}
+{% set grupos_admin = [
+  {"titulo": "Busca", "itens": [
+    {"nome": "Busca na web", "href": "/busca-web", "icone": "busca", "ativo": caminho.startswith("/busca-web")},
+    {"nome": "Histórico", "href": "/execucoes", "icone": "historico", "ativo": caminho.startswith("/execucoes")},
+    {"nome": "Agendamentos", "href": "/admin/agendamentos", "icone": "historico", "ativo": caminho.startswith("/admin/agendamentos")},
+    {"nome": "Estratégias", "href": "/admin/estrategias", "icone": "busca", "ativo": caminho.startswith("/admin/estrategias")},
+    {"nome": "Limites", "href": "/limites", "icone": "limites", "ativo": caminho.startswith("/limites")}
+  ]},
+  {"titulo": "Operação", "itens": [
+    {"nome": "Painel admin", "href": "/admin", "icone": "escudo", "ativo": caminho == "/admin"},
+    {"nome": "Funil", "href": "/admin/funil", "icone": "analise", "ativo": caminho.startswith("/admin/funil")},
+    {"nome": "Domínios", "href": "/admin/dominios", "icone": "dominios", "ativo": caminho.startswith("/admin/dominios") or caminho.startswith("/dominios")},
+    {"nome": "Derrubadas", "href": "/admin/derrubadas", "icone": "remocoes", "ativo": caminho.startswith("/admin/derrubadas")},
+    {"nome": "Contatos", "href": "/contatos-abuso", "icone": "dominios", "ativo": caminho.startswith("/contatos-abuso")},
+    {"nome": "Análise", "href": "/analise", "icone": "analise", "ativo": caminho.startswith("/analise")}
+  ]},
+  {"titulo": "Contas", "itens": [
+    {"nome": "Usuários", "href": "/usuarios", "icone": "usuarios", "ativo": caminho.startswith("/usuarios")},
+    {"nome": "Atribuições", "href": "/admin/atribuicoes", "icone": "usuarios", "ativo": caminho.startswith("/admin/atribuicoes")}
+  ]}
 ] %}
+{% set itens_admin = [] %}
+{% for grupo in grupos_admin %}{% for item in grupo.itens %}{% set _ = itens_admin.append(item) %}{% endfor %}{% endfor %}
 
 {% macro icone(nome) -%}
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
@@ -126,10 +135,14 @@
       </nav>
 
       {% if current_user.role == "admin" %}
-      <div class="grid gap-1">
-        <p class="px-3 text-[0.6875rem] font-bold uppercase tracking-[0.14em] text-texto-suave">Administração</p>
-        {% for item in itens_admin %}
-          <a class="ds-nav-item" href="{{ item.href }}"{% if item.ativo %} aria-current="page"{% endif %}>{{ icone(item.icone) }}<span>{{ item.nome }}</span></a>
+      <div class="grid gap-4">
+        {% for grupo in grupos_admin %}
+        <div class="grid gap-1">
+          <p class="px-3 text-[0.6875rem] font-bold uppercase tracking-[0.14em] text-texto-suave">{{ grupo.titulo }}</p>
+          {% for item in grupo.itens %}
+            <a class="ds-nav-item" href="{{ item.href }}"{% if item.ativo %} aria-current="page"{% endif %}>{{ icone(item.icone) }}<span>{{ item.nome }}</span></a>
+          {% endfor %}
+        </div>
         {% endfor %}
       </div>
       {% endif %}
@@ -173,9 +186,11 @@
         <details class="ds-topo-menu" data-nav-superior-menu>
           <summary class="ds-btn ds-btn--fantasma ds-btn--pequeno">{{ icone("escudo") }}<span>Admin</span></summary>
           <div class="ds-nav-menu__painel">
-            <p class="ds-nav-menu__titulo">Administração</p>
-            {% for item in itens_admin %}
+            {% for grupo in grupos_admin %}
+            <p class="ds-nav-menu__titulo">{{ grupo.titulo }}</p>
+            {% for item in grupo.itens %}
               <a class="ds-nav-item" href="{{ item.href }}"{% if item.ativo %} aria-current="page"{% endif %}>{{ icone(item.icone) }}<span>{{ item.nome }}</span></a>
+            {% endfor %}
             {% endfor %}
           </div>
         </details>

@@ -82,6 +82,9 @@ class ValidaTest(unittest.TestCase):
     def test_busca_google_grava_candidato_pontuado(self):
         from app import main
 
+        # So dominio aprovado na revisao soma na nota.
+        db.atualizar_status_dominio("erome.com", "aprovado", tipo="agregador_vazamento")
+
         resposta = {"organic_results": [
             {"link": "https://www.erome.com/a/xyz", "title": "Ana @ana vazado", "snippet": "download"},
             {"link": "https://www.google.com/search?q=ana", "title": "ana vazado", "snippet": ""},

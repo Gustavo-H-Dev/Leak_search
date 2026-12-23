@@ -17,18 +17,19 @@ def test_perfil_em_plataforma_diferente_e_oficial_sem_cadastro():
 def test_pagina_em_dominio_aprovado_na_revisao_ja_pontua():
     # A lista deixou de ser fixa no codigo: so dominio aprovado na revisao soma.
     db.iniciar_banco()
+    # fapello.com ja vem na semente como sugerido; usa um dominio novo.
     db.semear_dominios(
-        [{"dominio": "fapello.com", "tipo": "agregador_vazamento", "status": "aprovado"}]
+        [{"dominio": "agregador-novo.example", "tipo": "agregador_vazamento", "status": "aprovado"}]
     )
     resultado = pontuacao.avaliar(
-        "https://fapello.com/ana/",
+        "https://agregador-novo.example/ana/",
         "Ana",
         "",
         arrobas=["ana"],
     )
     assert resultado["classificacao"] == "provavel_vazamento"
     assert resultado["nota"] >= 60
-    assert any("fapello.com" in motivo for motivo in resultado["motivos"])
+    assert any("agregador-novo.example" in motivo for motivo in resultado["motivos"])
 
 
 def test_dominio_configurado_soma_aos_conhecidos():
