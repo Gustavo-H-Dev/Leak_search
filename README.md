@@ -310,7 +310,10 @@ a chave e monitore os custos.
    não estão cadastradas, depois nome com imagem parecida e por último só o
    nome —, com os motivos em texto simples, um card por `chave_grupo` e filtros
    de provedor, site, nota, data e ordem (também há “Maior nota” e “Mais
-   recentes”). As ações são
+   recentes”). Os filtros ficam recolhidos atrás de **Filtros (N ativos)** e só
+   abrem sozinhos quando há filtro aplicado. Com o cartão em foco, **J** e **K**
+   andam entre os cartões e **1**, **2** e **3** escolhem a primeira, a segunda ou
+   a terceira decisão. As ações são
    **Vazado** (`leaked`), **Minha página** (`official`), **Outra pessoa**
    (`not_me`) e **Não sei** (`unsure`), com desfazer por 8 segundos. O painel `/` mostra os contadores da criadora e o
    botão "Revisar N novos". Rodar a busca de novo atualiza `ultima_vez_em` e
@@ -381,7 +384,12 @@ reincidentes, tempo médio até a remoção e taxa de remoção. As exportaçõe
 Só existem os papéis **admin** e **cliente**; não há revisor separado. Todas
 as telas abaixo exigem admin e respondem 403 a uma conta cliente:
 
-- `/admin` — resumo, atalhos, **sinais de abuso** e últimas ações sensíveis.
+- `/admin` — resumo, atalhos, **sinais de abuso**, últimas ações sensíveis e a
+  versão do esquema do banco. O menu lateral admin fica em três grupos: **Busca**,
+  **Operação** e **Contas**.
+- `/admin/funil` — o funil inteiro, do resultado guardado até o link removido:
+  encontrados, revisados, confirmados como vazados, pedidos de remoção, pedidos
+  enviados e removidos, com a taxa de cada passo sobre o anterior.
 - `/limites` — saldo do SerpApi e monitoramento do TinyFish: buscas do dia,
   registros recentes e a janela de 30/min. Fica no menu **Admin**, no topo do
   celular, e não gasta
@@ -695,7 +703,7 @@ perfil e guarda os hashes das miniaturas como referência.
 
 `/analise` (só admin) resume, por criadora, candidatos por status e nível de semelhança, falta de hash/referências, domínios mais frequentes e alertas de calibração (ex.: vazados confirmados caindo em "Diferentes"). Serve para acompanhar a qualidade da busca sem acessar o banco.
 
-A busca de vazamentos roda em segundo plano (o plano gratuito do Render é lento e a requisição poderia expirar): o card mostra "em andamento", atualiza sozinho e exibe o resumo final ou o erro.
+A busca de vazamentos roda em segundo plano (o plano gratuito do Render é lento e a requisição poderia expirar): o card mostra "em andamento", atualiza sozinho e exibe o resumo final ou o erro. Ao lado do botão **Buscar**, a página mostra quantas buscas restam hoje; durante a busca, mostra as consultas concluídas e o tempo previsto a partir da velocidade medida até ali.
 
 ## Banco, migração e testes
 
@@ -706,6 +714,11 @@ idempotentes, tanto para as tabelas novas (`busca_execucao`,
 (`nota`, `motivos_json`, `classificacao`, `execucao_id`, `url_normalizada`,
 `dominio`, `primeira_vez_em`, `ultima_vez_em`, `resposta_bruta_json`,
 `novo_para_criadora`). Nenhum dado é apagado.
+
+A versão aplicada fica na tabela `schema_versao` (hoje a versão 1 é o esquema
+atual) e é mostrada em `/admin`. Mudanças novas entram em `MIGRACOES`, em
+`app/migracoes.py`, com a próxima versão e uma função; o boot aplica só as
+pendentes, em ordem, e registra cada uma. Nunca renumere uma versão publicada.
 
 Para levar um banco SQLite antigo ao PostgreSQL:
 
@@ -766,6 +779,9 @@ pip install -r requirements.txt pytest
 python -m pytest tests/test_pontuacao.py tests/test_valida.py tests/test_busca_web.py
 python -m pytest tests
 ```
+
+O arquivo `.github/workflows/testes.yml` roda `python -m pytest tests` no GitHub
+Actions a cada push e em cada pull request.
 
 ## Validação por imagem, rosto e revisão com imagem (V3 a V5)
 

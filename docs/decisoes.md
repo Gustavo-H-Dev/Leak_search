@@ -2358,3 +2358,27 @@ mesmo total, que sobrevive a reinício e deploy; `/limites` mostra esse número
 (e o consumo por etapa da tabela `consumo_api`). A janela de 30/min e as
 estatísticas por minuto continuam no Redis ou na memória, porque só valem para
 o minuto corrente.
+
+## D158 — Versão do esquema, funil e revisão mais limpa
+
+- **Versão do esquema:** o boot continua idempotente, mas agora registra a
+  versão na tabela `schema_versao` (`app/migracoes.py`). A versão 1 é o esquema
+  atual; mudanças novas entram em `MIGRACOES` com a próxima versão e rodam só
+  as pendentes, em ordem. `/admin` mostra a versão. Ainda não substitui o
+  criador de tabelas existente em `app/db.py`; a divisão completa de `main.py` e
+  `db.py` por área fica para uma mudança própria, com a suíte rodando.
+- **Funil:** `/admin/funil` mostra encontrados → revisados → confirmados como
+  vazados → pedidos → pedidos enviados → removidos, com a taxa sobre o passo
+  anterior e os contadores auxiliares (fila, oficiais, “não sei”, escada).
+  Consulta só leitura, feita em `db.contar_funil()`.
+- **Busca:** `/busca-web` mostra o saldo do dia ao lado do botão (usadas × limite
+  do plano) e, durante a busca, o tempo previsto pelas consultas já concluídas.
+- **Revisão:** os filtros ficam em `<details>` com a contagem de filtros ativos;
+  o resumo só abre sozinho quando há filtro aplicado. Atalhos de teclado: `J`/`K`
+  andam entre os cartões e `1`/`2`/`3` clicam a primeira, a segunda ou a terceira
+  decisão do cartão em foco (ignorados dentro de campos de texto).
+- **Admin:** o menu lateral e o menu do celular ficam em três grupos — Busca,
+  Operação e Contas —, com o item novo Funil. O item “Painel admin” só fica ativo
+  em `/admin`.
+- **CI:** `.github/workflows/testes.yml` roda `python -m pytest tests` em todo
+  push e pull request.

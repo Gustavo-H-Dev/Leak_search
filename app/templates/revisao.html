@@ -167,6 +167,16 @@
       const texto = bloco.querySelector("[data-status-texto]");
       const progresso = bloco.querySelector("[data-status-progresso]");
       const barra = document.getElementById("status-busca-barra");
+      const calcularPrevisao = (dados) => {
+        if (!dados.total || !dados.concluidas || !dados.iniciado) return "";
+        const decorrido = Date.now() / 1000 - dados.iniciado;
+        if (decorrido <= 0) return "";
+        const restantes = Math.max(0, dados.total - dados.concluidas);
+        if (!restantes) return "menos de 1 min";
+        const segundos = (decorrido / dados.concluidas) * restantes;
+        if (segundos < 60) return "menos de 1 min";
+        return "cerca de " + Math.ceil(segundos / 60) + " min";
+      };
       const consultar = async () => {
         try {
           const resposta = await fetch(
@@ -195,9 +205,16 @@
             barra.value = dados.concluidas;
           }
           if (progresso) {
-            progresso.textContent = dados.total
-              ? Math.floor(dados.concluidas) + " de " + dados.total + " consultas."
-              : "Preparando as consultas… você não precisa ficar nesta tela.";
+            if (dados.total) {
+              let textoProgresso =
+                Math.floor(dados.concluidas) + " de " + dados.total + " consultas.";
+              const previsao = calcularPrevisao(dados);
+              if (previsao) textoProgresso += " Tempo previsto: " + previsao + ".";
+              progresso.textContent = textoProgresso;
+            } else {
+              progresso.textContent =
+                "Preparando as consultas… você não precisa ficar nesta tela.";
+            }
           }
         } catch (erro) {
           /* rede instável: tenta de novo no próximo ciclo */
@@ -285,7 +302,11 @@
   {% endif %}
 
   {% if current_user.role != "cliente" %}
-  <form class="ds-card ds-form" method="get" action="/revisao" aria-label="Filtros da revisão">
+  <details class="ds-card" id="filtros-revisao"{% if filtros_ativos %} open{% endif %}>
+    <summary class="ds-card__titulo cursor-pointer">
+      Filtros{% if filtros_ativos %} ({{ filtros_ativos }} ativo{{ "s" if filtros_ativos != 1 else "" }}){% endif %}
+    </summary>
+    <form class="ds-form mt-3" method="get" action="/revisao" aria-label="Filtros da revisão">
     <input type="hidden" name="status" value="{{ status_atual }}">
     <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
     <input type="hidden" name="aba" value="{{ aba_atual }}">
@@ -353,7 +374,8 @@
       <a class="ds-btn ds-btn--fantasma ds-btn--pequeno"
          href="/revisao?target_user_id={{ target_user_id }}&status={{ status_atual }}">Limpar</a>
     </div>
-  </form>
+    </form>
+  </details>
   {% endif %}
 
   <div id="revisao-ignorar" class="ds-card" role="status" hidden>
@@ -551,6 +573,12 @@
   </details>
   {% endif %}
 
+  {% if grupos %}
+  <p class="ds-dica" id="revisao-atalhos">
+    Atalhos: <kbd>J</kbd> e <kbd>K</kbd> andam entre os cartões; <kbd>1</kbd>, <kbd>2</kbd> e <kbd>3</kbd>
+    escolhem a primeira, a segunda ou a terceira decisão do cartão em foco.
+  </p>
+  {% endif %}
   {% for grupo in grupos %}
   {% set candidato = grupo.principal %}
   {% set numero_resultado = loop.index %}

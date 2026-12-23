@@ -322,4 +322,73 @@
       }
     });
   });
+
+  // Atalhos de teclado: J/K andam entre os cartões e 1/2/3 escolhem uma das
+  // três primeiras decisões do cartão em foco. Usa os mesmos botões do
+  // formulário, então o salvamento e o desfazer continuam iguais.
+  (function atalhosDeRevisao() {
+    var cartaoAtual = null;
+
+    function cartoes() {
+      return Array.prototype.slice.call(document.querySelectorAll("[data-card-revisao]"));
+    }
+
+    function focar(cartao) {
+      if (!cartao) return;
+      cartaoAtual = cartao;
+      if (!cartao.hasAttribute("tabindex")) cartao.setAttribute("tabindex", "-1");
+      cartao.focus({ preventScroll: true });
+      cartao.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+
+    function andar(passo) {
+      var lista = cartoes();
+      if (!lista.length) return;
+      var indice = cartaoAtual ? lista.indexOf(cartaoAtual) : -1;
+      if (indice < 0) {
+        focar(passo > 0 ? lista[0] : lista[lista.length - 1]);
+        return;
+      }
+      var proximo = Math.min(lista.length - 1, Math.max(0, indice + passo));
+      focar(lista[proximo]);
+    }
+
+    function decidir(numero) {
+      if (!cartaoAtual || !document.body.contains(cartaoAtual)) return;
+      var botoes = cartaoAtual.querySelectorAll(
+        'form[data-revisao] button[name="status"], ' +
+        'form[data-revisao-imagem] button[name="decisao"], ' +
+        'form[data-perfil-falso] button[name="acao"]'
+      );
+      var botao = botoes[numero - 1];
+      if (botao && !botao.disabled) botao.click();
+    }
+
+    document.addEventListener("focusin", function (evento) {
+      var alvo = evento.target;
+      var cartao = alvo && alvo.closest ? alvo.closest("[data-card-revisao]") : null;
+      if (cartao) cartaoAtual = cartao;
+    });
+
+    document.addEventListener("keydown", function (evento) {
+      if (evento.ctrlKey || evento.metaKey || evento.altKey) return;
+      var alvo = evento.target;
+      var tag = alvo && alvo.tagName ? alvo.tagName.toLowerCase() : "";
+      if (tag === "input" || tag === "textarea" || tag === "select") return;
+      if (alvo && alvo.isContentEditable) return;
+      var tecla = (evento.key || "").toLowerCase();
+      if (tecla === "j") {
+        evento.preventDefault();
+        andar(1);
+      } else if (tecla === "k") {
+        evento.preventDefault();
+        andar(-1);
+      } else if (tecla === "1" || tecla === "2" || tecla === "3") {
+        if (cartaoAtual && document.body.contains(cartaoAtual)) {
+          evento.preventDefault();
+          decidir(Number(tecla));
+        }
+      }
+    });
+  })();
 })();

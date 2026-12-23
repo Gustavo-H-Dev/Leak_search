@@ -206,10 +206,11 @@ class InicializacaoPostgresTest(unittest.TestCase):
                 return False
 
             def execute(self, *args, **kwargs):
-                return None
+                return mock.MagicMock()
 
         funcoes = (
             "_iniciar_banco_postgresql",
+            "_migrar_referencias",
             "_migrar_paginas_oficiais_legadas",
             "_migrar_usuarios",
             "_migrar_criadoras",
@@ -227,12 +228,14 @@ class InicializacaoPostgresTest(unittest.TestCase):
             "purgar_auditoria",
             "_semear_dominios_iniciais",
         )
+        # Teste de ordem: as migracoes legadas sao trocadas por falsas, e a
+        # versao do esquema (app.migracoes) tambem fica de fora.
         with mock.patch.object(db, "usando_postgresql", return_value=True):
             with mock.patch.object(db, "conexao", lambda: ConexaoFalsa()):
                 with mock.patch.multiple(
                     db, **{nome: registrar(nome) for nome in funcoes}
-                ):
-                    db.iniciar_banco()
+                ), mock.patch("app.migracoes.aplicar", lambda: 1):
+                    db._iniciar_banco_legado()
 
         self.assertIn("_migrar_busca_execucao", chamadas)
         self.assertIn("_migrar_tipo_fonte", chamadas)

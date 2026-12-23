@@ -10,6 +10,7 @@ from unittest.mock import patch
 from PIL import Image
 from starlette.requests import Request
 
+from app import db
 from app.core import busca_web
 from app.main import app, buscar_google_na_web, pagina_busca_na_web
 
@@ -89,6 +90,7 @@ class BuscarNaWebTest(unittest.TestCase):
 
 class BuscarNaWebRotaTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        db.iniciar_banco()
         usuario = {
             "id": 1,
             "username": "admin",

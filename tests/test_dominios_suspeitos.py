@@ -214,6 +214,7 @@ def test_bunkr_net_fica_no_maximo_sugerido():
 
 
 def test_feedback_marca_dominio_aprovado_para_revisar():
+    db.iniciar_banco()
     dominio = _dominio_unico("feedback")
     db.semear_dominios(
         [{"dominio": dominio, "tipo": "agregador_vazamento", "status": "aprovado"}]

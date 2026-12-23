@@ -147,6 +147,14 @@ def conexao():
 
 
 def iniciar_banco():
+    """Cria/atualiza o esquema e registra a versao aplicada."""
+    _iniciar_banco_legado()
+    from app import migracoes
+
+    migracoes.aplicar()
+
+
+def _iniciar_banco_legado():
     if not usando_postgresql() and not _usar_sqlite_de_teste():
         raise RuntimeError(
             "Defina DATABASE_URL com a URL do PostgreSQL. "
@@ -13171,3 +13179,36 @@ def contar_denuncias_telegram_por_status():
             "SELECT status, COUNT(*) AS total FROM telegram_denuncia GROUP BY status"
         ).fetchall()
     return {linha["status"]: int(linha["total"] or 0) for linha in linhas}
+
+
+def contar_funil():
+    """Contadores do funil inteiro, do resultado da busca ate o link removido."""
+    with conexao() as conn:
+        linha = conn.execute(
+            """
+            SELECT
+              (SELECT COUNT(*) FROM search_candidates) AS encontrados,
+              (SELECT COUNT(*) FROM search_candidates WHERE status <> 'pending') AS revisados,
+              (SELECT COUNT(*) FROM search_candidates WHERE status = 'pending') AS na_fila,
+              (SELECT COUNT(*) FROM search_candidates WHERE status = 'official') AS oficiais,
+              (SELECT COUNT(*) FROM search_candidates WHERE status = 'not_me') AS outra_pessoa,
+              (SELECT COUNT(*) FROM search_candidates WHERE status = 'unsure') AS nao_sei,
+              (SELECT COUNT(*) FROM leak_reports) AS confirmados,
+              (SELECT COUNT(*) FROM leak_reports
+                WHERE COALESCE(situacao, 'no_ar') = 'removido') AS removidos,
+              (SELECT COUNT(*) FROM pedido_remocao) AS pedidos,
+              (SELECT COUNT(*) FROM pedido_remocao
+                WHERE status <> 'a_enviar') AS pedidos_enviados,
+              (SELECT COUNT(*) FROM pedido_remocao WHERE status = 'removido') AS pedidos_removidos,
+              (SELECT COUNT(*) FROM acao_remocao) AS acoes,
+              (SELECT COUNT(*) FROM acao_remocao WHERE status = 'removido') AS acoes_removidas
+            """
+        ).fetchone()
+    return {chave: int(linha[chave] or 0) for chave in linha.keys()}
+
+
+def versao_schema() -> int:
+    """Versao do esquema registrada em schema_versao (0 se ainda nao existe)."""
+    from app import migracoes
+
+    return migracoes.versao_atual()

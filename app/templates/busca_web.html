@@ -59,6 +59,13 @@
     <input type="hidden" name="target_user_id" value="{{ target_user_id }}">
     {% endif %}
     <button id="busca-submit" type="submit">Buscar</button>
+    <p id="busca-saldo" class="account-usage-note">
+      {% if buscas_restantes_hoje > 0 %}
+      Restam <strong>{{ buscas_restantes_hoje }}</strong> de {{ buscas_limite_dia }} busca(s) hoje.
+      {% else %}
+      Você já usou as {{ buscas_limite_dia }} busca(s) de hoje. A próxima janela abre à meia-noite (horário de Brasília).
+      {% endif %}
+    </p>
     {% if not perfil_busca_completo %}
     <p class="account-usage-note">A busca fica disponível quando o perfil de busca estiver completo.</p>
     {% endif %}
@@ -129,10 +136,22 @@
     const barra = document.getElementById("vazamento-barra");
     const alvo = caixa.dataset.target;
     let encerrado = false;
+    function previsao(dados) {
+      if (!dados.total || !dados.concluidas || !dados.iniciado) return "";
+      const decorrido = Date.now() / 1000 - dados.iniciado;
+      if (decorrido <= 0) return "";
+      const restantes = Math.max(0, dados.total - dados.concluidas);
+      if (!restantes) return "menos de 1 min";
+      const segundos = (decorrido / dados.concluidas) * restantes;
+      if (segundos < 60) return "menos de 1 min";
+      return "cerca de " + Math.ceil(segundos / 60) + " min";
+    }
     function descrever(dados) {
       const partes = [dados.etapa || "Preparando a busca…"];
       if (dados.total) partes.push(Math.floor(dados.concluidas) + "/" + dados.total + " consultas");
       if (dados.resultados) partes.push(dados.resultados + " resultado(s)");
+      const tempo = previsao(dados);
+      if (tempo) partes.push("tempo previsto: " + tempo);
       return partes.join(" · ");
     }
     async function consultar() {

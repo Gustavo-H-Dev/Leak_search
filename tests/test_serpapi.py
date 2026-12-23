@@ -176,6 +176,7 @@ class SerpApiTest(unittest.TestCase):
 
 class SerpApiRotaTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        db.iniciar_banco()
         self.patchers_snapshot = [
             patch("app.main.db.obter_snapshot_busca", return_value=None),
             patch("app.main.db.salvar_snapshot_busca", return_value=None),
