@@ -5428,7 +5428,11 @@ def _iniciar_busca_de_vazamentos(
         mecanismo,
         parametros,
         primeira_busca=primeira,
-        estrategia=estrategia["config"],
+        estrategia={
+            **estrategia["config"],
+            "id": estrategia.get("id"),
+            "nome": estrategia.get("nome", ""),
+        },
         modo=modo,
     )
     if primeira:

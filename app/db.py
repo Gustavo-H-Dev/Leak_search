@@ -11890,8 +11890,18 @@ HOSTS_LISTA_INICIAL = (
 RECEITAS_ESTRATEGIA = (
     {
         "nome": "Equilibrada",
-        "descricao": "A receita da estratégia padrão: identidade e site confirmado.",
-        "config": {},
+        "descricao": (
+            "Meio-termo: identidade, site confirmado e site específico, "
+            "com 3 tentativas de imagem."
+        ),
+        "config": {
+            "modelos": ["M1", "M2", "M4"],
+            "maximo_consultas": 20,
+            "busca_imagem_limite": 3,
+            "limiar_revisao": 35,
+            "limiar_vazamento": 60,
+            "origens_site": ["focos", "aprovados"],
+        },
     },
     {
         "nome": "Econômica",

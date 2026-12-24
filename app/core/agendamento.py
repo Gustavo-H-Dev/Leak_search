@@ -5,11 +5,14 @@ inteiro e brasileiro), e o banco guarda sempre UTC. O scheduler so pede os
 vencidos; a reserva atomica no banco garante um unico disparo por horario.
 """
 
+import logging
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from app import db
 from app.core import busca_provedores
+
+logger = logging.getLogger(__name__)
 
 FUSO = ZoneInfo("America/Sao_Paulo")
 FREQUENCIAS = {"semanal": "Toda semana", "diario": "Todo dia"}
@@ -223,13 +226,19 @@ def disparar_agora(
 
     envio = fila_buscas.enfileirar(criadora_id, execucao_id, provedor)
     if not envio["ok"]:
-        db.finalizar_busca_execucao(
+        # Sem Redis (ou fora do ar) a busca nao se perde: roda no processo do
+        # site, como a busca da pagina web. O worker separado so e usado
+        # quando a fila responde.
+        logger.warning(
+            "Fila indisponivel (%s); busca %s roda no processo do site",
+            envio["mensagem"],
             execucao_id,
-            status="erro",
-            motivo_falha="fila",
-            erro=envio["mensagem"],
         )
-        return None, envio["mensagem"]
+        fila_buscas.executar_local(criadora_id, execucao_id, provedor)
+        return (
+            execucao_id,
+            "Busca iniciada em segundo plano. O resultado aparece no histórico.",
+        )
     return execucao_id, "Busca na fila. O resultado aparece no histórico."
 
 
