@@ -133,6 +133,19 @@ def test_rede_social_nunca_recebe_peso_de_dominio_de_vazamento():
     assert any("sem peso em rede social" in motivo for motivo in sem_peso["motivos"])
 
 
+def test_rede_social_com_nome_alto_nao_vira_provavel_vazamento():
+    resultado = pontuacao.avaliar(
+        "https://instagram.com/reel/abc123",
+        "morph1ne",
+        arrobas=["morph1ne"],
+        nome="Morph1ne",
+        variantes=["morph1ne"],
+        tipo_fonte="rede_social",
+    )
+    assert resultado["nota"] >= 60
+    assert resultado["classificacao"] == "indefinido"
+
+
 def test_uso_misto_pesa_menos_no_dominio():
     normal = pontuacao.avaliar(
         "https://mega.nz/file/abc",

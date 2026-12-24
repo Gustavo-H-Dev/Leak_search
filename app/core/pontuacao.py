@@ -540,6 +540,13 @@ def avaliar(
         motivos.append(
             "sem nome, @ ou imagem da criadora no resultado: fica como indefinido"
         )
+    elif nota >= vazamento and tipo_fonte == "rede_social":
+        # Post ou video de rede social mostra o @ ou o nome de quem postou: isso
+        # nao prova que o conteudo e da criadora. Fica para a revisao humana.
+        classificacao = "indefinido"
+        motivos.append(
+            "rede social: não prova vazamento sozinha, vai para revisão humana"
+        )
     elif nota >= vazamento:
         classificacao = "provavel_vazamento"
     elif nota >= revisao:

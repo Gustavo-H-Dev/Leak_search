@@ -741,8 +741,10 @@ Sobem quatro serviços: `web`, `redis`, `worker` (`python -m app.worker`) e
 `scheduler` (`python -m app.scheduler`). Fora do compose, rode os três processos
 apontando para o mesmo banco e o mesmo Redis.
 
-- `REDIS_URL` — fila (no compose, `redis://redis:6379/0`). Sem ela o botão
-  avisa que a fila não está configurada e nenhuma busca roda.
+- `REDIS_URL` — fila (no compose, `redis://redis:6379/0`). Sem Redis (ou com
+  ele fora do ar), a busca agendada e o botão **Escanear agora** rodam no
+  próprio processo do site, em segundo plano, como a busca da página web; o
+  worker separado só é usado quando a fila responde.
 - `TINYFISH_REQUISICOES_POR_MINUTO` (padrão 30) — teto **global** de consultas
   ao TinyFish, compartilhado por todas as criadoras. A janela deslizante fica
   no Redis, então continua valendo com web, worker e scheduler separados.

@@ -352,16 +352,20 @@ def test_admin_agenda_e_dispara_na_conta_da_criadora(criadora):
     )
 
     token = _csrf(resposta.text)
-    with patch.dict(os.environ, {"TINYFISH_API_KEY": "chave-teste"}):
+    with (
+        patch.dict(os.environ, {"TINYFISH_API_KEY": "chave-teste"}),
+        patch.object(worker, "executar_busca_agendada", return_value={"execucao_id": 0}),
+    ):
         disparo = admin.post(
             f"/admin/agendamentos/{criadora.id}/escanear-agora",
             data={"csrf_token": token},
             follow_redirects=True,
         )
-    assert "REDIS_URL" in disparo.text
+    # Sem Redis a busca roda em segundo plano no proprio site, nao falha.
+    assert "em segundo plano" in disparo.text
     execucao = db.ultima_execucao(criadora.id)
-    assert execucao["status"] == "erro"
-    assert execucao["motivo_falha"] == "fila"
+    assert execucao["status"] == "na_fila"
+    assert execucao["motivo_falha"] == ""
 
 
 def test_historico_mostra_so_as_execucoes_da_criadora(criadora):

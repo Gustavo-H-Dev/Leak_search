@@ -78,7 +78,11 @@ def executar_busca_agendada(criadora_id: int, execucao_id: int, provedor: str = 
             limite=efetiva["maximo_consultas"],
             engine=config["mecanismo"],
             parametros=estrategias_busca.parametros_busca(config, modo),
-            estrategia=config,
+            estrategia={
+                **config,
+                "id": estrategia.get("id"),
+                "nome": estrategia.get("nome", ""),
+            },
             modo=modo,
             execucao_id=execucao_id,
         )
